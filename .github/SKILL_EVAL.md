@@ -1,22 +1,30 @@
 # Evaluate Cosmos inference skills
 
-A pull request that changes `skills/` runs a CPU check on a GitHub-hosted runner. It validates skill entry points and lists executable cases from `skills/<name>/eval/eval.config`. The Action and Simulation routers delegate to their specialist skills. Each specialist has its own eval config. To run the same check locally, use Python 3.10+ from the repository root.
+Opening or updating a PR leaves the GPU workflow idle. To validate skill entry points and list executable cases from `skills/<name>/eval/eval.config`, run the local CPU check. The Action and Simulation routers delegate to their specialist skills. Each specialist has its own eval config. To run the same check locally, use Python 3.10+ from the repository root.
 
 ```bash
 python3 .github/scripts/skill_eval.py check
 python3 .github/scripts/skill_eval.py check --base origin/main
 ```
 
-The second command checks the committed changes relative to the merge base. The first includes uncommitted files. The adapter fetches one SHA-256-verified matrix driver from a pinned public Cosmos Framework commit. For offline use, set `COSMOS_EVAL_ENGINE` to that exact file. The only layout change passed to the driver is the shipped skills directory, `skills/`.
+The second command checks the committed changes relative to the merge base. The first includes uncommitted files. The adapter fetches one SHA-256-verified matrix driver from a pinned public Cosmos Framework commit. For offline use, set `COSMOS_EVAL_ENGINE` to that exact file. The adapter points the driver at `skills/` and prefixes new dashboard groups with `cosmos-pr`.
 
 ## Run a reviewed PR on GPU
 
-1. Review the skill instructions, executable helpers and eval config. Copy the full 40-character head SHA from the latest PR commit.
-2. Comment `/run-skill-eval <full-head-sha>` on an open, same-repository PR. A maintainer can also choose **Actions → Inference skill evaluation → Run workflow**, select the default branch, and enter the PR number and SHA. The workflow must already exist on the default branch.
-   For one pilot case, append a selector such as `cells=codex/framework-nano-image-caption` to the comment. In the Actions form use `codex/framework-nano-image-caption` in the optional cell field.
-3. Follow the updatable matrix comment on that Cosmos PR for progress and links to the published reports. Each eligible case gets one job for each configured agent backend. With all twelve inference skills present, ten eval configs define 52 cases across four agent backends (208 jobs before cache reuse). The workflow also retains the plan and per-cell result JSON in the Actions run.
+Review the latest changes on the PR, then comment with the same command used in Cosmos Framework. The bare command evaluates the touched skills and reuses eligible results. To force a fresh run of one case, include its skill, backend, and case ID.
 
-The gate verifies the requester's write permission and the exact reviewed commit on a GitHub-hosted runner. Privileged jobs use the workflow and adapter from the trusted default branch and mount the reviewed PR checkout for the task. A newer commit needs its own approval. Reports carry the triggering repository, commit and a `cosmos-pr<PR>-<sha7>` dashboard group.
+```text
+/run-skill-eval
+/run-skill-eval force cells=cosmos3-inference-reasoning/opencode/tensorrt-llm-nano-image-caption
+```
+
+The driver accepts `smoke-only`, `with-smoke`, `force`, `rerun-failed`, `cells=<pattern>,<pattern>`, and `group=<id>`. Patterns match `backend/case` or `skill/backend/case` and support wildcards. For example, `cells=cosmos3-inference-reasoning/*/*` selects every changed Reasoning case. The smoke canary has two small file-writing tasks and runs first when requested.
+
+You can also apply a trigger label (`run-skill-eval`, `run-skill-eval-smoke`, `run-skill-eval-failed`, or `run-skill-eval-force`) or use **Actions → skill-eval → Run workflow** on the default branch with a PR number, scope, and optional arguments.
+
+The workflow must be merged to the default branch and have access to its runner group. A GitHub-hosted gate verifies that the requester has write, maintain, or admin access, then pins the current head of the open, same-repository PR. The GPU jobs use the control code from the default branch and the skill content from that pinned commit.
+
+Follow the matrix comment on the PR for per-case status and links to the published reports. Ten eval configs across the twelve inference skills define 52 cases and four agent backends (208 cells before filtering or cache reuse). The Actions run retains the plan and per-cell result files.
 
 ## Runner setup
 

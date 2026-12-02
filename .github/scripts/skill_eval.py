@@ -38,6 +38,7 @@ def load_engine(tmp):
     sys.modules[spec.name] = engine
     spec.loader.exec_module(engine)
     engine.SKILLS_DIR = PurePosixPath("skills")
+    engine.PR_GROUP_PREFIX = "cosmos-pr"
     return engine
 
 
@@ -109,7 +110,7 @@ def main():
             scope = ["--base", os.environ["BASE_SHA"]] if os.environ.get("BASE_SHA") else []
             check(engine, ["--checkout", str(options.checkout), *scope])
         elif options.mode == "cell":
-            execution_cases(engine.eval_config_path(options.checkout, options.skill))
+            execution_cases(engine.eval_config_path(options.checkout, options.skill, canary=options.skill == engine.CANARY_SKILL))
         return engine.main(argv)
 
 
