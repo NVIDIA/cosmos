@@ -35,19 +35,19 @@ BASE_SHA=$(git rev-parse origin/main) python3 .github/scripts/skill_eval.py run 
 
 ### First migration PR
 
-The workflow can be introduced alongside the skills. Before it reaches the default branch, a maintainer who has reviewed the exact PR commit can run a single case on a configured GPU host. Use a fresh checkout of that commit, the same Docker launcher and dashboard as the CI runner, and set `COSMOS_SKILL_EVAL_IMAGE` to the fully qualified evaluator image selected for the pilot.
+Before this workflow reaches the default branch, a maintainer can run a single case on a configured GPU host using the same evaluator container. Check out the reviewed PR commit, set the approved SHA and fully qualified image, then run the installed launcher. This example writes the report to a new local directory and skips dashboard publication.
 
 ```bash
-export GITHUB_REPOSITORY=NVIDIA/cosmos
-: "${PR_NUMBER:?Set the PR number}" "${APPROVED_SHA:?Set the reviewed 40-character SHA}"
-: "${COSMOS_SKILL_EVAL_IMAGE:?Set the pilot image}" "${COSMOS_SKILL_EVAL_DASHBOARD:?Set the dashboard}"
-export PR_NUMBER
-export HEAD_SHA="$(git rev-parse HEAD)"
-test "$HEAD_SHA" = "$APPROVED_SHA" || exit 1
-export BASE_SHA="$(git merge-base HEAD origin/main)"
-python3 .github/scripts/skill_eval.py run --checkout . --no-github \
-  --group "cosmos-pr${PR_NUMBER}-${HEAD_SHA:0:7}" \
-  --trigger-args 'cells=codex/framework-nano-image-caption'
+: "${APPROVED_SHA:?Set the reviewed 40-character SHA}"
+: "${COSMOS_SKILL_EVAL_IMAGE:?Set the evaluator image for this pilot}"
+src="$(git rev-parse --show-toplevel)"
+test "$(git -C "$src" rev-parse HEAD)" = "$APPROVED_SHA" || exit 1
+out="$(mktemp -d "$HOME/cosmos-pilot.XXXXXXXX")"
+"$HOME/cosmos-skill-eval-src/scripts/cosmos-skill-eval" \
+  --env-file "$HOME/cosmos-skill-eval.env" --image "$COSMOS_SKILL_EVAL_IMAGE" \
+  --skill-src "$src" --output-dir "$out" -e "COSMOS_EVAL_SRC_HOST=$src" \
+  eval /workspace/skill-source/skills/cosmos3-inference-transfer \
+  --backend claude --case diffusers-nano-edge-transfer --no-publish
 ```
 
-This runs the selected case and can publish its report to the configured dashboard. Add `--dry-run` to preview the selection without running the evaluator. The `--no-github` flag skips PR comments. After the workflow lands and the runner group grants this repository access, use the maintainer-triggered PR flow above.
+After the workflow lands and the runner group grants this repository access, use the maintainer-triggered PR flow above.
