@@ -64,17 +64,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$PR" =~ ^[0-9]+$ ]]
+          [[ "$PR" =~ ^[0-9]+$ ]] || { echo "Invalid PR number"; exit 1; }
           role=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$GITHUB_ACTOR/permission" --jq .permission)
           case "$role" in admin|maintain|write) ;; *) echo "Write permission required"; exit 1;; esac
           if [[ "$GITHUB_EVENT_NAME" == issue_comment ]]; then
             pattern='^/run-skill-eval[[:blank:]]+([0-9a-f]{40})([[:blank:]]+cells=([a-z]+/[A-Za-z0-9_.-]+))?[[:space:]]*$'
-            [[ "$COMMENT" =~ $pattern ]]
+            [[ "$COMMENT" =~ $pattern ]] || { echo "Expected a full reviewed SHA and optional cell selector"; exit 1; }
             APPROVED_SHA=${BASH_REMATCH[1]}
             CELL=${BASH_REMATCH[3]:-}
           fi
-          [[ "$APPROVED_SHA" =~ ^[0-9a-f]{40}$ ]]
-          [[ -z "$CELL" || "$CELL" =~ ^(claude|codex|cursor|opencode)/[A-Za-z0-9][A-Za-z0-9_.-]*$ ]]
+          [[ "$APPROVED_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid reviewed SHA"; exit 1; }
+          [[ -z "$CELL" || "$CELL" =~ ^(claude|codex|cursor|opencode)/[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || { echo "Invalid cell selector"; exit 1; }
           echo "cell=$CELL" >> "$GITHUB_OUTPUT"
           : "${DASHBOARD:?Set COSMOS_SKILL_EVAL_DASHBOARD}" "${IMAGE:?Set COSMOS_SKILL_EVAL_IMAGE}"
           gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" |
