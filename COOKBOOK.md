@@ -91,21 +91,21 @@ Maintainer notes (not rendered):
 
 ---
 
-[gen]: https://github.com/NVIDIA/cosmos/blob/main/skills/cosmos3-inference-generate-media/SKILL.md
-[reason]: https://github.com/NVIDIA/cosmos/blob/main/skills/cosmos3-inference-reasoning/SKILL.md
-[action]: https://github.com/NVIDIA/cosmos/blob/main/skills/cosmos3-inference-action/SKILL.md
-[transfer]: https://github.com/NVIDIA/cosmos/blob/main/skills/cosmos3-inference-transfer/SKILL.md
-[nim]: https://github.com/NVIDIA/cosmos/blob/main/skills/cosmos3-inference-nim/SKILL.md
+[gen]: https://nvda.ws/49eFoNL
+[reason]: https://nvda.ws/4jN9eid
+[action]: https://nvda.ws/3Y3Bzs3
+[transfer]: https://nvda.ws/4B9RkMt
+[nim]: https://nvda.ws/3W4aNzd
 [nim-matrix]: https://nvda.ws/3U5M3G0
 [quantization]: https://nvda.ws/4zcsEl5
 [transfer-auto]: https://nvda.ws/4eDpIqn
-[try-transfer-auto]: https://github.com/NVIDIA/cosmos/blob/main/skills/cosmos3-inference-simulation-auto/SKILL.md#transfer-auto
+[try-transfer-auto]: https://nvda.ws/4feDm3n
 [sim-auto]: https://nvda.ws/4CaY524
-[try-sim-auto]: https://github.com/NVIDIA/cosmos/blob/main/skills/cosmos3-inference-simulation-auto/SKILL.md#sim-auto
+[try-sim-auto]: https://nvda.ws/3XgUuzq
 [sim-bimanual]: https://nvda.ws/4t3wkE9
-[try-bimanual]: https://github.com/NVIDIA/cosmos/blob/main/skills/cosmos3-inference-simulation-bimanual/SKILL.md
+[try-bimanual]: https://nvda.ws/4BdGpS9
 [sim-transfer]: https://nvda.ws/4j1EsAB
-[try-sim-transfer]: https://github.com/NVIDIA/cosmos/blob/main/skills/cosmos3-inference-simulation-transfer/SKILL.md
+[try-sim-transfer]: https://nvda.ws/4zQJshL
 [ft-gen]: https://nvda.ws/4idFCsq
 [ft-reason]: https://nvda.ws/4zCYwji
 [ft-policy]: https://nvda.ws/4yAmivs
