@@ -1,0 +1,14 @@
+# Flat configuration for the pinned Framework matrix driver. Deployment values come from repository variables.
+backends: [claude, codex, cursor, opencode]
+runner_labels: [self-hosted, cosmos-skill-eval, h100]
+serial_backends: []
+multi_gpu_runner_label: cursor-serial
+smoke: false
+image: cosmos-skill-eval:set-COSMOS_SKILL_EVAL_IMAGE
+dashboard: https://set-COSMOS_SKILL_EVAL_DASHBOARD.invalid
+launcher: ~/cosmos-skill-eval-src/scripts/cosmos-skill-eval
+env_file: ~/cosmos-skill-eval.env
+codex_model: openai/openai/gpt-6-astra
+cursor_model: cursor/claude-sonnet-5-5-medium
+workdir: ~/ci-cosmos-inference-skill-eval
+docker_check: docker info
