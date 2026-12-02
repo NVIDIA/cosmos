@@ -1,8 +1,8 @@
 # Flat configuration for the pinned Framework matrix driver. Deployment values come from repository variables.
 backends: [claude, codex, cursor, opencode]
-runner_labels: [self-hosted, cosmos-skill-eval, h100]
+runner_labels: [cosmos-skill-eval]
 serial_backends: []
-multi_gpu_runner_label: cursor-serial
+multi_gpu_runner_label: cosmos-skill-eval-4gpu
 image: cosmos-skill-eval:set-COSMOS_SKILL_EVAL_IMAGE
 dashboard: https://set-COSMOS_SKILL_EVAL_DASHBOARD.invalid
 launcher: ~/cosmos-skill-eval-src/scripts/cosmos-skill-eval

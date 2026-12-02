@@ -86,7 +86,7 @@ jobs:
 
   plan:
     needs: gate
-    runs-on: [self-hosted, cosmos-skill-eval]
+    runs-on: cosmos-skill-eval
     timeout-minutes: 30
     permissions:
       contents: read
@@ -279,7 +279,7 @@ jobs:
   report:
     needs: [plan, canary, cells]
     if: always() && needs.plan.result == 'success'
-    runs-on: [self-hosted, cosmos-skill-eval]
+    runs-on: cosmos-skill-eval
     timeout-minutes: 20
     permissions:
       contents: read
