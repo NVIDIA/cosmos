@@ -32,3 +32,22 @@ For a native local dry plan on a committed branch, set `COSMOS_SKILL_EVAL_DASHBO
 BASE_SHA=$(git rev-parse origin/main) python3 .github/scripts/skill_eval.py run \
   --checkout . --no-github --dry-run
 ```
+
+### First migration PR
+
+The workflow can be introduced alongside the skills. Before it reaches the default branch, a maintainer who has reviewed the exact PR commit can run a single case on a configured GPU host. Use a fresh checkout of that commit, the same Docker launcher and dashboard as the CI runner, and set `COSMOS_SKILL_EVAL_IMAGE` to the fully qualified evaluator image selected for the pilot.
+
+```bash
+export GITHUB_REPOSITORY=NVIDIA/cosmos
+: "${PR_NUMBER:?Set the PR number}" "${APPROVED_SHA:?Set the reviewed 40-character SHA}"
+: "${COSMOS_SKILL_EVAL_IMAGE:?Set the pilot image}" "${COSMOS_SKILL_EVAL_DASHBOARD:?Set the dashboard}"
+export PR_NUMBER
+export HEAD_SHA="$(git rev-parse HEAD)"
+test "$HEAD_SHA" = "$APPROVED_SHA" || exit 1
+export BASE_SHA="$(git merge-base HEAD origin/main)"
+python3 .github/scripts/skill_eval.py run --checkout . --no-github \
+  --group "cosmos-pr${PR_NUMBER}-${HEAD_SHA:0:7}" \
+  --trigger-args 'cells=codex/framework-nano-image-caption'
+```
+
+This runs the selected case and can publish its report to the configured dashboard. Add `--dry-run` to preview the selection without running the evaluator. The `--no-github` flag skips PR comments. After the workflow lands and the runner group grants this repository access, use the maintainer-triggered PR flow above.
