@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "repository": "https://github.com/NVIDIA/cosmos.git",
+  "revision": "main",
+  "plugins": [
+    {
+      "name": "help",
+      "summary": "Agent guidance for Cosmos tools, harness integration, recipes and model references",
+      "distribution": "cosmos-agent-help",
+      "requires_toolkit": ">=0.1,<0.2",
+      "listed": true,
+      "tools": {
+        "help": "cosmos_help:Help"
+      },
+      "path": "toolkit/examples/help",
+      "manifest": "toolkit/examples/help/src/cosmos_help/cosmos-plugin.toml",
+      "manifest_sha256": "91e416ce343314e320f20b7255b52f15ac0b5878f793dd9e1125e43e0d4bd264"
+    }
+  ]
+}

@@ -1,0 +1,298 @@
+<!-- SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved. -->
+<!-- SPDX-License-Identifier: OpenMDW-1.1 -->
+
+# Cosmos toolkit
+
+A small Python plugin core with one typed command interface for humans and agents.
+The `plugin` manager is itself a `Tool`: built-in and external commands share schema
+validation, settings resolution, async execution, JSON results and errors.
+
+Requires Python 3.11+ and Linux or macOS (management writes use POSIX file locks).
+It includes no model clients, VLM hooks, workflows or job database.
+
+## Start from this monorepo
+
+From the repository root:
+
+```bash
+uv sync --project toolkit --extra dev
+source toolkit/.venv/bin/activate
+cosmos --help
+cosmos --describe
+cosmos plugin search --query help
+cosmos plugin info --name help
+cosmos plugin install --name help
+cosmos help
+cosmos help --topic harness
+```
+
+Install into a dedicated environment: `plugin install`, `update` and `remove` run
+uv (or pip) against the Python interpreter running `cosmos`. They can execute
+package build code, just like an ordinary Python package install. Catalog browsing
+only reads metadata; it neither installs nor imports plugin code.
+
+## The agent interface
+
+Discover names, inspect schemas, then invoke a command with JSON:
+
+```bash
+cosmos --describe
+cosmos plugin schema --tool plugin --action search
+cosmos plugin search --json '{"query":"help"}'
+cosmos plugin schema --tool help
+cosmos help --json '{"topic":"harness"}'
+```
+
+Every tool can also be called through a common request envelope:
+
+```bash
+cosmos plugin invoke --json '{"tool":"help","inputs":{"topic":"harness"}}'
+cosmos plugin invoke --json '{"tool":"plugin","action":"list"}'
+```
+
+For a tool with one command, `action` is the empty string (the default). For a
+multi-action tool, provide its action name. Input fields become CLI options;
+objects, arrays and numbers can be passed as JSON option values. `--json` replaces
+input flags; `--settings-json` supplies non-secret settings overrides. Field names
+in JSON and schema descriptions are Python model field names, not aliases.
+
+Commands produce one JSON object on stdout, with a process exit code. For example,
+`plugin list` with no installed plugins returns:
+
+```json
+{"ok":true,"result":{"plugins":[]}}
+```
+
+```json
+{"ok":false,"error":{"code":"disabled","message":"Plugin 'help' is disabled"}}
+```
+
+`--help` and `--version` are human-readable. Plugin import/constructor prints and execution
+prints are redirected to stderr. `--describe`, root help and `plugin list` do not
+import plugin modules. Getting a plugin's schemas imports its tool, so constructors
+should do no backend or network work. A plugin is trusted Python code, not sandboxed.
+The `plugin invoke` command wraps its target output in a `result` field of its own.
+
+Exit codes are 0 success, 1 execution/installer failure, 2 invalid input, 3
+configuration/contract/conflict, 4 unreachable service or executable, 5 missing
+plugin/action, 6 invalid catalog, and 130 cancellation. Errors include a stable
+string `code` for finer distinctions.
+
+## Agent help
+
+The `help` plugin replaces the echo demo with an offline guide for agents. Install
+it with `cosmos plugin install --name help`, then run `cosmos help`. It uses the
+same typed tool contract as any external plugin and needs no model endpoint.
+
+```bash
+cosmos help --topic harness
+cosmos help --json '{"topic":"recipes"}'
+cosmos plugin invoke --json '{"tool":"help","inputs":{"topic":"models"}}'
+```
+
+Topics are `overview` (default), `harness`, `recipes`, `models`, `plugins` and
+`troubleshooting`. Results contain a topic index, ordered steps, executable command
+examples as argv arrays, and relevant resources. Repository-relative resource paths
+refer to the Cosmos landing repository. The guide routes model and recipe questions
+to their maintained references rather than duplicating model specifications.
+
+A harness with subprocess execution can discover tool schemas, map them into its
+own function-calling interface, and invoke them through `plugin invoke`. No specific
+agent SDK or provider is required. Help returns guidance only; it does not fetch
+resources, run recipes, install packages or invoke a model.
+
+Existing echo installations are not migrated automatically. Remove the old plugin
+with `cosmos plugin remove --name example` if it was previously installed.
+
+## Plugin management
+
+```bash
+cosmos plugin list
+cosmos plugin search --query help
+cosmos plugin info --name help
+cosmos plugin install --name help
+cosmos plugin disable --name help
+cosmos plugin enable --name help
+cosmos plugin update --name help
+cosmos plugin remove --name help
+```
+
+Installed and on-disk plugins are enabled unless explicitly disabled. Disabling
+blocks their command execution and schema loading without uninstalling them.
+`--describe` still shows their metadata. Enabling validates the plugin's tools,
+API version and compatibility, and refuses duplicate or reserved tool names.
+The built-in `plugin` tool cannot be replaced by an external registration.
+
+`install --no-enable` installs a plugin in the disabled state. Updating preserves
+that state. If validation after installation fails, the installed plugin stays
+disabled with its recorded source. If uninstall fails, it stays disabled. Removal
+keeps tool settings. A package shared by multiple plugins is not uninstalled;
+disable the individual plugin instead. On-disk plugins are disabled through this
+manager and removed by removing their folder/path entry, not by pip.
+
+Management operations serialize with a process lock and write configuration via
+atomic replacement. A broken external import or tool-specific setting does not
+block the manager. Malformed JSON configuration must be corrected in the file;
+the manager does not discard it automatically. Tool names are globally unique,
+even when one claimant is disabled.
+
+## In-repository catalog and remote access
+
+[`catalog.json`](catalog.json) is committed alongside the toolkit. It describes
+plugins stored in the monorepo, including their package directory, manifest path,
+tool references, toolkit version range, and manifest SHA-256 digest. The agent help
+plugin is the initial entry.
+
+From an editable source checkout, the CLI defaults to this local catalog and
+installs directly from its local package directory. No catalog server is needed.
+A packaged CLI defaults to the published copy at:
+
+```text
+https://raw.githubusercontent.com/NVIDIA/cosmos/main/toolkit/catalog.json
+```
+
+That address becomes usable after these files are published there. For a fork or
+an alternative catalog, explicitly select its local file or published HTTPS URL:
+
+```bash
+cosmos --catalog /path/to/cosmos/toolkit/catalog.json plugin search
+COSMOS_CATALOG=https://raw.githubusercontent.com/OWNER/cosmos/BRANCH/toolkit/catalog.json cosmos plugin search
+```
+
+A source can also be stored under `catalog` in configuration. Source precedence is
+`--catalog` > `COSMOS_CATALOG` > configuration > the local checkout/published default.
+There is one selected catalog per invocation. HTTPS fetching does not send login
+credentials. Successfully validated indexes are cached under `~/.cosmos/cache/`;
+a transport failure can use the saved copy, reported as `cached_at`. HTTP errors
+and invalid indexes are errors rather than silently using an old index. Cache
+entries are specific to the source URL; redirects are checked before following.
+
+For remote installation, the catalog names a Git repository and revision. The
+installer fetches that revision, resolves it to an immutable commit, and checks
+the plugin's manifest digest and metadata against the catalog. It then installs
+the package subdirectory using that commit, and records the commit in local
+state. Git can use existing host credentials, but never prompts for them. A
+catalog entry is metadata, not a code review or a package integrity signature.
+
+Regenerate the catalog after changing manifests or adding a plugin package:
+
+```bash
+python -m cosmos_toolkit.catalog \
+  --root . \
+  --repository https://github.com/NVIDIA/cosmos.git \
+  --revision main \
+  --output toolkit/catalog.json
+```
+
+Run this from the monorepo root. The builder reads `cosmos-plugin.toml` files
+without imports. Each plugin must have a containing `pyproject.toml`. A manifest
+with `listed = false` is omitted. Duplicate plugin names and invalid manifests
+fail generation. For release catalogs, set `--revision` to the published commit.
+Changing implementation code alone does not require regenerating manifest digests.
+
+## Write a plugin
+
+A plugin package depends on `cosmos-toolkit` and registers a manifest package:
+
+```toml
+[project.entry-points."cosmos.plugins"]
+help = "cosmos_help"
+```
+
+Put `cosmos-plugin.toml` inside that importable package, and include it in the wheel:
+
+```toml
+name = "help"
+summary = "Agent guidance for Cosmos"
+distribution = "cosmos-agent-help"
+requires_toolkit = ">=0.1,<0.2"
+
+[tools]
+help = "cosmos_help:Help"
+```
+
+One package can declare multiple tools. Each reference points to a zero-argument
+`Tool` subclass or a `Tool` instance, whose `name` matches the registration key.
+
+The working implementation is in
+[`examples/help/src/cosmos_help/__init__.py`](examples/help/src/cosmos_help/__init__.py).
+It declares Pydantic `Input` and `Output` models and implements:
+
+```python
+async def execute(self, ctx: Context, inputs: Input, settings: Empty) -> Output:
+    guide = GUIDES[inputs.topic]
+    return Output(
+        topic=inputs.topic,
+        topics={name: entry.title for name, entry in GUIDES.items()},
+        **guide.model_dump(),
+    )
+```
+
+For subcommands, define `actions = {"name": Action(Input, Output, async_handler,
+"Summary")}` instead of overriding `execute`. Each handler takes the same
+`(ctx, inputs, settings)` arguments. `ctx.runtime` provides the runtime. The
+manager in [`management.py`](src/cosmos_toolkit/management.py) is a working example
+of a multi-action tool. Tool `api_version` currently defaults to 1.
+
+For entry-point-only packages without a manifest:
+
+```toml
+[project.entry-points."cosmos.tools"]
+help = "cosmos_help:Help"
+```
+
+These are grouped by distribution name in `plugin list`. Matching manifest and
+entry-point references from the same distribution count once. Different owners
+or conflicting references are errors.
+
+For development without installation, set `COSMOS_PLUGIN_PATH` to a directory
+whose children are importable packages containing `cosmos-plugin.toml`:
+
+```bash
+COSMOS_PLUGIN_PATH="$PWD/toolkit/examples/help/src" cosmos help --topic harness
+```
+
+Multiple roots are separated by the platform's path separator (`:` on Linux/macOS).
+Import roots are appended to `sys.path`; choose unique Python package names.
+Plugins share the CLI's environment and dependency versions. Restart the process
+after changing installed code; in-process hot reload is not supported.
+
+## Settings and state
+
+State lives under `~/.cosmos` (override with `COSMOS_HOME`). `config.json` contains:
+
+```json
+{
+  "catalog": "/path/to/cosmos/toolkit/catalog.json",
+  "plugins": {"help": {"disabled": false}},
+  "settings": {}
+}
+```
+
+Settings precedence is invocation overrides > `COSMOS_<TOOL>_<FIELD>` >
+configuration > Pydantic defaults. Declare settings using `Tool.Settings`.
+Names use lowercase letters, digits and hyphens; environment names replace
+hyphens with underscores. Input/settings field names must not overlap; `json`,
+`settings_json`, and `help` are reserved by the CLI. Mark credentials as Pydantic
+`SecretStr`/`SecretBytes`. Secret settings have no CLI flags and cannot be passed
+through JSON overrides; use configuration or environment. Typed secrets in
+outputs are redacted, but plugin authors must not embed credentials in plain
+strings or their own stderr diagnostics.
+
+## Development checks
+
+```bash
+uv sync --project toolkit --extra dev
+uv run --project toolkit ruff check toolkit
+uv run --project toolkit ruff format --check toolkit
+uv run --project toolkit pytest -q toolkit/tests
+(cd toolkit && uv build)
+```
+
+Tests exercise the unified dispatcher, generated flags, JSON input and output,
+settings precedence, broken-plugin recovery, duplicate ownership, compatibility,
+locks, catalog generation and drift, HTTPS redirects/cache fallback, and pinned
+installation commands. They use temporary homes and mocked HTTP, not a live
+catalog. The help plugin is also exercised through discovery, schemas and the dispatcher.
+
+Source is licensed under [OpenMDW-1.1](LICENSE), matching the monorepo.

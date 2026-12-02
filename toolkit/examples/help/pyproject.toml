@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: OpenMDW-1.1
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "cosmos-agent-help"
+version = "0.1.0"
+description = "Harness-independent agent guidance for the Cosmos system"
+requires-python = ">=3.11"
+license = "LicenseRef-OpenMDW-1.1"
+dependencies = ["cosmos-toolkit>=0.1,<0.2"]
+
+[project.entry-points."cosmos.plugins"]
+help = "cosmos_help"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/cosmos_help"]
