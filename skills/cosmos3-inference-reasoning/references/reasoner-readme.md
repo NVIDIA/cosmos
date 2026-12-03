@@ -173,22 +173,23 @@ docker run -d --name cosmos3-reasoner \
   -e NIM_MODEL_TYPE=reasoner \
   -e NIM_MODEL_VARIANT=nano \
   -v "$LOCAL_NIM_CACHE:/opt/nim/.cache" \
-  nvcr.io/nim/nvidia/cosmos3:2.1.0
+  nvcr.io/nim/nvidia/cosmos3:2.2.0
 ```
 
 For Super, Edge, and unified-memory systems such as DGX Spark, refer to
 [Launch Reasoner](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/nim/deployment.md#launch-reasoner) and
 [Deploy Edge Models](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/nim/deployment.md#deploy-edge-models). Once the server
 is up, query it with the OpenAI client and resolve the served model name
-dynamically:
+dynamically. Run this client from the Reasoning skill directory, or set `SKILL_DIR` to its absolute path.
 
 ```python
 import base64
 import mimetypes
+import os
 from pathlib import Path
 import openai
 
-image_path = Path("assets/robot_153.jpg").resolve()
+image_path = Path(os.environ.get("SKILL_DIR", ".")) / "assets" / "robot_153.jpg"
 mime = mimetypes.guess_type(image_path.name)[0] or "application/octet-stream"
 image_url = f"data:{mime};base64,{base64.b64encode(image_path.read_bytes()).decode('ascii')}"
 

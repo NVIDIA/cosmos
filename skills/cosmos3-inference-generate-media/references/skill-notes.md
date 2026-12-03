@@ -8,7 +8,7 @@ measured it. Read it together with SKILL.md before the first command; SKILL.md k
 
 NIM prompt form (SKILL.md intro): (the NIM cookbook's page examples use plain-English captions, but its own `examples/i2v.py`
 sends the bundled assets as compact JSON via `common.py::compact_json_file`; `/v1/infer` accepts the bundled structured-JSON assets serialised compactly — `prompt` max
-20,000 chars; accepted with HTTP 200 on the 1.0.0 image, same documented limit on 2.1.0).
+20,000 chars; accepted with HTTP 200 on the 1.0.0 image, same documented limit in the 2.2.0 API reference).
 
 Rules of the six `create_payload` notebooks (payloads.md § 3.3, § 7, § 9.2; the
 NIM cookbook's requests are inline literals, but the same compact-JSON string is
@@ -46,7 +46,7 @@ the understanding tower).
 | vLLM-Omni        | `--no-guardrails` on `vllm serve` (server-wide), or `guardrails: false` in `extra_params` / `extra_args` (per request). The server loads the gated guardrail at startup; without Hugging Face access to it the server exits before serving, and the per-request switch does not fix that                                                                                                                                                                                                                                            |
 | SGLang           | `-e SGLANG_DISABLE_COSMOS3_GUARDRAILS=1` on `docker run` (server-wide; required for smoke runs — otherwise the server loads the gated guardrail at startup and exits with `GatedRepoError 401`, like vLLM-Omni without `--no-guardrails`), plus `guardrails: false` in `extra_params` per request (the notebook's helpers send `True`, sglang.md § 6.2; the per-request flag alone does not prevent the startup exit). Not in the notebook or README: verified against `lmsysorg/sglang:dev` (cosmos3_pipeline.py) by the eval runs |
 | TensorRT-LLM     | `TRTLLM_DISABLE_COSMOS3_GUARDRAILS=1` before starting the server, or `use_guardrails` set to `False` in the request `extra_params`                                                                                                                                                                                                                                                                                                                                                                                                  |
-| NIM              | `NIM_ENABLE_TEXT_GUARDRAILS=0 NIM_ENABLE_VIDEO_GUARDRAILS=0 NIM_ENABLE_SIGLIP_GUARDRAILS=0` (2.1.0 README; "Disabling video guardrails also disables SigLIP", nim/operations.md)                                                                                                                                                                                                                                                                                                                                                    |
+| NIM              | `NIM_ENABLE_TEXT_GUARDRAILS=0 NIM_ENABLE_VIDEO_GUARDRAILS=0 NIM_ENABLE_SIGLIP_GUARDRAILS=0` (2.2.0 operations guide; "Disabling video guardrails also disables SigLIP", nim/operations.md)                                                                                                                                                                                                                                                                                                                                                    |
 
 ## 4. Things not obvious from the docs
 
@@ -106,7 +106,7 @@ the understanding tower).
   `SGLANG_HF_CACHE`, `LOCAL_NIM_CACHE`) is resolved by the Docker daemon, not by your
   shell; only the NIM runs as a non-root user (uid 1000), so only its mount needs the
   preflight of Variant 7.
-- **NIM (Variant 7, `nvcr.io/nim/nvidia/cosmos3:2.1.0`)**: the detailed pages are the NIM cookbook in this checkout
+- **NIM (Variant 7, `nvcr.io/nim/nvidia/cosmos3:2.2.0`)**: the detailed pages are in the Framework NIM cookbook
   ([`cookbooks/cosmos3/nim/`](https://github.com/NVIDIA/cosmos-framework/tree/main/.agents/skills/cookbooks/cosmos3/nim)); what this skill adds to them — launch detached without `--rm` (as the cookbook does) and save
   `docker logs` to `<OUT>/cosmos3_generator_nim/container.log` before `docker rm` (a stopped container still holds the name); the
   uid-1000 cache preflight above (the first 1.0.0 launches failed with `ManifestDownloadError … Permission denied (os error 13)`
@@ -116,7 +116,7 @@ the understanding tower).
   `precision`, `profile`, …; `NIM_MODEL_PROFILE=<id>`) are "for validated needs only"; the 1.0.0-era `NIM_MODEL_SIZE`, `model_size=`
   tag and `list-model-profiles` command are no longer documented (the binary still ships). The compact-JSON `prompt` /
   `negative_prompt` (8,151 / 14,674 chars, under the 20,000 limit) were accepted with HTTP 200 on the 1.0.0 image (sent as `image`
-  then), not yet re-verified on 2.1.0.
+  then). This measurement predates the 2.2.0 release.
 - **`LD_LIBRARY_PATH=` (empty)** is prefixed to every `torchrun` run cell of the
   cosmos_framework notebook (`CUDA_VISIBLE_DEVICES="$CUDA_VISIBLE_DEVICES" LD_LIBRARY_PATH= "$COSMOS3_UV_ENV/bin/torchrun" ...`).
 - **Benign diffusers load warnings** (measured in the eval smoke runs 2026-10-21 with

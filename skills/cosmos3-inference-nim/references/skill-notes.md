@@ -104,12 +104,12 @@ measured by this skill. SKILL.md keeps the single-GPU rows; this table holds the
 | Generator | `super`                     | BF16      | Model offload Layer, guardrails Resident; 1 GPU          |                  42 GiB |             150 GiB |                           50 GiB |
 | Generator | `super`                     | FP8       | Model offload Model, guardrails Resident; 1 GPU          |                  64 GiB |              80 GiB |                           76 GiB |
 | Generator | `super`                     | FP8       | Model offload Layer, guardrails Resident; 1 GPU          |                  38 GiB |              80 GiB |                           50 GiB |
-| Reasoner  | `super`                     | BF16      | 1 GPU, TP 1                                              |                 135 GiB |              72 GiB |                                — |
+| Reasoner  | `super`                     | BF16      | 1 GPU, TP 1                                              |                 120 GiB |              72 GiB |                                — |
 | Reasoner  | `super`                     | BF16      | 2 GPUs, TP 2                                             |                  73 GiB |              72 GiB |                                — |
 | Reasoner  | `super`                     | NVFP4     | 1 GPU, TP 1                                              |                  73 GiB |              33 GiB |                                — |
 
 "The 31-GiB Nano layer-offload rows target 32-GB client GPUs such as the GeForce RTX 5090, which does not meet their 35-GiB
 Transfer minimum." "Leave offload and guardrail residency on automatic selection unless a configuration is validated for the
-deployment." Compute-capability floors ("GPU Architecture and Topology"): BF16 8.0, FP8 8.9, NVFP4 10.0. "On a discrete GPU,
-Reasoner measures free memory after a 4-GiB runtime reserve (`NIM_GPU_MEMORY_HEADROOM_GIB`)." The unified-memory thresholds, the
+deployment." Compute-capability floors ("GPU Architecture and Topology"): BF16 8.0, FP8 8.9, NVFP4 10.0. "Reasoner checks free
+memory after reserving space for video decoders, CUDA contexts, and `NIM_GPU_MEMORY_HEADROOM_GIB` (default 1 GiB)." The unified-memory thresholds, the
 tested GPU inventory and "Transfer Headroom" are on the page.
