@@ -1,0 +1,80 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: OpenMDW-1.1
+"""Exercise the real guide package through discovery and the common CLI boundary."""
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+
+@pytest.fixture
+def guide_plugin(monkeypatch):
+    root = Path(__file__).resolve().parents[1] / "examples/guide/src"
+    monkeypatch.setenv("COSMOS_PLUGIN_PATH", str(root))
+    monkeypatch.syspath_prepend(str(root))
+    monkeypatch.delitem(sys.modules, "cosmos_guide", raising=False)
+    yield
+    sys.modules.pop("cosmos_guide", None)
+
+
+def result(response):
+    assert response.exit_code == 0, response.output
+    return json.loads(response.stdout)["result"]
+
+
+def test_guide_startup_and_schema(guide_plugin, invoke):
+    metadata = result(invoke("--describe"))
+    assert any(tool["name"] == "guide" for tool in metadata["tools"])
+    guide = result(invoke("guide"))
+    assert guide["topic"] == "overview"
+    schema = result(invoke("plugin", "schema", "--tool", "guide"))
+    topics = schema["actions"][""]["input_schema"]["properties"]["topic"]["enum"]
+    assert set(topics) == set(guide["topics"])
+
+
+@pytest.mark.parametrize(
+    "topic", ["overview", "harness", "recipes", "models", "plugins", "troubleshooting"]
+)
+def test_guide_topics_and_invocation_protocol(guide_plugin, invoke, topic):
+    direct = result(invoke("guide", "--topic", topic))
+    structured = result(invoke("guide", "--json", json.dumps({"topic": topic})))
+    assert structured == direct
+    assert direct["steps"]
+    assert direct["title"] == direct["topics"][topic]
+
+
+def test_guide_examples_are_executable(guide_plugin, invoke):
+    # These examples only inspect local state or the local catalog; no installation/network.
+    for topic in result(invoke("guide"))["topics"]:
+        guide = result(invoke("guide", "--topic", topic))
+        for command in guide["commands"]:
+            assert command["argv"][0] == "cosmos"
+            result(invoke(*command["argv"][1:]))
+
+
+def test_guide_rejects_unknown_topic(guide_plugin, invoke):
+    response = invoke("guide", "--topic", "imaginary")
+    assert response.exit_code == 2
+    assert json.loads(response.stdout)["error"]["code"] == "invalid_input"
+
+
+def test_human_guide_preserves_guidance_and_nested_lists(guide_plugin, invoke):
+    guide = result(invoke("guide", "--topic", "harness"))
+    response = invoke("guide", "--human", "--json", '{"topic":"harness"}')
+    assert response.exit_code == 0, response.output
+    assert f"title: {guide['title']}" in response.stdout
+    for step in guide["steps"]:
+        assert f"  - {step}" in response.stdout
+    assert "commands:\n  - purpose:" in response.stdout
+    assert "argv:\n      - cosmos" in response.stdout
+
+
+def test_guide_respects_plugin_disable(guide_plugin, invoke):
+    result(invoke("plugin", "disable", "--name", "guide"))
+    response = invoke("guide")
+    assert response.exit_code == 3
+    assert json.loads(response.stdout)["error"]["code"] == "disabled"
+    result(invoke("plugin", "enable", "--name", "guide"))
+    assert result(invoke("guide"))["topic"] == "overview"
