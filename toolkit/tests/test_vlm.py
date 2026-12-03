@@ -2,10 +2,13 @@
 # SPDX-License-Identifier: OpenMDW-1.1
 import base64
 import json
+from importlib import metadata
 from pathlib import Path
 
 import httpx
 import pytest
+
+from cosmos_toolkit import Empty, Tool
 
 ROOT = Path(__file__).resolve().parents[2]
 CLIP = Path("assets/demos/mp4/physics_newton_cradle.mp4")
@@ -93,6 +96,61 @@ def capture(vlm, monkeypatch):
         httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(respond), **kw)
     )
     return requests, reply
+
+
+class Caption(Tool):
+    name = "caption"
+    summary = "Caption a video"
+
+    class Input(Empty):
+        video: str
+
+    class Output(Empty):
+        caption: str
+
+    async def execute(self, ctx, inputs, settings):
+        reply = await ctx.vlm.chat(video=inputs.video, prompt="Describe the motion.")
+        return self.Output(caption=reply.answer)
+
+
+@pytest.fixture
+def caption_tool(monkeypatch):
+    entry = metadata.EntryPoint(name="caption", value=f"{__name__}:Caption", group="cosmos.tools")
+    monkeypatch.setattr(
+        metadata, "entry_points", lambda *, group: [entry] if group == entry.group else []
+    )
+
+
+def test_registered_tool_uses_vlm(caption_tool, capture, invoke):
+    result = invoke("caption", "--video", VIDEO_URL)
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["result"] == {"caption": "ok"}
+    (body,) = capture[0]
+    assert body["model"] == "video-reasoner"
+    assert body["messages"] == [
+        {
+            "role": "user",
+            "content": [
+                {"type": "video_url", "video_url": {"url": VIDEO_URL}},
+                {"type": "text", "text": "Describe the motion."},
+            ],
+        }
+    ]
+
+
+def test_registered_tool_respects_disabled_vlm(caption_tool, capture, invoke):
+    assert invoke("plugin", "disable", "--name", "vlm").exit_code == 0
+    result = invoke("caption", "--video", VIDEO_URL)
+    assert result.exit_code == 3
+    assert json.loads(result.stdout)["error"]["code"] == "disabled"
+    assert not capture[0]
+
+
+def test_direct_vlm_uses_cli_settings(capture, invoke, monkeypatch):
+    monkeypatch.delenv("COSMOS_VLM_MODEL")
+    result = invoke("vlm", "--model", "cli-model", "--prompt", "What moves?")
+    assert result.exit_code == 0, result.output
+    assert capture[0][0]["model"] == "cli-model"
 
 
 def test_text_and_tool_call_round_trip(capture, invoke):

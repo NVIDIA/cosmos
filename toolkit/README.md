@@ -8,7 +8,9 @@ The `plugin` manager is itself a `Tool`: built-in and external commands share sc
 validation, settings resolution, async execution, JSON results and errors.
 
 Requires Python 3.11+ and Linux or macOS (management writes use POSIX file locks).
-It includes no model clients, VLM hooks, workflows or job database.
+The optional [VLM plugin](plugins/vlm/README.md) supplies the model client
+for both `cosmos vlm` and tools that call `ctx.vlm.chat(...)`.
+Workflows and job storage are outside the scope of the core package.
 
 ## Start from this monorepo
 

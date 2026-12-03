@@ -23,6 +23,17 @@ local file or URL. Supply OpenAI-style function definitions through `--tools`
 and prior chat messages through `--messages` (both JSON arrays). The caller
 receives any model-requested `tool_calls` and decides which to execute.
 
+Other registered tools can use the same client inside their `execute` method.
+A captioning tool can supply its own prompt for its `video` input.
+
+```python
+reply = await ctx.vlm.chat(video=inputs.video, prompt="Describe the motion.")
+return self.Output(caption=reply.answer)
+```
+
+`ctx.vlm` loads the enabled VLM plugin and its settings on first use in each
+invocation. The direct `cosmos vlm` command also accepts per-call CLI overrides.
+
 `--fps 4` requests four frames per second. The default OpenAI-compatible
 mode uses the video block extension. For vLLM or Cosmos Reason NIM, use
 `--backend vllm` or `--backend cosmos_reason_nim` to send the rate in

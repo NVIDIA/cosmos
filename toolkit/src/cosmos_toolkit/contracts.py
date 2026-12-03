@@ -6,7 +6,8 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar
+from functools import cached_property
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 
 from pydantic import BaseModel, ConfigDict
 
@@ -31,9 +32,24 @@ class Empty(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class VlmChat(Protocol):
+    async def chat(self, **turn: Any) -> Any: ...
+
+
 @dataclass(frozen=True)
 class Context:
     runtime: Runtime
+
+    @cached_property
+    def vlm(self) -> VlmChat:
+        """Get the configured VLM client for this invocation on first use."""
+        from .discovery import resolve
+
+        tool = resolve(self.runtime, "vlm")
+        create_client = getattr(tool, "create_client", None)
+        if not callable(create_client):
+            raise ToolkitError("plugin_contract", "The vlm tool must provide create_client", 3)
+        return create_client(self, self.runtime.settings(tool, {}))
 
     @property
     def media(self) -> ModuleType:
