@@ -24,7 +24,7 @@ You can also apply a trigger label (`run-skill-eval`, `run-skill-eval-smoke`, `r
 
 The workflow must be merged to the default branch. A GitHub-hosted gate verifies that the requester has write, maintain, or admin access, then pins the current head of the open, same-repository PR. The GPU jobs use the control code from the default branch and the skill content from that pinned commit.
 
-Follow the matrix comment on the PR for per-case status and links to the published reports. Ten eval configs across the twelve inference skills define 52 cases and four agent backends (208 cells before filtering or cache reuse). The Actions run retains the plan and per-cell result files.
+Follow the matrix comment on the PR for per-case status and links to the published reports. The local `check` command reports the number of cases per skill and the matrix size across agent backends before filtering or cache reuse. The Actions run retains the plan and per-cell result files.
 
 ## Runner setup
 

@@ -54,6 +54,8 @@ Choose based on the camera viewpoints you need in the generated output:
   [distill the adapted Transfer-Auto checkpoint into Sim-Auto](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-auto/SKILL.md#distill-sim-auto).
   Ordinary SFT of the released distilled student is not the recommended adaptation path.
 
+> **Skill note (not in the source):** views of a custom rig may look plausible and agree with each other, yet not match your calibration. [Measure adherence to a custom rig](custom-rig-adherence.md) before deciding on post-training.
+
 Retargeting requires scene geometry, annotations and verified vehicle poses;
 RGB or WSM MP4s alone are insufficient. It prepares geometry for re-rendering,
 not a transformation of recorded RGB. Keep native and retargeted data separate.
@@ -119,6 +121,8 @@ supporting files kept alongside it. Nothing needs to be uploaded.
    For substantial rig differences, adapt
    [Transfer-Auto](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-auto/SKILL.md#fine-tune-transfer-auto) on paired data first; if you need
    streaming generation, then [distill the adapted model into Sim-Auto](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-auto/SKILL.md#distill-sim-auto).
+
+> **Skill note (not in the source):** in step 4, also [measure adherence to your rig](custom-rig-adherence.md); inspection alone can miss it.
 
 ## 3. Check controls and synchronization
 

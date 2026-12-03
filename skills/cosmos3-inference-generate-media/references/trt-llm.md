@@ -10,7 +10,7 @@ This notebook calls already-running TensorRT-LLM VisualGen servers with direct `
 
 The examples are split into Cosmos3-Nano, Cosmos3-Super, and Cosmos3-Edge sections. Each section is self-contained, so you can run just one. The notebook covers TensorRT-LLM's stable server flow for text-to-image, text-to-video and image-to-video with or without synchronized audio, and video-to-video generation.
 
-`Cosmos3-Edge` is the compact single-GPU checkpoint. TensorRT-LLM serves it for text-to-image, text-to-video, and image-to-video only: Edge has no audio tower, its action weights are not served by this pipeline, and video-to-video is validated for Nano and Super only.
+`Cosmos3-Edge` is the compact single-GPU checkpoint. TensorRT-LLM serves it for text-to-image, text-to-video, image-to-video, and action forward/inverse dynamics (the action skills cover the latter): Edge has no audio tower, and video-to-video is validated for Nano and Super only.
 
 ## 1. Prerequisites
 
@@ -63,11 +63,54 @@ torchrun --nproc_per_node=4 -m tensorrt_llm.commands.serve \
 trtllm-serve nvidia/Cosmos3-Edge --port 8000
 ```
 
-TensorRT-LLM serves Edge for text-to-image, text-to-video, and image-to-video. Text-to-image goes to `/v1/images/generations` with `output_type="image"`; the two video modes go to `/v1/videos/sync`. Edge has no audio tower, so `enable_audio` is unavailable, and the checkpoint's action weights are not served by this pipeline. Requests outside the model card's validated envelope (256p/480p, 50-150 frames, 12-30 FPS) still run and log an advisory line.
+TensorRT-LLM serves Edge for text-to-image, text-to-video, and image-to-video. Text-to-image goes to `/v1/images/generations` with `output_type="image"`; the two video modes go to `/v1/videos/sync`. Edge has no audio tower, so `enable_audio` is unavailable. Action forward and inverse dynamics also run on Edge through `/v1/videos/sync` (see the action skills). Requests outside the model card's validated envelope (256p/480p, 50-150 frames, 12-30 FPS) still run and log an advisory line.
+
+#### Cosmos3-Edge-FP8 (static FP8, single GPU)
+
+`nvidia/Cosmos3-Edge-FP8` is a separate Hugging Face repository, not an `fp8` revision of `nvidia/Cosmos3-Edge`. Pass its ID to `trtllm-serve` and do not set `--revision`. It is the same static ModelOpt FP8 recipe on the Edge Nemotron-dense backbone, has no audio tower, and serves text-to-image, text-to-video, image-to-video, and action forward/inverse dynamics. Its `diffusion_step_policy` runs W8A16 on the first three and last three denoising steps and W8A8 in between; the reasoner stays W8A16. Sampling stays on the Edge defaults above. The checkpoint's `quantization_metadata.json` records the calibration sampler, which is not the inference recipe.
+
+Skill note (not in the notebook; verified on `release:1.4.0rc4`, single RTX PRO 6000 Blackwell): `trtllm-serve nvidia/Cosmos3-Edge-FP8 --port 8000` without a VisualGen flag starts the LLM path, and `/v1/images/generations` returns 404. Adding `--enable_visual_gen` reaches VisualGen, but the default torch.compile warm-up then fails with a Triton `NameError: tldevice is not defined` in the static-FP8 quantization kernel. Pass a `--visual_gen_args` YAML that turns compile off:
+
+```bash
+cat > "$PWD/cosmos3-edge-fp8-1gpu.yaml" <<'EOF'
+torch_compile_config:
+  enable: false
+EOF
+
+trtllm-serve nvidia/Cosmos3-Edge-FP8 \
+  --visual_gen_args "$PWD/cosmos3-edge-fp8-1gpu.yaml" \
+  --port 8000
+```
+
+Docker form (skill note; the same flags in the `release:1.4.0rc4` container, for a host without TensorRT-LLM; `--host 0.0.0.0` is needed for the published port, and `TRTLLM_DISABLE_COSMOS3_GUARDRAILS=1` is the smoke-path setting explained under Guardrails below). Wait for `curl -fsS http://localhost:8000/health`, which returned 200 about 1–2 minutes after the start with the weights cached:
+
+```bash
+cat > "$PWD/cosmos3-edge-fp8-1gpu.yaml" <<'EOF'
+torch_compile_config:
+  enable: false
+EOF
+
+docker run -d --name cosmos3-edge-fp8 \
+  --runtime nvidia --gpus '"device=0"' --ipc=host \
+  --ulimit memlock=-1 --ulimit stack=67108864 \
+  -e HF_HOME=/root/.cache/huggingface -e HF_TOKEN \
+  -e TRTLLM_DISABLE_COSMOS3_GUARDRAILS=1 \
+  -v "$HOME/.cache/huggingface:/root/.cache/huggingface" \
+  -v "$PWD/cosmos3-edge-fp8-1gpu.yaml:/cfg/cosmos3-edge-fp8-1gpu.yaml:ro" \
+  -p 8000:8000 \
+  nvcr.io/nvidia/tensorrt-llm/release:1.4.0rc4 \
+  bash -lc 'exec trtllm-serve nvidia/Cosmos3-Edge-FP8 --host 0.0.0.0 --port 8000 --visual_gen_args /cfg/cosmos3-edge-fp8-1gpu.yaml'
+```
+
+Stop it with `docker rm -f cosmos3-edge-fp8`.
+
+Send the Edge requests above to this server (`COSMOS3_TRTLLM_EDGE_BASE_URL`). Measured on that container (warm server, 50 steps, guidance 5.0 for video and 4.0 for text-to-image): text-to-image 640x640 in 1.3 s; text-to-video 832x480, 121 frames, H.264 at 24 fps in about 28 s; image-to-video in about 30 s, both with guardrails off. The outputs decode as expected (checked with `ffprobe -count_frames`): the PNG is 640x640 RGB, and both video modes are H.264, 832x480, 24 fps, 121 frames. The Hub-ID server (`nvidia/Cosmos3-Edge-FP8`, revision 9a55df14) returned a text-to-image PNG of the same size (557,608 bytes) as the local-checkout server, so both serve the same weights. Not measured on H100.
+
+Guardrails (skill note; same container, `release:1.4.0rc4` does not ship `cosmos_guardrail`): with the command above and no further setup the server exits at startup with `Cosmos Guardrail is not installed`. Pick one of the two mechanisms the message names. To keep guardrails on, install the package first, as the message says (`pip install cosmos_guardrail==0.3.2 && pip uninstall -y opencv-python && pip install opencv-python-headless==5.0.0.93`; it needs access to the gated `nvidia/Cosmos-1.0-Guardrail` repository, see payloads.md § 2.3). Verified that way with `use_guardrails: true`: text-to-image 10.2 s (the first request, which loads the guardrail models), text-to-video 35.2 s and image-to-video 39.2 s. To run without them, start the server with `TRTLLM_DISABLE_COSMOS3_GUARDRAILS=1`; you are then responsible for deploying the model without guardrails. Verified: the server then answered text-to-image requests with `use_guardrails` set to `true` and to `false`.
 
 TensorRT-LLM exposes `/health` when the server is ready. This notebook sends Cosmos3 model-specific controls through `extra_params`, so use a TensorRT-LLM release that includes the Cosmos3 VisualGen API schema.
 
-> Skill note (not in the notebook): that release is tensorrt_llm 1.3.0rc27 or later (tested: 1.3.0rc27 with torch 2.13.0+cu130; 1.4.0rc1 also served t2i). 1.2.x has no VisualGen module; 1.3.0rc26 — the version string of the pinned checkout — returns HTTP 500 on `/v1/images/generations` (NameError `get_steady_clock_now_in_seconds`; a 200 on `/health` does not exercise the image route); 1.3.0rc29 and the 1.4.0rc* line require torch 2.14, a different pairing from this stack's torch 2.13.0+cu130 — do not float to them (1.4.0rc1 served Nano t2i but is unverified for Edge and the distilled students). Complete a `/v1/images/generations` smoke request (HTTP 200 plus a decoded PNG) before trusting readiness.
+> Skill note (not in the notebook): that release is tensorrt_llm 1.3.0rc27 or later (tested: 1.3.0rc27 with torch 2.13.0+cu130; 1.4.0rc1 also served t2i). Cosmos3-Edge-FP8 (static FP8) additionally needs a release that contains its FP8 path, merged after v1.4.0rc3: `release:1.4.0rc4` is verified for it (see the Cosmos3-Edge-FP8 subsection); the rc27 wheel route is not verified for it. 1.2.x has no VisualGen module; 1.3.0rc26 — the version string of the pinned checkout — returns HTTP 500 on `/v1/images/generations` (NameError `get_steady_clock_now_in_seconds`; a 200 on `/health` does not exercise the image route); 1.3.0rc29 and the 1.4.0rc* line require torch 2.14, a different pairing from this stack's torch 2.13.0+cu130 — do not float to them (1.4.0rc1 served Nano t2i but is unverified for Edge and the distilled students). Complete a `/v1/images/generations` smoke request (HTTP 200 plus a decoded PNG) before trusting readiness.
 
 ## 3. Configure Paths and Endpoints
 
@@ -400,7 +443,7 @@ Super video-to-video generation using the same reference-video request shape and
 
 Use cases for the compact single-GPU `Cosmos3-Edge` checkpoint. This section is self-contained; you can run it without the Cosmos3-Nano and Cosmos3-Super sections above.
 
-TensorRT-LLM serves Edge for text-to-image, text-to-video, and image-to-video. There is no audio variant (Edge has no audio tower), no action mode (the checkpoint's action weights are not served by this pipeline), and no video-to-video case (validated for Nano and Super only).
+TensorRT-LLM serves Edge for text-to-image, text-to-video, and image-to-video. There is no audio variant (Edge has no audio tower) and no video-to-video case (validated for Nano and Super only); action runs on Edge too, but its cases live in the action skills.
 
 Edge runs a different shape from Nano and Super: video requests use 832x480 with 121 frames, 50 UniPC steps and guidance 5.0, and text-to-image uses Edge's native 640x640 with guidance 4.0. These come from `EDGE_VIDEO_SAMPLING` and `EDGE_T2I_SAMPLING` in the helper cell above.
 
@@ -551,9 +594,9 @@ server runs video mode and defaults the negative prompt to Cosmos3's video
 negative prompt, whose motion and frame-to-frame artifact terms do not apply to
 a still. The images API carries no frame or frame-rate fields. Flow shift (3.0)
 rides the checkpoint-declared native flow schedule, so requests do not send it.
-TensorRT-LLM serves Edge for text-to-image, text-to-video, and image-to-video
-only: Edge has no audio tower, so `enable_audio` is unavailable, its action
-weights are not served by this pipeline, and video-to-video is validated for Nano
+TensorRT-LLM serves Edge for text-to-image, text-to-video, image-to-video, and
+action forward/inverse dynamics (the action skills): Edge has no audio tower, so
+`enable_audio` is unavailable, and video-to-video is validated for Nano
 and Super. Edge support landed in TensorRT-LLM PR
 [#16773](https://github.com/NVIDIA/TensorRT-LLM/pull/16773).
 
