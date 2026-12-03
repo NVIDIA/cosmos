@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+from contextvars import ContextVar
+from textwrap import indent
 from typing import Any, get_args
 
 import click
@@ -17,9 +19,55 @@ from .discovery import discover, resolve
 from .dispatch import execute, secret_type
 from .runtime import Runtime
 
+_HUMAN: ContextVar[bool] = ContextVar("cosmos_human_output", default=False)
+
+
+def _human_text(value: Any) -> str:
+    if isinstance(value, dict):
+        lines = []
+        for key, item in value.items():
+            label = str(key).replace("_", " ")
+            rendered = _human_text(item)
+            if (isinstance(item, dict | list) and item) or "\n" in rendered:
+                lines.append(f"{label}:\n{indent(rendered, '  ')}")
+            else:
+                lines.append(f"{label}: {rendered}")
+        return "\n".join(lines) or "(none)"
+    if isinstance(value, list):
+        return (
+            "\n".join("- " + _human_text(item).replace("\n", "\n  ") for item in value) or "(none)"
+        )
+    if value is None:
+        return "(none)"
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    return str(value)
+
+
+def _human_option(ctx: click.Context, param: click.Parameter, value: bool) -> None:
+    if value:
+        _HUMAN.set(True)
+
+
+def human_option() -> click.Option:
+    return click.Option(
+        ["--human"],
+        is_flag=True,
+        is_eager=True,
+        expose_value=False,
+        callback=_human_option,
+        help="Render output as readable text instead of JSON",
+    )
+
 
 def emit(value: Any) -> None:
-    click.echo(json.dumps(value, ensure_ascii=True))
+    if not _HUMAN.get():
+        click.echo(json.dumps(value, ensure_ascii=True))
+    elif value["ok"]:
+        click.echo(_human_text(value["result"]))
+    else:
+        error = value["error"]
+        click.echo(f"Error [{error['code']}]: {error['message']}")
 
 
 def _mapping(raw: str | None, label: str) -> dict[str, Any]:
@@ -50,7 +98,7 @@ def _options(model: type[BaseModel], *, settings: bool = False) -> list[click.Op
             if settings:
                 continue
             raise ToolkitError("plugin_contract", "Secret input fields are not CLI arguments", 3)
-        if name in {"json", "settings_json", "help"}:
+        if name in {"json", "settings_json", "help", "human"}:
             raise ToolkitError("plugin_contract", f"Input field {name!r} is reserved by the CLI", 3)
         flag = name.replace("_", "-")
         boolean = field.annotation is bool
@@ -93,6 +141,7 @@ def command(runtime: Runtime, tool: Tool, name: str, action: Action) -> click.Co
         callback=callback,
         help=action.summary or tool.summary,
         params=[
+            human_option(),
             click.Option(["--json"], help="Input object as JSON; replaces input flags"),
             click.Option(["--settings-json"], help="Non-secret settings overrides as JSON"),
             *_options(action.Input),
@@ -138,12 +187,14 @@ class Commands(click.Group):
         return click.Group(
             tool.name,
             help=tool.summary,
+            params=[human_option()],
             commands={
                 name: command(runtime, tool, name, action) for name, action in actions.items()
             },
         )
 
     def main(self, *args: Any, standalone_mode: bool = True, **kwargs: Any) -> Any:
+        token = _HUMAN.set(False)
         code = 0
         try:
             return super().main(*args, standalone_mode=False, **kwargs)
@@ -164,6 +215,8 @@ class Commands(click.Group):
                 }
             )
             code = 1
+        finally:
+            _HUMAN.reset(token)
         if standalone_mode:
             raise SystemExit(code)
         return code
@@ -173,6 +226,14 @@ class Commands(click.Group):
 @click.option("--describe", "describe_tools", is_flag=True, help="List command metadata as JSON")
 @click.option("--catalog", help="Local catalog file or HTTPS URL (also COSMOS_CATALOG)")
 @click.version_option(__version__)
+@click.option(
+    "--human",
+    is_flag=True,
+    is_eager=True,
+    expose_value=False,
+    callback=_human_option,
+    help="Render output as readable text instead of JSON",
+)
 @click.pass_context
 def cli(ctx: click.Context, describe_tools: bool, catalog: str | None) -> None:
     """Cosmos typed tools. Use 'plugin schema' for JSON schemas and --json for invocation."""

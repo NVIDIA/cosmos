@@ -19,11 +19,11 @@ uv sync --project toolkit --extra dev
 source toolkit/.venv/bin/activate
 cosmos --help
 cosmos --describe
-cosmos plugin search --query help
-cosmos plugin info --name help
-cosmos plugin install --name help
-cosmos help
-cosmos help --topic harness
+cosmos plugin search --query guide
+cosmos plugin info --name guide
+cosmos plugin install --name guide
+cosmos guide
+cosmos guide --topic harness
 ```
 
 Install into a dedicated environment: `plugin install`, `update` and `remove` run
@@ -35,7 +35,7 @@ only reads metadata; it neither installs nor imports plugin code.
 
 [`skills/cosmos/SKILL.md`](skills/cosmos/SKILL.md) is the minimal agent entry point.
 Its description identifies Cosmos use cases; its body guides agents to discover
-tools, parameters and help topics as needed through the CLI. Detailed usage stays
+tools, parameters and guide topics as needed through the CLI. Detailed usage stays
 in the plugin system.
 
 Copy the `skills/cosmos` directory into the skill directory supported by your
@@ -50,25 +50,25 @@ Discover names, inspect schemas, then invoke a command with JSON:
 ```bash
 cosmos --describe
 cosmos plugin schema --tool plugin --action search
-cosmos plugin search --json '{"query":"help"}'
-cosmos plugin schema --tool help
-cosmos help --json '{"topic":"harness"}'
+cosmos plugin search --json '{"query":"guide"}'
+cosmos plugin schema --tool guide
+cosmos guide --json '{"topic":"harness"}'
 ```
 
-Every tool can also be called through a common request envelope:
+Invoke each tool directly. For a multi-action tool, include the action name:
 
 ```bash
-cosmos plugin invoke --json '{"tool":"help","inputs":{"topic":"harness"}}'
-cosmos plugin invoke --json '{"tool":"plugin","action":"list"}'
+cosmos guide --json '{"topic":"harness"}'
+cosmos plugin list --json '{}'
 ```
 
-For a tool with one command, `action` is the empty string (the default). For a
-multi-action tool, provide its action name. Input fields become CLI options;
+For a tool with one command, omit the action from the CLI. In JSON schema
+descriptions, its action key is the empty string. Input fields become CLI options;
 objects, arrays and numbers can be passed as JSON option values. `--json` replaces
 input flags; `--settings-json` supplies non-secret settings overrides. Field names
 in JSON and schema descriptions are Python model field names, not aliases.
 
-Commands produce one JSON object on stdout, with a process exit code. For example,
+Commands default to one JSON object on stdout, with a process exit code. For example,
 `plugin list` with no installed plugins returns:
 
 ```json
@@ -76,30 +76,44 @@ Commands produce one JSON object on stdout, with a process exit code. For exampl
 ```
 
 ```json
-{"ok":false,"error":{"code":"disabled","message":"Plugin 'help' is disabled"}}
+{"ok":false,"error":{"code":"disabled","message":"Plugin 'guide' is disabled"}}
 ```
+
+Use `--human` to render the same validated result as indented text with list items:
+
+```bash
+cosmos guide --human
+cosmos plugin list --human
+cosmos --human --describe
+cosmos guide --human --json '{"topic":"models"}'
+```
+
+The flag works globally, on a tool group or on an individual command. Human output
+omits the success envelope and displays errors with their code and message; exit
+codes stay the same. `--json` selects input encoding independently of output format.
+Agents should use the default JSON output for machine parsing.
 
 `--help` and `--version` are human-readable. Plugin import/constructor prints and execution
 prints are redirected to stderr. `--describe`, root help and `plugin list` do not
 import plugin modules. Getting a plugin's schemas imports its tool, so constructors
 should do no backend or network work. A plugin is trusted Python code, not sandboxed.
-The `plugin invoke` command wraps its target output in a `result` field of its own.
+Successful commands return their output directly under `result`.
 
 Exit codes are 0 success, 1 execution/installer failure, 2 invalid input, 3
 configuration/contract/conflict, 4 unreachable service or executable, 5 missing
 plugin/action, 6 invalid catalog, and 130 cancellation. Errors include a stable
 string `code` for finer distinctions.
 
-## Agent help
+## Agent guide
 
-The `help` plugin replaces the echo demo with an offline guide for agents. Install
-it with `cosmos plugin install --name help`, then run `cosmos help`. It uses the
+The `guide` plugin replaces the echo demo with an offline guide for agents. Install
+it with `cosmos plugin install --name guide`, then run `cosmos guide`. It uses the
 same typed tool contract as any external plugin and needs no model endpoint.
 
 ```bash
-cosmos help --topic harness
-cosmos help --json '{"topic":"recipes"}'
-cosmos plugin invoke --json '{"tool":"help","inputs":{"topic":"models"}}'
+cosmos guide --topic harness
+cosmos guide --json '{"topic":"recipes"}'
+cosmos guide --json '{"topic":"models"}'
 ```
 
 Topics are `overview` (default), `harness`, `recipes`, `models`, `plugins` and
@@ -109,24 +123,26 @@ refer to the Cosmos landing repository. The guide routes model and recipe questi
 to their maintained references rather than duplicating model specifications.
 
 A harness with subprocess execution can discover tool schemas, map them into its
-own function-calling interface, and invoke them through `plugin invoke`. No specific
+own function-calling interface, and call each tool directly with `--json`. No specific
 agent SDK or provider is required. Help returns guidance only; it does not fetch
 resources, run recipes, install packages or invoke a model.
 
 Existing echo installations are not migrated automatically. Remove the old plugin
 with `cosmos plugin remove --name example` if it was previously installed.
+If you installed the earlier `help` plugin, remove it with
+`cosmos plugin remove --name help` and install `guide` instead.
 
 ## Plugin management
 
 ```bash
 cosmos plugin list
-cosmos plugin search --query help
-cosmos plugin info --name help
-cosmos plugin install --name help
-cosmos plugin disable --name help
-cosmos plugin enable --name help
-cosmos plugin update --name help
-cosmos plugin remove --name help
+cosmos plugin search --query guide
+cosmos plugin info --name guide
+cosmos plugin install --name guide
+cosmos plugin disable --name guide
+cosmos plugin enable --name guide
+cosmos plugin update --name guide
+cosmos plugin remove --name guide
 ```
 
 Installed and on-disk plugins are enabled unless explicitly disabled. Disabling
@@ -152,7 +168,7 @@ even when one claimant is disabled.
 
 [`catalog.json`](catalog.json) is committed alongside the toolkit. It describes
 plugins stored in the monorepo, including their package directory, manifest path,
-tool references, toolkit version range, and manifest SHA-256 digest. The agent help
+tool references, toolkit version range, and manifest SHA-256 digest. The agent guide
 plugin is the initial entry.
 
 From an editable source checkout, the CLI defaults to this local catalog and
@@ -208,26 +224,26 @@ A plugin package depends on `cosmos-toolkit` and registers a manifest package:
 
 ```toml
 [project.entry-points."cosmos.plugins"]
-help = "cosmos_help"
+guide = "cosmos_guide"
 ```
 
 Put `cosmos-plugin.toml` inside that importable package, and include it in the wheel:
 
 ```toml
-name = "help"
+name = "guide"
 summary = "Agent guidance for Cosmos"
-distribution = "cosmos-agent-help"
+distribution = "cosmos-agent-guide"
 requires_toolkit = ">=0.1,<0.2"
 
 [tools]
-help = "cosmos_help:Help"
+guide = "cosmos_guide:Guide"
 ```
 
 One package can declare multiple tools. Each reference points to a zero-argument
 `Tool` subclass or a `Tool` instance, whose `name` matches the registration key.
 
 The working implementation is in
-[`examples/help/src/cosmos_help/__init__.py`](examples/help/src/cosmos_help/__init__.py).
+[`examples/guide/src/cosmos_guide/__init__.py`](examples/guide/src/cosmos_guide/__init__.py).
 It declares Pydantic `Input` and `Output` models and implements:
 
 ```python
@@ -250,7 +266,7 @@ For entry-point-only packages without a manifest:
 
 ```toml
 [project.entry-points."cosmos.tools"]
-help = "cosmos_help:Help"
+guide = "cosmos_guide:Guide"
 ```
 
 These are grouped by distribution name in `plugin list`. Matching manifest and
@@ -261,7 +277,7 @@ For development without installation, set `COSMOS_PLUGIN_PATH` to a directory
 whose children are importable packages containing `cosmos-plugin.toml`:
 
 ```bash
-COSMOS_PLUGIN_PATH="$PWD/toolkit/examples/help/src" cosmos help --topic harness
+COSMOS_PLUGIN_PATH="$PWD/toolkit/examples/guide/src" cosmos guide --topic harness
 ```
 
 Multiple roots are separated by the platform's path separator (`:` on Linux/macOS).
@@ -276,7 +292,7 @@ State lives under `~/.cosmos` (override with `COSMOS_HOME`). `config.json` conta
 ```json
 {
   "catalog": "/path/to/cosmos/toolkit/catalog.json",
-  "plugins": {"help": {"disabled": false}},
+  "plugins": {"guide": {"disabled": false}},
   "settings": {}
 }
 ```
@@ -285,7 +301,7 @@ Settings precedence is invocation overrides > `COSMOS_<TOOL>_<FIELD>` >
 configuration > Pydantic defaults. Declare settings using `Tool.Settings`.
 Names use lowercase letters, digits and hyphens; environment names replace
 hyphens with underscores. Input/settings field names must not overlap; `json`,
-`settings_json`, and `help` are reserved by the CLI. Mark credentials as Pydantic
+`settings_json`, `human`, and `help` are reserved by the CLI. Mark credentials as Pydantic
 `SecretStr`/`SecretBytes`. Secret settings have no CLI flags and cannot be passed
 through JSON overrides; use configuration or environment. Typed secrets in
 outputs are redacted, but plugin authors must not embed credentials in plain
@@ -305,6 +321,6 @@ Tests exercise the unified dispatcher, generated flags, JSON input and output,
 settings precedence, broken-plugin recovery, duplicate ownership, compatibility,
 locks, catalog generation and drift, HTTPS redirects/cache fallback, and pinned
 installation commands. They use temporary homes and mocked HTTP, not a live
-catalog. The help plugin is also exercised through discovery, schemas and the dispatcher.
+catalog. The guide plugin is also exercised through discovery, schemas and the dispatcher.
 
 Source is licensed under [OpenMDW-1.1](LICENSE), matching the monorepo.

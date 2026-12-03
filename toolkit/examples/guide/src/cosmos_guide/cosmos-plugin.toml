@@ -1,9 +1,9 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: OpenMDW-1.1
-name = "help"
+name = "guide"
 summary = "Agent guidance for Cosmos tools, harness integration, recipes and model references"
-distribution = "cosmos-agent-help"
+distribution = "cosmos-agent-guide"
 requires_toolkit = ">=0.1,<0.2"
 
 [tools]
-help = "cosmos_help:Help"
+guide = "cosmos_guide:Guide"

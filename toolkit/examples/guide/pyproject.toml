@@ -5,7 +5,7 @@ requires = ["hatchling>=1.25"]
 build-backend = "hatchling.build"
 
 [project]
-name = "cosmos-agent-help"
+name = "cosmos-agent-guide"
 version = "0.1.0"
 description = "Harness-independent agent guidance for the Cosmos system"
 requires-python = ">=3.11"
@@ -13,7 +13,7 @@ license = "LicenseRef-OpenMDW-1.1"
 dependencies = ["cosmos-toolkit>=0.1,<0.2"]
 
 [project.entry-points."cosmos.plugins"]
-help = "cosmos_help"
+guide = "cosmos_guide"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/cosmos_help"]
+packages = ["src/cosmos_guide"]

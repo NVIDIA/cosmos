@@ -19,10 +19,11 @@ The executable must be available on `PATH`.
 - Read `cosmos <tool> --help`, then the relevant subcommand's `--help` as needed.
   For named parameters and types as JSON Schema, use
   `cosmos plugin schema --tool <tool>`; add `--action <action>` for a named action.
-- Use `cosmos help` for Cosmos guidance, then select only the topic needed for the
-  task. If that tool is absent, explore `cosmos plugin --help` to find the help
+- Run the selected tool directly: `cosmos <tool> [<action>] --json '<inputs>'`.
+- Use `cosmos guide` for Cosmos guidance, then select only the topic needed for the
+  task. If that tool is absent, explore `cosmos plugin --help` to find the guide
   plugin in the catalog and inspect its installation instructions.
 
-Discover detailed usage as needed rather than loading every tool's schema or help
+Discover detailed usage as needed rather than loading every tool's schema or guide
 topic up front. Follow the selected tool or recipe's instructions to execute the
 task; available capabilities depend on the installed plugins.

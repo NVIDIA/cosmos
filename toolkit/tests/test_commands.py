@@ -27,26 +27,85 @@ def test_manager_is_an_ordinary_tool(runtime):
     assert asyncio.run(execute(runtime, "plugin", "list")) == {"plugins": []}
 
 
-def test_flags_json_and_agent_invocation_share_results(disk, invoke):
+def test_flags_and_json_share_results_for_external_and_builtin_tools(disk, invoke):
     assert body(invoke("echo", "--text", "hi", "--count", "2")) == {"text": "hihi"}
     assert body(invoke("echo", "--json", '{"text":"hi","count":2}')) == {"text": "hihi"}
-    response = body(
-        invoke(
-            "plugin",
-            "invoke",
-            "--json",
-            json.dumps(
-                {
-                    "tool": "echo",
-                    "inputs": {"text": "hi", "count": 2},
-                }
-            ),
+    assert body(invoke("plugin", "list", "--json", "{}"))["plugins"][0]["name"] == "sample"
+    assert body(invoke("plugin", "disable", "--json", '{"name":"sample"}')) == {
+        "name": "sample",
+        "enabled": False,
+    }
+    assert body(invoke("plugin", "enable", "--name", "sample"))["enabled"] is True
+
+
+def test_plugin_invoke_is_unavailable(invoke):
+    assert "invoke" not in body(invoke("plugin", "schema", "--tool", "plugin"))["actions"]
+    assert "invoke" not in invoke("plugin", "--help").stdout
+    response = invoke("plugin", "invoke", "--json", "{}")
+    assert response.exit_code == 2
+    assert json.loads(response.stdout)["error"]["code"] == "invalid_input"
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ("--human", "echo", "--json", '{"text":"hello"}'),
+        ("echo", "--human", "--json", '{"text":"hello"}'),
+    ],
+)
+def test_human_output_is_opt_in_and_accepts_json_inputs(disk, invoke, arguments):
+    response = invoke(*arguments)
+    assert response.exit_code == 0, response.output
+    assert response.stdout == "text: hello\n"
+    assert body(invoke("echo", "--text", "hello")) == {"text": "hello"}
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ("--human", "plugin", "disable", "--name", "sample"),
+        ("plugin", "--human", "disable", "--name", "sample"),
+        ("plugin", "disable", "--human", "--name", "sample"),
+    ],
+)
+def test_human_output_for_builtin_actions(disk, invoke, arguments):
+    response = invoke(*arguments)
+    assert response.exit_code == 0, response.output
+    assert response.stdout == "name: sample\nenabled: no\n"
+
+
+def test_human_metadata_is_available_beside_broken_imports(disk, invoke):
+    (disk / "__init__.py").write_text('raise RuntimeError("must not import")')
+    response = invoke("--human", "--describe")
+    assert response.exit_code == 0, response.output
+    assert "name: echo" in response.stdout
+    assert "tools:\n  - name: plugin" in response.stdout
+    response = invoke("plugin", "list", "--human")
+    assert response.exit_code == 0, response.output
+    assert "name: sample" in response.stdout
+
+
+def test_human_output_handles_empty_collections_and_errors(invoke):
+    assert invoke("plugin", "list", "--human").stdout == "plugins: (none)\n"
+    response = invoke("plugin", "disable", "--human", "--json", "{}")
+    assert response.exit_code == 2
+    assert response.stdout == "Error [invalid_input]: Invalid input fields: name\n"
+    response = invoke("--human", "plugin", "missing")
+    assert response.exit_code == 2
+    assert response.stdout.startswith("Error [invalid_input]: No such command")
+    assert body(invoke("plugin", "list")) == {"plugins": []}
+
+
+def test_human_flag_cannot_collide_with_plugin_parameters(disk, invoke):
+    path = disk / "__init__.py"
+    path.write_text(
+        path.read_text().replace(
+            "class Input(Empty):", "class Input(Empty):\n    human: bool = False"
         )
     )
-    assert response["result"] == {"text": "hihi"}
-    # The same structured invocation can call built-in management actions.
-    response = body(invoke("plugin", "invoke", "--json", '{"tool":"plugin","action":"list"}'))
-    assert response["result"]["plugins"][0]["name"] == "sample"
+    response = invoke("echo", "--text", "hello")
+    assert response.exit_code == 3
+    assert json.loads(response.stdout)["error"]["code"] == "plugin_contract"
 
 
 def test_metadata_and_help_do_not_import_plugins(disk, invoke):
@@ -99,7 +158,6 @@ def test_schema_is_available_for_both_command_types(disk, invoke):
         ("echo", "--json", '{"text":1}'),
         ("echo", "--count", "not-a-number", "--text", "x"),
         ("echo",),
-        ("plugin", "invoke", "--json", '{"tool":"plugin","action":"invoke"}'),
     ],
 )
 def test_invalid_input_is_one_json_error(disk, invoke, args):
@@ -227,6 +285,10 @@ def test_typed_secrets_are_redacted_from_outputs(disk, invoke):
     result = invoke("echo", "--text", "x")
     assert body(result)["token"] == "[REDACTED]"
     assert "do-not-echo" not in result.output
+    readable = invoke("echo", "--text", "x", "--human")
+    assert readable.exit_code == 0, readable.output
+    assert "token: [REDACTED]" in readable.stdout
+    assert "do-not-echo" not in readable.output
 
 
 def test_malformed_configuration_still_allows_metadata_help(runtime, invoke):

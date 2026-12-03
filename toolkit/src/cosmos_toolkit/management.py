@@ -60,10 +60,6 @@ class RemoveResult(Empty):
     removed: bool
 
 
-class InvokeResult(Empty):
-    result: Any
-
-
 class Named(Empty):
     name: discovery.Name
 
@@ -79,13 +75,6 @@ class Schema(Empty):
 
 class Install(Named):
     enable: bool = True
-
-
-class Invoke(Empty):
-    tool: discovery.Name
-    action: str = ""
-    inputs: dict[str, Any] = {}
-    settings: dict[str, Any] = {}
 
 
 def _plugin_item(plugin: discovery.Plugin, disabled: bool) -> dict[str, Any]:
@@ -159,15 +148,6 @@ async def schema(ctx: Context, inputs: Schema, settings: Empty) -> ToolDescripti
     return ToolDescription.model_validate(
         describe(discovery.resolve(ctx.runtime, inputs.tool), inputs.action)
     )
-
-
-async def invoke(ctx: Context, inputs: Invoke, settings: Empty) -> InvokeResult:
-    from .dispatch import execute
-
-    if inputs.tool == "plugin" and inputs.action == "invoke":
-        raise ToolkitError("invalid_input", "Recursive plugin invoke is not supported", 2)
-    output = await execute(ctx.runtime, inputs.tool, inputs.action, inputs.inputs, inputs.settings)
-    return InvokeResult(result=output)
 
 
 def _check_enable(snapshot: discovery.Snapshot, name: str) -> discovery.Plugin:
@@ -299,7 +279,6 @@ class PluginTool(Tool):
         "search": Action(Search, SearchResult, search, "Search the repository plugin catalog"),
         "info": Action(Named, PluginInfo, info, "Inspect a catalog entry without installation"),
         "schema": Action(Schema, ToolDescription, schema, "Get JSON schemas for a tool or action"),
-        "invoke": Action(Invoke, InvokeResult, invoke, "Invoke any command with structured JSON"),
         "install": Action(
             Install, InstallResult, install, "Install a catalog plugin into the CLI environment"
         ),

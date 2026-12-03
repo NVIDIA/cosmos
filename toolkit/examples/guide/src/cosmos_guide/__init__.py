@@ -27,20 +27,20 @@ class Resource(Empty):
     location: str
 
 
-class Guide(Empty):
+class GuideContent(Empty):
     title: str
     steps: list[str]
     commands: list[Command] = Field(default_factory=list)
     resources: list[Resource] = Field(default_factory=list)
 
 
-class Output(Guide):
+class Output(GuideContent):
     topic: Topic
     topics: dict[str, str]
 
 
-GUIDES: dict[str, Guide] = {
-    "overview": Guide(
+GUIDES: dict[str, GuideContent] = {
+    "overview": GuideContent(
         title="Start using Cosmos from an agent",
         steps=[
             "Identify the user's task, available inputs, compute budget and desired artifacts.",
@@ -55,25 +55,29 @@ GUIDES: dict[str, Guide] = {
         ],
         commands=[
             Command(purpose="Discover available tools", argv=["cosmos", "--describe"]),
-            Command(purpose="Read harness protocol", argv=["cosmos", "help", "--topic", "harness"]),
-            Command(purpose="Find a recipe", argv=["cosmos", "help", "--topic", "recipes"]),
+            Command(
+                purpose="Read harness protocol", argv=["cosmos", "guide", "--topic", "harness"]
+            ),
+            Command(purpose="Find a recipe", argv=["cosmos", "guide", "--topic", "recipes"]),
         ],
     ),
-    "harness": Guide(
+    "harness": GuideContent(
         title="Integrate Cosmos into any agent harness",
         steps=[
             "Launch cosmos as a subprocess using an argv array. Keep user content in JSON "
             "arguments rather than interpolating it into shell commands.",
             "Discover tools with --describe, then obtain input_schema, output_schema and "
             "settings_schema with plugin schema. JSON fields use Python field names.",
-            "Expose each tool/action to your harness using its input schema. Pass validated "
-            "arguments through plugin invoke as {tool, action, inputs, settings}; action is "
-            "an empty string for a single-command tool. Inspect each installed tool first.",
-            "Serialize the request with your JSON library into one --json argument. "
-            "Alternatively invoke a tool directly with --json; do not mix it with input flags.",
+            "Expose each tool/action to your harness using its input schema. Invoke cosmos "
+            "<tool> --json <inputs>, or cosmos <tool> <action> --json <inputs> for a named "
+            "action. Omit the action for a single-command tool.",
+            "Serialize inputs with your JSON library into one --json argument; do not mix "
+            "it with input flags. Pass non-secret settings separately with --settings-json.",
             "Parse the single JSON object on stdout and check ok and the process exit code. "
-            "Direct calls return result; plugin invoke returns the target under result.result. "
+            "Successful calls return the tool output under result; failures return error. "
             "Treat stderr as diagnostics. --help and --version output is human-readable.",
+            "Keep default JSON output for machine parsing. Add --human when displaying a "
+            "result for a person; this changes rendering only and can be combined with --json.",
             "Pass credentials through environment or config as declared by the settings schema. "
             "Secret settings cannot be supplied with CLI flags or JSON overrides. Settings "
             "precedence is overrides > COSMOS_<TOOL>_<FIELD> > config > model defaults.",
@@ -82,22 +86,21 @@ GUIDES: dict[str, Guide] = {
         ],
         commands=[
             Command(
-                purpose="Inspect the help tool's JSON schemas",
-                argv=["cosmos", "plugin", "schema", "--tool", "help"],
+                purpose="Inspect the guide tool's JSON schemas",
+                argv=["cosmos", "plugin", "schema", "--tool", "guide"],
             ),
             Command(
-                purpose="Invoke through the common request envelope",
+                purpose="Call a tool with structured inputs",
                 argv=[
                     "cosmos",
-                    "plugin",
-                    "invoke",
+                    "guide",
                     "--json",
-                    '{"tool":"help","action":"","inputs":{"topic":"overview"}}',
+                    '{"topic":"overview"}',
                 ],
             ),
         ],
     ),
-    "recipes": Guide(
+    "recipes": GuideContent(
         title="Find and run the right Cosmos recipe",
         steps=[
             "Open COOKBOOK.md in the Cosmos landing repository and choose a recipe by objective: "
@@ -121,7 +124,7 @@ GUIDES: dict[str, Guide] = {
             Resource(title="Evaluation", location="https://github.com/NVIDIA/cosmos-evaluator"),
         ],
     ),
-    "models": Guide(
+    "models": GuideContent(
         title="Choose and configure a Cosmos model",
         steps=[
             "Read docs/reference/models.md in the Cosmos landing repository for model sizes, "
@@ -148,7 +151,7 @@ GUIDES: dict[str, Guide] = {
             ),
         ],
     ),
-    "plugins": Guide(
+    "plugins": GuideContent(
         title="Discover and manage Cosmos capabilities",
         steps=[
             "A plugin is an installable package providing one or more tools. A tool is a "
@@ -167,12 +170,12 @@ GUIDES: dict[str, Guide] = {
             Command(purpose="List local plugins", argv=["cosmos", "plugin", "list"]),
             Command(purpose="Search available plugins", argv=["cosmos", "plugin", "search"]),
             Command(
-                purpose="Inspect help's catalog entry",
-                argv=["cosmos", "plugin", "info", "--name", "help"],
+                purpose="Inspect guide's catalog entry",
+                argv=["cosmos", "plugin", "info", "--name", "guide"],
             ),
         ],
     ),
-    "troubleshooting": Guide(
+    "troubleshooting": GuideContent(
         title="Recover from command failures",
         steps=[
             "Read error.code from the JSON response. Exit statuses: 1 execution/installer, "
@@ -198,8 +201,8 @@ GUIDES: dict[str, Guide] = {
 }
 
 
-class Help(Tool):
-    name = "help"
+class Guide(Tool):
+    name = "guide"
     summary = "Get structured agent guidance for using Cosmos from any harness"
     Input = Input
     Output = Output
