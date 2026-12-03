@@ -7,10 +7,9 @@ Start from what you want to achieve. Every recipe here leverages Cosmos to help 
 
 <!--
 Maintainer notes (not rendered):
-- Every URL lives once, in the link block at the bottom. To point a recipe at its entry skill in
-  NVIDIA/cosmos-framework, change its one line there.
-- Framework recipe links are nvda.ws short links that resolve to `main` of NVIDIA/cosmos-framework.
-- Replace a recipe's Coming soon label only after its entry files are on NVIDIA/cosmos-framework `main`.
+- Every URL lives once, in the link block at the bottom. Update the definition there when a recipe moves.
+- The inference entries below link to skills/ in NVIDIA/cosmos. Framework recipes keep their tracked URLs.
+- Replace a recipe's Coming soon label only after its entry files are on the owning repository’s `main`.
 - One short name per recipe. The section supplies the verb.
 - Industry and GPU-budget codes are the legend's codes, nothing else. Use the same codes in each skill's
   metadata so agents can filter on them.
@@ -21,7 +20,6 @@ Maintainer notes (not rendered):
   space changes the heading anchor to #simulation- and breaks every link to #simulation.
   README.md and docs/reference/models.md use the same badge; `git grep badge-new.svg` lists every use.
   Remove them all, and this note, once Simulation is no longer new.
-- Recipe links point at the `main` branch of [Cosmos Framework][framework-main].
 -->
 
 **Jump to:** [Inference](#inference) · [Simulation](#simulation) · [Post-training](#post-training) · [Distillation](#distillation) · [Quantization](#quantization) · [Evaluation](#evaluation)
@@ -93,22 +91,21 @@ Maintainer notes (not rendered):
 
 ---
 
-[framework-main]: https://github.com/NVIDIA/cosmos-framework/tree/main
-[gen]: https://nvda.ws/4iGZxA5
-[reason]: https://nvda.ws/4sZUgbF
-[action]: https://nvda.ws/487IcM4
-[transfer]: https://nvda.ws/4iGFnpY
-[nim]: https://nvda.ws/3WU5suo
+[gen]: https://nvda.ws/49eFoNL
+[reason]: https://nvda.ws/4jN9eid
+[action]: https://nvda.ws/3Y3Bzs3
+[transfer]: https://nvda.ws/4B9RkMt
+[nim]: https://nvda.ws/3W4aNzd
 [nim-matrix]: https://nvda.ws/3U5M3G0
 [quantization]: https://nvda.ws/4zcsEl5
 [transfer-auto]: https://nvda.ws/4eDpIqn
-[try-transfer-auto]: https://nvda.ws/4kTOKVZ
+[try-transfer-auto]: https://nvda.ws/4feDm3n
 [sim-auto]: https://nvda.ws/4CaY524
-[try-sim-auto]: https://nvda.ws/4zWk8YQ
+[try-sim-auto]: https://nvda.ws/3XgUuzq
 [sim-bimanual]: https://nvda.ws/4t3wkE9
-[try-bimanual]: https://nvda.ws/3Xc5spI
+[try-bimanual]: https://nvda.ws/4BdGpS9
 [sim-transfer]: https://nvda.ws/4j1EsAB
-[try-sim-transfer]: https://nvda.ws/4C7KmJb
+[try-sim-transfer]: https://nvda.ws/4zQJshL
 [ft-gen]: https://nvda.ws/4idFCsq
 [ft-reason]: https://nvda.ws/4zCYwji
 [ft-policy]: https://nvda.ws/4yAmivs
