@@ -31,6 +31,18 @@ uv (or pip) against the Python interpreter running `cosmos`. They can execute
 package build code, just like an ordinary Python package install. Catalog browsing
 only reads metadata; it neither installs nor imports plugin code.
 
+## Harness skill
+
+[`skills/cosmos/SKILL.md`](skills/cosmos/SKILL.md) is the minimal agent entry point.
+Its description identifies Cosmos use cases; its body guides agents to discover
+tools, parameters and help topics as needed through the CLI. Detailed usage stays
+in the plugin system.
+
+Copy the `skills/cosmos` directory into the skill directory supported by your
+harness, and make the `cosmos` executable available on its process `PATH`. For a
+harness without skill discovery, register the skill's description and load its
+body when a matching task arises.
+
 ## The agent interface
 
 Discover names, inspect schemas, then invoke a command with JSON:
