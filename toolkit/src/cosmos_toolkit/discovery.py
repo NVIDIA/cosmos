@@ -195,7 +195,22 @@ def validate(tool: Any, name: str) -> Tool:
         raise ToolkitError("plugin_contract", f"{name!r} has no execute method or actions", 3)
     if not isinstance(tool.Settings, type) or not issubclass(tool.Settings, BaseModel):
         raise ToolkitError("plugin_contract", f"{name!r} needs a Pydantic Settings model", 3)
+    reserved = {
+        "help",
+        "check",
+        "probe",
+        "human",
+        "json",
+        "settings_json",
+        "asynchronous",
+        "idempotency_key",
+        "timeout",
+    }
+    if reserved & tool.Settings.model_fields.keys():
+        raise ToolkitError("plugin_contract", "Settings collide with CLI control fields", 3)
     for action_name, action in tool.commands().items():
+        if reserved & action.Input.model_fields.keys():
+            raise ToolkitError("plugin_contract", "Input collides with CLI control fields", 3)
         if action_name and not re.fullmatch(r"[a-z][a-z0-9-]*", action_name):
             raise ToolkitError("plugin_contract", f"Invalid action name {action_name!r}", 3)
         for model in (action.Input, action.Output):

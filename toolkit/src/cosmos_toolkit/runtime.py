@@ -29,6 +29,7 @@ class PluginState(BaseModel):
 class Config(BaseModel):
     model_config = ConfigDict(extra="forbid")
     catalog: str | None = None
+    endpoints: dict[str, dict[str, Any]] = Field(default_factory=dict)
     plugins: dict[str, PluginState] = Field(default_factory=dict)
     settings: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
@@ -50,6 +51,56 @@ class Runtime:
     def __init__(self, home: Path | None = None, catalog: str | None = None):
         self.home = home or Path(os.environ.get("COSMOS_HOME", "~/.cosmos")).expanduser()
         self.catalog_override = catalog
+
+    @property
+    def jobstore(self):
+        from .jobs import JobStore
+
+        if not hasattr(self, "_jobstore"):
+            self._jobstore = JobStore(self.home / "jobs.sqlite3")
+        return self._jobstore
+
+    def snapshot_settings(self, tool: Tool, bound: BaseModel) -> dict[str, Any]:
+        from .dispatch import public, secret_type
+
+        snapshot = public(bound)
+        for name, field in tool.Settings.model_fields.items():
+            if secret_type(field.annotation):
+                variable = f"COSMOS_{tool.name}_{name}".upper().replace("-", "_")
+                source = "env" if variable in os.environ else "config"
+                snapshot[name] = {"$cosmos_secret": {"field": name, "source": source}}
+        return snapshot
+
+    def restore_settings(self, tool: Tool, snapshot: dict[str, Any]) -> BaseModel:
+        from .dispatch import secret_type
+
+        values = dict(snapshot)
+        # Resolve only secret fields from their original source; all other values are frozen.
+        for name, field in tool.Settings.model_fields.items():
+            if not secret_type(field.annotation):
+                continue
+            ref = values[name]["$cosmos_secret"]
+            variable = f"COSMOS_{tool.name}_{name}".upper().replace("-", "_")
+            if ref["source"] == "env":
+                if variable not in os.environ:
+                    raise ToolkitError("configuration", f"Missing secret reference {variable}", 3)
+                raw = os.environ[variable]
+                try:
+                    values[name] = json.loads(raw) if raw[:1] in {"{", "["} else raw
+                except ValueError:
+                    values[name] = raw
+            else:
+                configured = self.config().settings.get(tool.name, {})
+                if name in configured:
+                    values[name] = configured[name]
+                else:
+                    values.pop(name)
+        try:
+            return tool.Settings.model_validate(values, by_name=True, by_alias=False)
+        except ValidationError as exc:
+            raise ToolkitError(
+                "configuration", "Cannot resolve submitted settings snapshot", 3
+            ) from exc
 
     @property
     def config_path(self) -> Path:
