@@ -8,7 +8,9 @@ The `plugin` manager is itself a `Tool`: built-in and external commands share sc
 validation, settings resolution, async execution, JSON results and errors.
 
 Requires Python 3.11+ and Linux or macOS (management writes use POSIX file locks).
-It includes no model clients, VLM hooks, workflows or job database.
+It includes durable SQLite jobs, retained call traces and CLI harness onboarding.
+Model clients, model deployment and workflow definitions remain outside the core.
+See [agent integration](docs/agent-integration.md) for setup, recovery and NeMo Relay.
 
 ## Start from this monorepo
 
@@ -38,10 +40,11 @@ Its description identifies Cosmos use cases; its body guides agents to discover
 tools, parameters and guide topics as needed through the CLI. Detailed usage stays
 in the plugin system.
 
-Copy the `skills/cosmos` directory into the skill directory supported by your
-harness, and make the `cosmos` executable available on its process `PATH`. For a
-harness without skill discovery, register the skill's description and load its
-body when a matching task arises.
+Run `uv run --project toolkit cosmos setup --source "$PWD/toolkit"` to install a
+persistent CLI and register its packaged skill with detected Codex and Claude Code
+installations. Use `--host` to limit registration. No manual file copying is needed.
+The harness must have the reported executable on PATH; start a new conversation
+after registration. [Setup and local endpoint details](docs/agent-integration.md#one-setup-command).
 
 ## The agent interface
 
@@ -69,7 +72,7 @@ input flags; `--settings-json` supplies non-secret settings overrides. Field nam
 in JSON and schema descriptions are Python model field names, not aliases.
 
 Commands default to one JSON object on stdout, with a process exit code. For example,
-`plugin list` with no installed plugins returns:
+`plugin list` with no installed plugins returns the following result (plus a `job` record):
 
 ```json
 {"ok":true,"result":{"plugins":[]}}
@@ -101,7 +104,8 @@ Successful commands return their output directly under `result`.
 
 Exit codes are 0 success, 1 execution/installer failure, 2 invalid input, 3
 configuration/contract/conflict, 4 unreachable service or executable, 5 missing
-plugin/action, 6 invalid catalog, and 130 cancellation. Errors include a stable
+plugin/action, 6 invalid catalog, 9 execution timeout, and 130 cancellation. `jobs wait --timeout`
+exits 4 without cancelling work. An uncertain backend outcome is recorded as `unknown`. Errors include a stable
 string `code` for finer distinctions.
 
 ## Agent guide
@@ -301,7 +305,8 @@ Settings precedence is invocation overrides > `COSMOS_<TOOL>_<FIELD>` >
 configuration > Pydantic defaults. Declare settings using `Tool.Settings`.
 Names use lowercase letters, digits and hyphens; environment names replace
 hyphens with underscores. Input/settings field names must not overlap; `json`,
-`settings_json`, `human`, and `help` are reserved by the CLI. Mark credentials as Pydantic
+`settings_json`, `human`, `help`, `check`, `probe`, `asynchronous`, `idempotency_key`
+and `timeout` are reserved by the CLI. Mark credentials as Pydantic
 `SecretStr`/`SecretBytes`. Secret settings have no CLI flags and cannot be passed
 through JSON overrides; use configuration or environment. Typed secrets in
 outputs are redacted, but plugin authors must not embed credentials in plain
@@ -322,5 +327,8 @@ settings precedence, broken-plugin recovery, duplicate ownership, compatibility,
 locks, catalog generation and drift, HTTPS redirects/cache fallback, and pinned
 installation commands. They use temporary homes and mocked HTTP, not a live
 catalog. The guide plugin is also exercised through discovery, schemas and the dispatcher.
+Recovery tests exercise actual detached processes, killed runners, cancellation,
+concurrent writes, retained traces and isolated harness setup. See the
+[execution contract](docs/agent-integration.md#durable-calls) before writing remote tools.
 
 Source is licensed under [OpenMDW-1.1](LICENSE), matching the monorepo.
