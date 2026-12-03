@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from pydantic import BaseModel, ConfigDict
 
 if TYPE_CHECKING:
+    from types import ModuleType
+
     from .runtime import Runtime
 
 API_VERSION = 1
@@ -32,6 +34,12 @@ class Empty(BaseModel):
 @dataclass(frozen=True)
 class Context:
     runtime: Runtime
+
+    @property
+    def media(self) -> ModuleType:
+        from . import media
+
+        return media
 
 
 @dataclass(frozen=True)

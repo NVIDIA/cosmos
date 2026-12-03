@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: OpenMDW-1.1
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "cosmos-vlm"
+version = "0.1.0"
+description = "Single-turn vision-language model calls from the Cosmos CLI"
+requires-python = ">=3.11"
+license = "LicenseRef-OpenMDW-1.1"
+dependencies = ["cosmos-toolkit>=0.1,<0.2", "httpx>=0.27,<1"]
+
+[project.entry-points."cosmos.plugins"]
+vlm = "cosmos_vlm"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/cosmos_vlm"]
