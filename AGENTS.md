@@ -4,7 +4,7 @@ This is the landing repository for NVIDIA Cosmos: the README, the [model referen
 
 ## Where things go
 
-- Edit the inference skill in `skills/<name>/`. The matching entries under `.agents/skills/` (Codex) and `.claude/skills/` (Claude Code) are relative symlinks to that directory.
+- Find inference skills in `skills/<name>/`. The matching entries under `.agents/skills/` (Codex) and `.claude/skills/` (Claude Code) are relative symlinks to that directory.
 - Model facts (sizes, inputs, outputs, generation settings) belong in `docs/reference/models.md`.
 - The recipe catalog is `COOKBOOK.md`.
 
