@@ -53,8 +53,20 @@ async def save_media(
     return MediaOutput(path=str(path), mime=mime, bytes=size, model=model, request_id=request_id)
 
 
-async def fetch_media(ctx: Context, url: str, kind: str) -> Path:
-    """Download a caller-supplied HTTP(S) reference into the current job."""
+async def source_file(ctx: Context, source: str, kind: str) -> Path:
+    """Open local media in place and place downloaded inputs in the current job directory."""
+    try:
+        url = httpx.URL(source)
+    except httpx.InvalidURL as exc:
+        raise ToolkitError("invalid_input", "Invalid media reference", 2) from exc
+    if not url.scheme:
+        path = Path(source).expanduser()
+        mime = mimetypes.guess_type(path.name)[0] or ""
+        if path.is_file() and mime.startswith(kind + "/"):
+            return path
+        raise ToolkitError("invalid_input", f"Expected a local {kind} file", 2)
+    if url.scheme not in {"http", "https"} or not url.host:
+        raise ToolkitError("invalid_input", "Expected a local file or HTTP(S) URL", 2)
     # Model endpoint credentials must never be sent to the media host.
     async with httpx.AsyncClient(follow_redirects=True) as client:
         async with client.stream("GET", url) as response:

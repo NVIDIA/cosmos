@@ -1,14 +1,13 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: OpenMDW-1.1
 import asyncio
-from pathlib import Path
 
 import httpx
 import pytest
 
 from cosmos_toolkit.contracts import Context, ToolkitError
 from cosmos_toolkit.execution import Execution
-from cosmos_toolkit.outputs import fetch_media, save_media
+from cosmos_toolkit.outputs import save_media, source_file
 from cosmos_toolkit.tracing import Trace
 
 
@@ -76,7 +75,7 @@ def test_interrupted_or_empty_stream_preserves_destination(runtime, tmp_path):
 def test_default_path_requires_runtime_job(runtime):
     with pytest.raises(ToolkitError, match="job ID"):
         save(Context(runtime), parts(b"media"))
-    assert not Path(runtime.home, "media").exists()
+    assert not (runtime.home / "media").exists()
 
 
 def test_fetched_media_uses_job_folder(runtime, monkeypatch):
@@ -91,6 +90,7 @@ def test_fetched_media_uses_job_folder(runtime, monkeypatch):
     monkeypatch.setattr(
         httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(serve), **kw)
     )
-    path = asyncio.run(fetch_media(ctx, "https://example.test/pic", "image"))
+    path = asyncio.run(source_file(ctx, "https://example.test/pic", "image"))
     assert path.parent == runtime.home / "media" / job.job_id
     assert path.read_bytes() == b"pic" and path.suffix in {".jpg", ".jpeg"}
+    assert asyncio.run(source_file(ctx, str(path), "image")) == path
