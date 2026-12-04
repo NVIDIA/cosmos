@@ -15,7 +15,7 @@ The core includes single-turn VLM chat for the CLI and for registered tools.
 From the repository root:
 
 ```bash
-uv sync --project toolkit --extra dev
+uv sync --project toolkit --extra dev --extra video
 source toolkit/.venv/bin/activate
 cosmos --help
 cosmos --describe
@@ -353,7 +353,7 @@ strings or their own stderr diagnostics.
 ## Development checks
 
 ```bash
-uv sync --project toolkit --extra dev
+uv sync --project toolkit --extra dev --extra video
 uv run --project toolkit ruff check toolkit
 uv run --project toolkit ruff format --check toolkit
 uv run --project toolkit pytest -q toolkit/tests
