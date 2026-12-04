@@ -161,16 +161,13 @@ The same optional plugin provides local operations without a model endpoint:
 ```bash
 cosmos video probe --video input.mp4
 cosmos video clip --video input.mp4 --start 1.5 --end 4 --output clip.mp4
-cosmos video chunk --video input.mp4 --seconds 2 --output-dir parts
 ```
 
 `probe` reports the first video stream's codec, encoded dimensions, average FPS and duration in
 seconds. `clip` keeps frames from the start time up to, but excluding, the end time.
-`chunk` writes consecutive numbered MP4s to a new or empty directory and returns their paths in
-order. Splits fall on available video frames and include the last partial chunk. Both operations
-encode MPEG-4 video with the first audio track in AAC when present. Times are measured in seconds
-from the first video frame, as in `video chat`. Audio before that frame is trimmed. Output files
-use the caller’s umask. An existing empty output directory keeps its permissions and ownership.
+Times are measured in seconds from the first video frame, as in `video chat`. The clip
+encodes MPEG-4 video and the first audio track in AAC when present. Audio before the
+first video frame is trimmed. Output files use the caller’s umask.
 
 ## Agent guide
 

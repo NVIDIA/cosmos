@@ -63,21 +63,8 @@ class ClipInput(Source):
     output: Path
 
 
-class ChunkInput(Source):
-    seconds: float = Field(
-        gt=0,
-        allow_inf_nan=False,
-        description="Chunk duration in seconds, measured from the first video frame",
-    )
-    output_dir: Path
-
-
 class ClipOutput(Empty):
     path: Path
-
-
-class ChunkOutput(Empty):
-    paths: list[Path]
 
 
 async def probe_video(ctx, inputs, settings):
@@ -90,22 +77,13 @@ async def clip_video(ctx, inputs, settings):
     )
 
 
-async def chunk_video(ctx, inputs, settings):
-    return ChunkOutput(
-        paths=await processing.chunk(inputs.video, inputs.seconds, inputs.output_dir)
-    )
-
-
 class Video(Tool):
     reports_backend_requests = True
     name = "video"
-    summary = "Inspect, clip, chunk and sample local video with system FFmpeg"
+    summary = "Inspect, clip and sample local video with system FFmpeg"
     actions = {
         "probe": Action(Source, processing.VideoInfo, probe_video, "Read local video metadata"),
         "clip": Action(ClipInput, ClipOutput, clip_video, "Save a time range as an MP4"),
-        "chunk": Action(
-            ChunkInput, ChunkOutput, chunk_video, "Split a video into consecutive MP4 files"
-        ),
         "chat": Action(
             SampleInput,
             SampleOutput,
