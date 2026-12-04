@@ -33,7 +33,7 @@ def video_job(response):
 async def open_video(ctx, client, settings, fields, files, headers):
     endpoint = str(settings.endpoint)
     ctx.backend_request()
-    if settings.backend == "openai.video.sync":
+    if settings.backend in {None, "openai.video.sync"}:
         async with client.stream("POST", endpoint, headers=headers, files=files, data=fields) as r:
             request_id = r.headers.get("x-request-id")
             if request_id:

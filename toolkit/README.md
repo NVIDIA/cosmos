@@ -58,6 +58,13 @@ cosmos generate transfer --video scene.mp4 --control edge --resolution 256 --pro
 Edge and blur controls are derived from the source video. WSM takes a second video with
 `--control wsm --control-video map.mp4`. The served model must support the chosen mode.
 
+To edit a local or HTTPS image, configure an editing model and its full
+`/v1/images/edits` endpoint. The action defaults to the image edits protocol.
+
+```bash
+cosmos generate image-edit --image photo.jpg --prompt "Turn the background blue." --output edited.png
+```
+
 ## Harness skill
 
 [`skills/cosmos/SKILL.md`](skills/cosmos/SKILL.md) is the minimal agent entry point.
