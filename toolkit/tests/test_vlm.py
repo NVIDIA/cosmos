@@ -147,3 +147,20 @@ def test_context_media_limits(backend, invoke, tmp_path, monkeypatch, runtime):
     assert invoke("vlm", "--video", "s3://bucket/file.mp4").exit_code == 2
     assert invoke("vlm", "--fps", "4", "--prompt", "hello").exit_code == 2
     assert len(backend) == 1
+
+
+@pytest.mark.parametrize("kind", ["env", "file"])
+def test_cli_restores_configured_vlm_key(kind, backend, invoke, runtime, monkeypatch, tmp_path):
+    monkeypatch.delenv("COSMOS_VLM_API_KEY")
+    if kind == "env":
+        monkeypatch.setenv("CUSTOM_VLM_KEY", "test-secret")
+        reference = {"env": "CUSTOM_VLM_KEY"}
+    else:
+        path = tmp_path / "vlm-key"
+        path.write_text("test-secret\n")
+        reference = {"file": str(path)}
+    runtime.save(Config(settings={"vlm": {"api_key": reference}}))
+    reply = invoke("vlm", "--prompt", "hello")
+    assert reply.exit_code == 0, reply.output
+    assert backend and json.loads(reply.stdout)["job"]["status"] == "completed"
+    assert "test-secret" not in reply.stdout

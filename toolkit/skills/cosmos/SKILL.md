@@ -1,29 +1,50 @@
 ---
 name: cosmos
 description: >-
-  Use NVIDIA Cosmos for physical AI tasks such as image/video generation, visual
-  reasoning, synthetic data, world simulation and robot action policies. Also use
-  for finding Cosmos models and recipes, post-training, distillation, quantization,
-  serving, evaluation and performance benchmarking.
+  Use NVIDIA Cosmos for physical AI tasks: image/video generation, visual reasoning,
+  simulation, policies and model deployment. Discover installed tools, check model
+  endpoints and recover long-running jobs through the Cosmos CLI.
 ---
 
 <!-- SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved. -->
 <!-- SPDX-License-Identifier: OpenMDW-1.1 -->
 
-# Cosmos
+# Cosmos onboarding
 
-Use the `cosmos` CLI through the harness's shell or process execution capability.
-The executable must be available on `PATH`.
+Use the installed `cosmos` executable through the harness's process execution.
+Keep arguments in argv arrays; serialize user content into one `--json` argument.
 
-- Start with `cosmos --help` and `cosmos --describe` to discover available tools.
-- Read `cosmos <tool> --help`, then the relevant subcommand's `--help` as needed.
-  For named parameters and types as JSON Schema, use
-  `cosmos plugin schema --tool <tool>`; add `--action <action>` for a named action.
-- Run the selected tool directly: `cosmos <tool> [<action>] --json '<inputs>'`.
-- Use `cosmos guide` for Cosmos guidance, then select only the topic needed for the
-  task. If that tool is absent, explore `cosmos plugin --help` to find the guide
-  plugin in the catalog and inspect its installation instructions.
+1. Run `cosmos --describe` and `cosmos <tool> --help`. Discover only the tools needed
+   for the user's task; inspect `cosmos plugin schema --tool <tool>` when needed.
+   Missing capabilities require a plugin; a recipe is not automatically a CLI tool.
+2. Run `cosmos <tool> --check`. Read its blockers and next actions. Run
+   `cosmos <tool> --probe` only when the user has authorized a small inference call.
+   A successful configuration check alone does not prove inference works.
+3. For local model deployment, follow the selected recipe in
+   https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md
+   and read that repository's AGENTS.md and relevant setup/inference skill first.
+   Check GPU memory, driver, runtime, model access and disk. Explain downloads and
+   launch commands before execution; get opt-in for weights and serving. Do not
+   invent image tags or GPU requirements. Hosted endpoints need no local weights.
+4. Register an existing endpoint using `cosmos setup --no-install --endpoint <base-url>
+   --model <advertised-id>` (include `/v1` in an OpenAI-compatible base URL).
+   Credentials use `--api-key-env <VARIABLE>`, never literal values in arguments.
+   Setup's endpoint metadata check does not send inference. The endpoint profile is
+   connection metadata; install a model plugin and use its actual settings schema
+   to bind that profile or set its URL/model. Never claim inference before a probe.
+5. Run the first task with the selected plugin. Use `--async` for video generation
+   and other long calls, and a stable `--idempotency-key` for each intended call.
+   Save `job.job_id` from the JSON response and reattach using `cosmos jobs wait ID`
+   or `cosmos jobs get ID`. `result` retains PR #409's ordinary tool output for sync
+   calls; `job` carries durable status, results, observations and trace correlation.
+6. `jobs wait --timeout` stops waiting only. `jobs cancel ID` requests cancellation;
+   poll until terminal. `unknown` means the backend outcome is uncertain: inspect
+   observations/request IDs and ask the user before submitting replacement work.
+   Reusing an idempotency key reattaches without dispatching again. `jobs resume ID`
+   works only for actions that explicitly implement resume; atomic calls cannot resume.
+7. Report observed status, output file locations, and any unresolved blockers.
+   Traces are under `COSMOS_HOME/traces`; they contain metadata, not user media or
+   prompts. Optional NeMo Relay export uses `COSMOS_RELAY_CONFIG` and the traces extra.
 
-Discover detailed usage as needed rather than loading every tool's schema or guide
-topic up front. Follow the selected tool or recipe's instructions to execute the
-task; available capabilities depend on the installed plugins.
+Keep onboarding small: per-tool help and schemas are authoritative. Optional
+`cosmos guide` provides general recipe links; never require it for tool discovery.
