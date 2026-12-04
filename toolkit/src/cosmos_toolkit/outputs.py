@@ -53,6 +53,16 @@ async def save_media(
     return MediaOutput(path=str(path), mime=mime, bytes=size, model=model, request_id=request_id)
 
 
+async def _mp4_upload(chunks, declared):
+    first = await anext(chunks, b"")
+    has_file_type = len(first) >= 16 and first[4:8] == b"ftyp"
+    if not first or first.lstrip().startswith(b"<") or (not declared and not has_file_type):
+        raise ToolkitError("invalid_input", "Expected an MP4 file from the video URL", 2)
+    yield first
+    async for chunk in chunks:
+        yield chunk
+
+
 async def source_file(ctx: Context, source: str, kind: str) -> Path:
     """Open local media in place and place downloaded inputs in the current job directory."""
     try:
@@ -71,14 +81,11 @@ async def source_file(ctx: Context, source: str, kind: str) -> Path:
     async with httpx.AsyncClient(follow_redirects=True) as client:
         async with client.stream("GET", url) as response:
             mime = response.headers.get("content-type", "").partition(";")[0].strip().lower()
+            chunks = response.aiter_bytes(chunk_size=65536)
+            if kind == "video" and mime in {"", "application/octet-stream", "video/mp4"}:
+                mime, chunks = "video/mp4", _mp4_upload(chunks, declared=mime == "video/mp4")
             if response.status_code != 200 or not mime.startswith(kind + "/"):
                 raise ToolkitError("invalid_input", f"Could not retrieve the requested {kind}", 2)
-            saved = await save_media(
-                ctx,
-                response.aiter_bytes(),
-                name=f"input-{uuid4().hex}{mimetypes.guess_extension(mime) or ''}",
-                mime=mime,
-                model=None,
-                request_id=None,
-            )
+            name = f"input-{uuid4().hex}{mimetypes.guess_extension(mime) or ''}"
+            saved = await save_media(ctx, chunks, name=name, mime=mime, model=None, request_id=None)
             return Path(saved.path)
