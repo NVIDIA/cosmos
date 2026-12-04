@@ -128,8 +128,10 @@ reads local files in place. The request can inline up to 64 MiB of media.
 HTTP(S) URLs pass through and must be reachable from the backend.
 
 ```bash
-cosmos vlm --backend vllm --fps 4 --video assets/demos/mp4/physics_newton_cradle.mp4 --prompt "Which ball moves first?"
+cosmos vlm --video assets/demos/mp4/physics_newton_cradle.mp4 --prompt "Which ball moves first?"
 cosmos vlm --video "$VIDEO_URL" --prompt "Which ball moves first?"
+# To request a sampling rate of 4 frames per second on vLLM
+cosmos vlm --backend vllm --fps 4 --video assets/demos/mp4/physics_newton_cradle.mp4 --prompt "Which ball moves first?"
 ```
 
 The `openai` profile uses the endpoint's default sampling rate. The `vllm` and
