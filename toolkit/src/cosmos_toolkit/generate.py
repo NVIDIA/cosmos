@@ -15,13 +15,14 @@ from pydantic import Field, HttpUrl, PositiveInt, model_validator
 from .async_video import check_status, open_video
 from .contracts import Action, Context, Empty, Tool, ToolkitError
 from .image_edits import EditImage, edit_response
-from .outputs import MediaOutput, save_media, source_file
+from .outputs import MediaOutput, save_media, source_file, source_url
 
 
 class Settings(Empty):
     endpoint: HttpUrl
     model: str = Field(min_length=1)
     backend: Literal["openai.video.sync", "openai.video.async", "openai.images.edits"] | None = None
+    video_url_mode: Literal["upload", "reference"] = "upload"
 
 
 class VideoInput(Empty):
@@ -46,9 +47,7 @@ class Predict(VideoInput):
 class Transfer(VideoInput):
     video: str = Field(min_length=1, description="Source video for the transformation")
     control: Literal["edge", "blur", "wsm"] = "edge"
-    resolution: Literal[256, 480, 704, 720] = Field(
-        720, description="Cosmos transfer resolution tier"
-    )
+    resolution: Literal[256, 480, 704, 720] = Field(720, description="Transfer resolution tier")
     control_video: str | None = Field(None, min_length=1, description="Precomputed WSM video")
 
     @model_validator(mode="after")
@@ -85,15 +84,21 @@ async def mp4_chunks(response: httpx.Response) -> AsyncIterator[bytes]:
 
 
 @asynccontextmanager
-async def video_request(ctx, inputs, model):
+async def video_request(ctx, inputs, settings):
     fields = inputs.model_dump(include=set(VideoInput.model_fields) - {"output"}, exclude_none=True)
-    fields["model"] = model
+    fields["model"] = settings.model
     with ExitStack() as stack:
         refs = {}
         if isinstance(inputs, ImageToVideo):
             refs["input_reference"] = (inputs.image, "image")
         elif inputs.video:
-            refs["input_reference"] = (inputs.video, "video")
+            if (
+                settings.video_url_mode == "reference"
+                and source_url(inputs.video).scheme == "https"
+            ):
+                fields["video_reference"] = json.dumps({"video_url": inputs.video})
+            else:
+                refs["input_reference"] = (inputs.video, "video")
         if isinstance(inputs, Transfer):
             options = {"resolution": str(inputs.resolution)}
             if inputs.control_video:
@@ -109,7 +114,7 @@ async def video_request(ctx, inputs, model):
                 raise ToolkitError("invalid_input", "Input and output must be different files", 2)
             files[field] = stack.enter_context(path.open("rb"))
         if not files:
-            # Text-only prediction still requires multipart/form-data.
+            # The video API expects multipart even when every part is a form field.
             files = {name: (None, str(value)) for name, value in fields.items()}
             fields = {}
         yield fields, files
@@ -130,7 +135,7 @@ async def generate_video(
     headers = endpoint_headers("video/mp4")
     try:
         async with httpx.AsyncClient(timeout=None) as client:
-            async with video_request(ctx, inputs, settings.model) as (fields, files):
+            async with video_request(ctx, inputs, settings) as (fields, files):
                 async with open_video(ctx, client, settings, fields, files, headers) as video:
                     response, request_id, model, observed = video
                     check_status(response)
@@ -192,9 +197,7 @@ class Generate(Tool):
         "image-edit": Action(EditImage, Generated, image_edit, "Edit an image using a prompt"),
         "image2video": Action(ImageToVideo, Generated, generate_video, "Animate a still image"),
         "predict": Action(Predict, Generated, generate_video, "Generate or continue a video"),
-        "transfer": Action(
-            Transfer, Generated, generate_video, "Transform a video using a control"
-        ),
+        "transfer": Action(Transfer, Generated, generate_video, "Apply a video control"),
     }
 
 

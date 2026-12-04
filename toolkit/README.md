@@ -47,16 +47,16 @@ For an asynchronous video endpoint, set the endpoint to its create URL (for exam
 the finished video within the job timeout. Add `--async` to return the Cosmos job ID
 immediately, then use `cosmos jobs wait JOB_ID` to retrieve the result.
 
-The same video endpoints accept text or video predictions and controlled transformations:
-
 ```bash
 cosmos generate predict --prompt "A ball rolls across a table." --output scene.mp4
 cosmos generate predict --video scene.mp4 --prompt "The ball continues rolling."
 cosmos generate transfer --video scene.mp4 --control edge --resolution 256 --prompt "Change the table to marble."
 ```
 
-Edge and blur controls are derived from the source video. WSM takes a second video with
-`--control wsm --control-video map.mp4`. The served model must support the chosen mode.
+For edge or blur, the model derives the control from the source. For WSM, add `--control-video map.mp4` to `--control wsm`.
+
+Set `COSMOS_GENERATE_VIDEO_URL_MODE=reference` to pass HTTPS source URLs to vLLM-Omni via `video_reference`.
+Use `--video-url-mode upload` (default) for client-only URLs. Local files and WSM control clips always upload.
 
 To edit a local or HTTPS image, configure an editing model and its full
 `/v1/images/edits` endpoint. The action defaults to the image edits protocol.

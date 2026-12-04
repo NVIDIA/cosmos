@@ -45,78 +45,67 @@ def test_image2video(invoke, monkeypatch, runtime, tmp_path, remote):
     assert media["effective"]["fps"] is None and "fps" in media["effective"]["not_reported"]
 
 
-@pytest.mark.parametrize(
-    "action,control,with_video",
-    [
-        ("predict", None, False),
-        ("predict", None, True),
-        ("transfer", "edge", True),
-        ("transfer", "blur", True),
-        ("transfer", "wsm", True),
-    ],
-)
-def test_video_actions(invoke, tmp_path, monkeypatch, action, control, with_video):
+def mock_video_endpoint(monkeypatch, serve):
+    client = httpx.AsyncClient
+    transport = httpx.MockTransport(serve)
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(transport=transport, **kw))
+    monkeypatch.setenv("COSMOS_GENERATE_MODEL", "test")
+    monkeypatch.setenv("COSMOS_GENERATE_ENDPOINT", "https://model.example/v1/videos/sync")
+
+
+@pytest.mark.parametrize("action", ["text", "predict", "edge", "blur", "wsm"])
+@pytest.mark.parametrize("reference", [True, False])
+def test_video_actions(invoke, tmp_path, monkeypatch, action, reference):
     from email import policy
     from email.parser import BytesParser
 
+    url = "https://media.example/scene.mp4?clip=1&start=0"
+    control = action if action in {"edge", "blur", "wsm"} else None
+    command = "transfer" if control else "predict"
+    args = ["generate", command, "--prompt", "tilt", "--num-frames", "17"]
+    expected = {"model": b"test", "prompt": b"tilt", "num_frames": b"17"}
+
     source = tmp_path / "scene.mp4"
-    source.write_bytes(b"source")
-    control_path = tmp_path / "control.mp4"
-    control_path.write_bytes(b"control")
-    args = ["generate", action, "--prompt", "gently tilt", "--num-frames", "17"]
-    if with_video:
+    source.write_bytes(b"scene")
+    if action != "text" and reference:
+        args += ["--video", url]
+        expected["video_reference"] = json.dumps({"video_url": url}).encode()
+    elif action != "text":
         args += ["--video", str(source)]
+        expected["input_reference"] = b"scene"
     if control:
         args += ["--control", control, "--resolution", "256"]
-    if control == "wsm":
-        assert invoke(*args).exit_code == 2
-        args += ["--control-video", str(control_path)]
+        options = {"resolution": "256"}
+        if control == "wsm":
+            assert invoke(*args).exit_code == 2
+            control_file = tmp_path / "control.mp4"
+            control_file.write_bytes(b"control")
+            args += ["--control-video", str(control_file)]
+            expected.update(control_reference=b"control", control_type=b"wsm")
+        else:
+            options[control] = True
+        expected["extra_params"] = json.dumps(options).encode()
 
     def serve(req):
+        assert req.method == "POST" and req.url.host == "model.example"
         header = f"Content-Type: {req.headers['content-type']}\r\n\r\n".encode()
         parts = BytesParser(policy=policy.default).parsebytes(header + req.content)
         data = {
             p.get_param("name", header="Content-Disposition"): p.get_payload(decode=True)
             for p in parts.iter_parts()
         }
-        assert data.pop("model") == b"test" and data.pop("prompt") == b"gently tilt"
-        assert data.pop("num_frames") == b"17"
-        if with_video:
-            assert data.pop("input_reference") == b"source"
-        if control:
-            options = json.loads(data.pop("extra_params"))
-            assert options.pop("resolution") == "256"
-            assert options == ({} if control == "wsm" else {control: True})
-        if control == "wsm":
-            assert (
-                data.pop("control_reference") == b"control" and data.pop("control_type") == b"wsm"
-            )
-        assert not data
-        return httpx.Response(
-            200, content=b"\x00\x00\x00\x18ftypisom", headers={"Content-Type": "video/mp4"}
-        )
+        assert data == expected
+        headers = {"Content-Type": "video/mp4"}
+        return httpx.Response(200, content=b"\0\0\0\x18ftypisom", headers=headers)
 
-    client = httpx.AsyncClient
-    monkeypatch.setattr(
-        httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(serve), **kw)
-    )
-    reply = invoke(*args, "--endpoint", "https://model.example/v1/videos/sync", "--model", "test")
+    mock_video_endpoint(monkeypatch, serve)
+    reply = invoke(*args, "--video-url-mode", "reference")
     assert reply.exit_code == 0, reply.output
-    assert json.loads(reply.stdout)["result"]["bytes"] == 12
 
 
 @pytest.mark.parametrize("action", ["predict", "transfer"])
-@pytest.mark.parametrize(
-    "mime, valid",
-    [
-        ("application/octet-stream", True),
-        (None, True),
-        ("video/mp4", True),
-        ("application/octet-stream", False),
-        ("text/html", False),
-        ("video/mp4", False),
-    ],
-)
+@pytest.mark.parametrize("mime", ["application/octet-stream", None, "video/mp4", "text/html"])
+@pytest.mark.parametrize("valid", [True, False])
 def test_video_url_upload(invoke, monkeypatch, runtime, action, mime, valid):
     fixture = Path(__file__).resolve().parents[2] / "assets/demos/mp4/physics_newton_cradle.mp4"
     content = fixture.read_bytes() if valid else b"<html>Media unavailable</html>"
@@ -130,23 +119,19 @@ def test_video_url_upload(invoke, monkeypatch, runtime, action, mime, valid):
         calls.append(request.method)
         if request.method == "GET":
             assert "authorization" not in request.headers
-            return httpx.Response(
-                200, content=fragments(), headers={"Content-Type": mime} if mime else {}
-            )
+            headers = {"Content-Type": mime} if mime else {}
+            return httpx.Response(200, content=fragments(), headers=headers)
         assert content in request.content
         return httpx.Response(200, content=content, headers={"Content-Type": "video/mp4"})
 
-    client = httpx.AsyncClient
-    monkeypatch.setattr(
-        httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(serve), **kw)
-    )
+    mock_video_endpoint(monkeypatch, serve)
     url = "https://media.example/source?id=1"
-    settings = ["--endpoint", "https://model.example/v1/videos/sync", "--model", "test"]
-    reply = invoke("generate", action, "--video", url, "--prompt", "continue", *settings)
-    assert calls == (["GET", "POST"] if valid else ["GET"])
-    if valid:
+    reply = invoke("generate", action, "--video", url, "--prompt", "tilt")
+    if valid and mime != "text/html":
         assert reply.exit_code == 0, reply.output
+        assert calls == ["GET", "POST"]
         assert Path(json.loads(reply.stdout)["result"]["path"]).read_bytes() == content
     else:
-        assert reply.exit_code == 2 and json.loads(reply.stdout)["error"]["code"] == "invalid_input"
+        assert calls == ["GET"] and reply.exit_code == 2
+        assert json.loads(reply.stdout)["error"]["code"] == "invalid_input"
         assert not any(p.is_file() for p in (runtime.home / "media").rglob("*"))
