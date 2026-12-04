@@ -41,6 +41,9 @@ class ChatInput(Empty):
     fps: PositiveInt | None = Field(None, description="Requested video sampling rate in frames/s")
     sample_locally: bool = Field(False, description="Send timestamped frames from a local video")
     messages: list[dict[str, Any]] = Field(default_factory=list)
+    messages_after: list[dict[str, Any]] = Field(
+        default_factory=list, description="Messages to send after the prompt and media turn"
+    )
     tools: list[FunctionTool] = Field(default_factory=list)
 
 
@@ -110,6 +113,15 @@ def _backend_error(response: httpx.Response, key: str) -> ToolkitError:
     )
 
 
+def _has_user_video(messages: list[dict]) -> bool:
+    for message in messages:
+        content = message.get("content")
+        if message.get("role") == "user" and isinstance(content, list):
+            if any(isinstance(part, dict) and part.get("type") == "video_url" for part in content):
+                return True
+    return False
+
+
 class VlmClient:
     def __init__(self, settings: VlmSettings | Callable[[], VlmSettings]):
         self._default_settings = settings
@@ -134,9 +146,13 @@ class VlmClient:
             )
         except ValidationError:
             raise ToolkitError("invalid_input", "Invalid chat input", 2) from None
-        if turn.fps is not None and turn.video is None:
+        if (
+            turn.fps is not None
+            and not turn.video
+            and not _has_user_video(turn.messages + turn.messages_after)
+        ):
             raise ToolkitError("invalid_input", "Sampling FPS requires a video", 2)
-        if not (turn.messages or turn.prompt or turn.image or turn.video):
+        if not (turn.messages or turn.prompt or turn.image or turn.video or turn.messages_after):
             raise ToolkitError("invalid_input", "Supply a prompt, media or chat messages", 2)
         if settings is None:
             settings = self.settings
@@ -144,6 +160,14 @@ class VlmClient:
         if turn.image:
             content.append(
                 {"type": "image_url", "image_url": {"url": media.resolve(turn.image, "image")}}
+            )
+        if turn.fps is not None and not turn.sample_locally and settings.backend == "openai":
+            raise ToolkitError(
+                "invalid_input",
+                "The openai profile uses the endpoint's default sampling rate. "
+                "For server-side --fps, select --backend vllm or --backend cosmos_reason_nim "
+                "for your deployment.",
+                2,
             )
         indices: list[int] = []
         timestamps: list[float] = []
@@ -173,14 +197,6 @@ class VlmClient:
             if not indices:
                 raise ToolkitError("invalid_input", "No video frames could be sampled", 2)
         elif turn.video:
-            if turn.fps is not None and settings.backend == "openai":
-                raise ToolkitError(
-                    "invalid_input",
-                    "The openai profile uses the endpoint's default sampling rate. "
-                    "For server-side --fps, select --backend vllm or --backend cosmos_reason_nim "
-                    "for your deployment.",
-                    2,
-                )
             content.append(
                 {"type": "video_url", "video_url": {"url": media.resolve(turn.video, "video")}}
             )
@@ -189,6 +205,7 @@ class VlmClient:
         history = list(turn.messages)
         if content:
             history.append({"role": "user", "content": content})
+        history.extend(turn.messages_after)
         body = {"model": settings.model, "messages": history}
         if turn.tools:
             body["tools"] = [tool.model_dump(exclude_none=True) for tool in turn.tools]

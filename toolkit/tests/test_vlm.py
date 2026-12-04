@@ -130,6 +130,10 @@ def test_default_profile_rejects_explicit_video_fps_before_sending(backend, invo
     error = json.loads(result.stdout)["error"]
     assert result.exit_code == 2 and error["code"] == "invalid_input"
     assert "--backend vllm" in error["message"] and not backend
+    video = {"type": "video_url", "video_url": {"url": "https://media.example/clip.mp4"}}
+    history = [{"role": "user", "content": [video]}]
+    assert invoke("vlm", "--messages", json.dumps(history), "--fps", "4").exit_code == 2
+    assert not backend
 
 
 def test_context_media_limits(backend, invoke, tmp_path, monkeypatch, runtime):
@@ -163,7 +167,17 @@ def test_video_fps_and_function_tools_share_request(backend, invoke, profile):
     assert request["tools"] == tools
 
 
-def test_function_call_round_trip(invoke, monkeypatch):
+@pytest.mark.parametrize(
+    "profile,source",
+    [
+        ("openai", "text"),
+        ("vllm", "url"),
+        ("cosmos_reason_nim", "url"),
+        ("vllm", "file"),
+        ("cosmos_reason_nim", "file"),
+    ],
+)
+def test_function_call_round_trip(invoke, monkeypatch, profile, source):
     monkeypatch.setenv("COSMOS_VLM_ENDPOINT", "https://unit.test/chat")
     monkeypatch.setenv("COSMOS_VLM_MODEL", "test")
     tools = [
@@ -192,17 +206,39 @@ def test_function_call_round_trip(invoke, monkeypatch):
     monkeypatch.setattr(
         httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(respond), **kw)
     )
-    first = invoke("vlm", "--prompt", "check", "--tools", json.dumps(tools))
+    prefix = [{"role": "system", "content": "Inspect the scene."}]
+    args = ["vlm", "--backend", profile]
+    inputs = ["--messages", json.dumps(prefix), "--prompt", "check"]
+    clip = Path(__file__).resolve().parents[2] / "assets/demos/mp4/physics_newton_cradle.mp4"
+    url = "https://media.example/clip.mp4"
+    if source != "text":
+        inputs += ["--video", str(clip) if source == "file" else url, "--fps", "4"]
+    first = invoke(*args, *inputs, "--tools", json.dumps(tools))
     assert first.exit_code == 0 and requests[0]["tools"] == tools
     reply = json.loads(first.stdout)["result"]
     assert reply["answer"] is None and reply["tool_calls"] == [call]
-    history = [
-        *requests[0]["messages"],
+    suffix = [
         {"role": "assistant", "tool_calls": reply["tool_calls"]},
         {"role": "tool", "tool_call_id": "one", "content": "result"},
     ]
-    second = invoke("vlm", "--messages", json.dumps(history))
-    assert second.exit_code == 0 and requests[1]["messages"] == history
+    if source == "file":
+        second = invoke(*args, *inputs, "--messages-after", json.dumps(suffix))
+    else:
+        content = [{"type": "text", "text": "check"}]
+        if source == "url":
+            content.insert(0, {"type": "video_url", "video_url": {"url": url}})
+            args += ["--fps", "4"]
+        history = [*prefix, {"role": "user", "content": content}, *suffix]
+        second = invoke(*args, "--messages", json.dumps(history))
+    assert second.exit_code == 0, second.output
+    assert requests[1]["messages"] == requests[0]["messages"] + suffix
+    if source != "text":
+        assert (
+            requests[1]["media_io_kwargs"]
+            == requests[0]["media_io_kwargs"]
+            == {"video": {"fps": 4}}
+        )
+        assert json.loads(second.stdout)["result"]["requested_fps"] == 4
     assert json.loads(second.stdout)["result"]["answer"] == "finished"
 
 
