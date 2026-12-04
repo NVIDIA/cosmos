@@ -65,6 +65,28 @@ To edit a local or HTTPS image, configure an editing model and its full
 cosmos generate image-edit --image photo.jpg --prompt "Turn the background blue." --output edited.png
 ```
 
+### Native NIM generation
+
+Set `COSMOS_GENERATE_BACKEND=nim` and `COSMOS_GENERATE_ENDPOINT` to the full
+`/v1/infer` URL of the deployed NIM. The server selects the model. For Cosmos3 Generator
+2.2.0, use `image2video`, `predict` (text or video input), or `transfer` (edge, blur or WSM).
+
+```bash
+cosmos generate predict --backend nim --endpoint http://localhost:8000/v1/infer \
+  --prompt "A ball rolls across a table." --num-frames 25 --size 320x192 --output roll.mp4
+```
+
+Video sizes accept the deployed Cosmos3 resolution keys or their exact pixel dimensions.
+For transfer, select the matching tier with `--resolution` (256, 480 or 720). Sources upload as
+data URLs by default. `--video-url-mode reference` passes an HTTPS source video to NIM when
+the deployment allows URL inputs. Unreported settings remain null in `effective`.
+
+For `generate image-edit --backend nim`, select a dedicated Visual GenAI image editing NIM
+such as Qwen-Image-Edit. Its JSON contract accepts an input image and returns an image artifact.
+Cosmos3 Generator's image output mode accepts text only.
+[Cosmos3 Generator API](https://docs.nvidia.com/nim/cosmos/latest/api-reference.html) ·
+[Qwen-Image-Edit API](https://docs.nvidia.com/nim/visual-genai/latest/api/qwen-image-edit.html)
+
 ## Harness skill
 
 [`skills/cosmos/SKILL.md`](skills/cosmos/SKILL.md) is the minimal agent entry point.
