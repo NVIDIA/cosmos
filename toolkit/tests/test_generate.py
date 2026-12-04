@@ -1,23 +1,14 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: OpenMDW-1.1
 import json
-from importlib.metadata import EntryPoint
 from pathlib import Path
 
 import httpx
 import pytest
 
-from cosmos_toolkit import discovery
-
 
 @pytest.mark.parametrize("remote", [False, True])
 def test_image2video(invoke, monkeypatch, runtime, tmp_path, remote):
-    entry = EntryPoint("generate", "cosmos_toolkit.generate:Generate", "cosmos.tools")
-    monkeypatch.setattr(
-        discovery.metadata,
-        "entry_points",
-        lambda *, group: [entry] if group == "cosmos.tools" else [],
-    )
     image = tmp_path / "original.png"
     image.write_bytes(b"source-image")
     source = "https://media.example/photo.png" if remote else str(image)

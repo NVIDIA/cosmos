@@ -254,11 +254,17 @@ def load_plugin_tool(plugin: Plugin, name: str) -> Tool:
         ) from exc
 
 
-def resolve(runtime: Runtime, name: str) -> Tool:
-    if name == "plugin":
-        from .management import PLUGIN_TOOL
+def builtin_tools() -> dict[str, Tool]:
+    from .generate import GENERATE_TOOL
+    from .management import PLUGIN_TOOL
 
-        return validate(PLUGIN_TOOL, name)
+    return {tool.name: tool for tool in (PLUGIN_TOOL, GENERATE_TOOL)}
+
+
+def resolve(runtime: Runtime, name: str) -> Tool:
+    builtins = builtin_tools()
+    if name in builtins:
+        return validate(builtins[name], name)
     snapshot = discover()
     owners = snapshot.owners(name)
     if len(owners) != 1:
