@@ -100,8 +100,8 @@ should do no backend or network work. A plugin is trusted Python code, not sandb
 Successful commands return their output directly under `result`.
 
 Exit codes are 0 success, 1 execution/installer failure, 2 invalid input, 3
-configuration/contract/conflict, 4 unreachable service or executable, 5 missing
-plugin/action, 6 invalid catalog, and 130 cancellation. Errors include a stable
+configuration/contract/conflict/invalid catalog, 4 unreachable service or executable, 5 missing
+plugin/action, and 130 cancellation. Errors include a stable
 string `code` for finer distinctions.
 
 ## Agent guide
