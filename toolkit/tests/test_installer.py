@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from cosmos_toolkit import ToolkitError, discovery, installer
+from cosmos_toolkit.builtins import builtin_tools
 from cosmos_toolkit.catalog import Catalog, CatalogEntry, CatalogView
 from cosmos_toolkit.contracts import Context, Empty
 from cosmos_toolkit.management import Install, Named, install, remove, update
@@ -25,6 +26,21 @@ def entry():
         manifest="plugins/sample/cosmos-plugin.toml",
         manifest_sha256="a" * 64,
     )
+
+
+@pytest.mark.parametrize("name", builtin_tools())
+def test_catalog_install_rejects_builtin_name_before_install(runtime, monkeypatch, name):
+    from cosmos_toolkit import management
+
+    item = entry()
+    item.tools = {name: "unit_echo:Echo"}
+    view = CatalogView(Catalog(repository="https://example.com/repo.git", plugins=[item]), "local")
+    monkeypatch.setattr(management.catalog, "read", lambda runtime: view)
+    monkeypatch.setattr(installer, "install", lambda *args: pytest.fail("Must not install"))
+    with pytest.raises(ToolkitError, match=f"{name!r} is reserved") as error:
+        asyncio.run(install(Context(runtime), Install(name="sample"), Empty()))
+    assert (error.value.code, error.value.exit_code) == ("conflict", 3)
+    assert not runtime.config_path.exists()
 
 
 def test_remote_install_pins_verified_commit(monkeypatch):
