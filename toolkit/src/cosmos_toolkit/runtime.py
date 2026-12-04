@@ -9,9 +9,10 @@ import fcntl
 import json
 import os
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
-from typing import Any, get_args
+from types import UnionType
+from typing import Annotated, Any, Union, get_args, get_origin
 
 from pydantic import BaseModel, ConfigDict, Field, SecretBytes, SecretStr, ValidationError
 
@@ -47,6 +48,86 @@ def atomic_write(path: Path, text: str) -> None:
         Path(temporary).unlink(missing_ok=True)
 
 
+def secret_type(annotation: Any, seen: frozenset[type] = frozenset()) -> bool:
+    if annotation in (SecretStr, SecretBytes):
+        return True
+    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+        return annotation not in seen and any(
+            secret_type(f.annotation, seen | {annotation}) for f in annotation.model_fields.values()
+        )
+    return any(secret_type(arg, seen) for arg in get_args(annotation))
+
+
+def _config_value(annotation: Any, value: Any, *, read: bool) -> Any:
+    """Resolve references only where the settings type declares a secret."""
+    if value is None or not secret_type(annotation):
+        return value
+    origin, args = get_origin(annotation), get_args(annotation)
+    if origin is Annotated:
+        return _config_value(args[0], value, read=read)
+    if origin in (Union, UnionType):
+        for member in args:
+            if secret_type(member):
+                value = _config_value(member, value, read=read)
+                if not isinstance(value, (dict, list)):
+                    break
+        return value
+    if annotation is SecretStr or annotation is SecretBytes:
+        if not isinstance(value, dict) or set(value) not in ({"env"}, {"file"}):
+            raise ToolkitError(
+                "configuration", "Secret settings require an env or file reference", 3
+            )
+        kind, source = next(iter(value.items()))
+        if not isinstance(source, str) or not source:
+            raise ToolkitError("configuration", "Invalid secret reference", 3)
+        if not read:
+            return None
+        try:
+            if kind == "env":
+                return os.environ[source]
+            data = Path(source).expanduser().read_bytes().rstrip(b"\r\n")
+            return data if annotation is SecretBytes else data.decode()
+        except (KeyError, OSError, UnicodeError, ValueError, RuntimeError):
+            raise ToolkitError("configuration", "Cannot read secret reference", 3) from None
+    if (
+        isinstance(value, dict)
+        and isinstance(annotation, type)
+        and issubclass(annotation, BaseModel)
+    ):
+        if getattr(annotation, "__pydantic_root_model__", False):
+            return _config_value(annotation.model_fields["root"].annotation, value, read=read)
+        return {
+            k: _config_value(annotation.model_fields[k].annotation, v, read=read)
+            if k in annotation.model_fields
+            else v
+            for k, v in value.items()
+        }
+    if origin in (dict, Mapping) and isinstance(value, dict) and len(args) == 2:
+        return {k: _config_value(args[1], v, read=read) for k, v in value.items()}
+    if origin in (list, Sequence, tuple, set, frozenset) and isinstance(value, list) and args:
+        return [
+            _config_value(
+                args[index]
+                if origin is tuple and args[-1] is not Ellipsis and index < len(args)
+                else args[0],
+                item,
+                read=read,
+            )
+            for index, item in enumerate(value)
+        ]
+    raise ToolkitError("configuration", "Invalid structure for a secret setting", 3)
+
+
+def _env_value(annotation: Any, raw: str) -> Any:
+    text_types = (str, SecretStr, SecretBytes)
+    if annotation in text_types or any(t in text_types for t in get_args(annotation)):
+        return raw
+    try:
+        return json.loads(raw)
+    except ValueError:
+        return raw
+
+
 class Runtime:
     def __init__(self, home: Path | None = None, catalog: str | None = None):
         self.home = home or Path(os.environ.get("COSMOS_HOME", "~/.cosmos")).expanduser()
@@ -61,7 +142,7 @@ class Runtime:
         return self._jobstore
 
     def snapshot_settings(self, tool: Tool, bound: BaseModel) -> dict[str, Any]:
-        from .dispatch import public, secret_type
+        from .dispatch import public
 
         snapshot = public(bound)
         for name, field in tool.Settings.model_fields.items():
@@ -72,29 +153,28 @@ class Runtime:
         return snapshot
 
     def restore_settings(self, tool: Tool, snapshot: dict[str, Any]) -> BaseModel:
-        from .dispatch import secret_type
-
         values = dict(snapshot)
         # Resolve only secret fields from their original source; all other values are frozen.
         for name, field in tool.Settings.model_fields.items():
             if not secret_type(field.annotation):
                 continue
-            ref = values[name]["$cosmos_secret"]
             variable = f"COSMOS_{tool.name}_{name}".upper().replace("-", "_")
-            if ref["source"] == "env":
+            # Jobs created before this setting was declared have no saved source.
+            source = (
+                values[name]["$cosmos_secret"]["source"]
+                if name in values
+                else ("env" if variable in os.environ else "config")
+            )
+            if source == "env":
                 if variable not in os.environ:
                     raise ToolkitError("configuration", f"Missing secret reference {variable}", 3)
-                raw = os.environ[variable]
-                try:
-                    values[name] = json.loads(raw) if raw[:1] in {"{", "["} else raw
-                except ValueError:
-                    values[name] = raw
+                values[name] = _env_value(field.annotation, os.environ[variable])
             else:
                 configured = self.config().settings.get(tool.name, {})
                 if name in configured:
-                    values[name] = configured[name]
+                    values[name] = _config_value(field.annotation, configured[name], read=True)
                 else:
-                    values.pop(name)
+                    values.pop(name, None)
         try:
             return tool.Settings.model_validate(values, by_name=True, by_alias=False)
         except ValidationError as exc:
@@ -148,17 +228,15 @@ class Runtime:
         )
         for field in tool.Settings.model_fields:
             variable = f"COSMOS_{tool.name}_{field}".upper().replace("-", "_")
+            annotation = tool.Settings.model_fields[field].annotation
+            if field in values:
+                values[field] = _config_value(
+                    annotation,
+                    values[field],
+                    read=variable not in os.environ and field not in overrides,
+                )
             if variable in os.environ:
-                raw = os.environ[variable]
-                annotation = tool.Settings.model_fields[field].annotation
-                text_types = (str, SecretStr, SecretBytes)
-                if annotation in text_types or any(t in text_types for t in get_args(annotation)):
-                    values[field] = raw
-                else:
-                    try:
-                        values[field] = json.loads(raw)
-                    except ValueError:
-                        values[field] = raw
+                values[field] = _env_value(annotation, os.environ[variable])
         values.update(overrides)
         if set(values) - tool.Settings.model_fields.keys():
             raise ToolkitError("configuration", f"Unknown settings for {tool.name!r}", 3)
