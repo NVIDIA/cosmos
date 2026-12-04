@@ -6,11 +6,12 @@ import mimetypes
 import os
 from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 import httpx
 from pydantic import Field, HttpUrl, PositiveInt, model_validator
 
+from .async_video import check_status, open_video
 from .contracts import Action, Context, Empty, Tool, ToolkitError
 from .outputs import MediaOutput, fetch_media, save_media
 
@@ -18,6 +19,7 @@ from .outputs import MediaOutput, fetch_media, save_media
 class Settings(Empty):
     endpoint: HttpUrl
     model: str = Field(min_length=1)
+    backend: Literal["openai.video.sync", "openai.video.async"] = "openai.video.sync"
 
 
 class ImageToVideo(Empty):
@@ -92,16 +94,10 @@ async def image2video(ctx: Context, inputs: ImageToVideo, settings: Settings) ->
                 raise ToolkitError("invalid_input", "Input and output must be different files", 2)
             with path.open("rb") as stream:
                 files = {"input_reference": (path.name, stream, mimetypes.guess_type(path.name)[0])}
-                ctx.backend_request()
-                async with client.stream(
-                    "POST", str(settings.endpoint), headers=headers, data=fields, files=files
-                ) as response:
-                    request_id = response.headers.get("x-request-id")
-                    if request_id:
-                        ctx.backend_request(request_id)
+                async with open_video(ctx, client, settings, fields, files, headers) as video:
+                    response, request_id, model, observed = video
+                    check_status(response)
                     status = response.status_code
-                    if status in {413, 429, 503}:
-                        raise ToolkitError("capacity", f"Generator returned HTTP {status}", 7)
                     if (
                         status != 200
                         or response.headers.get("content-type", "").partition(";")[0] != "video/mp4"
@@ -114,7 +110,7 @@ async def image2video(ctx: Context, inputs: ImageToVideo, settings: Settings) ->
                         mp4_chunks(response),
                         name="video.mp4",
                         mime="video/mp4",
-                        model=response.headers.get("x-model"),
+                        model=model,
                         request_id=request_id,
                         output=inputs.output,
                     )
@@ -122,7 +118,7 @@ async def image2video(ctx: Context, inputs: ImageToVideo, settings: Settings) ->
         raise ToolkitError("unreachable", "Could not connect to the endpoint", 4) from exc
     except httpx.RequestError as exc:
         raise ToolkitError("backend_error", "Generation transport failed", 6) from exc
-    return Generated(**media.model_dump(), effective=Effective())
+    return Generated(**media.model_dump(), effective=Effective.model_validate(observed))
 
 
 class Generate(Tool):

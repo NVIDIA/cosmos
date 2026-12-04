@@ -42,6 +42,11 @@ Set `COSMOS_GENERATE_ENDPOINT` to the generator's full `/v1/videos/sync` URL and
 cosmos generate image2video --image first.jpg --prompt "The camera moves forward." --output clip.mp4
 ```
 
+For an asynchronous video endpoint, set the endpoint to its create URL (for example
+`/v1/videos`) and select `--backend openai.video.async`. The action polls and downloads
+the finished video within the job timeout. Add `--async` to return the Cosmos job ID
+immediately, then use `cosmos jobs wait JOB_ID` to retrieve the result.
+
 ## Harness skill
 
 [`skills/cosmos/SKILL.md`](skills/cosmos/SKILL.md) is the minimal agent entry point.
