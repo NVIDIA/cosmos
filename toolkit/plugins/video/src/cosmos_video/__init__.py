@@ -4,11 +4,12 @@ from pathlib import Path
 
 from pydantic import Field, PositiveInt
 
-from cosmos_toolkit import Action, Empty, Tool, ToolkitError
+from cosmos_toolkit import Action, Empty, Tool, ToolkitError, __version__
 from cosmos_toolkit.vlm import ChatInput, ChatOutput, Effective, user_media
 
 from . import processing
-from .processing import sample_frames as sample_frames
+from .sampling import sample_frames as sample_frames
+from .sampling import sample_frames_async, version_async
 
 
 class SampleInput(ChatInput):
@@ -32,7 +33,7 @@ async def chat(ctx, inputs, settings):
         raise ToolkitError("invalid_input", "Supply exactly one video and use a local path", 2)
     content, position, _, source = videos[0]
     blocks, indices, timestamps = [], [], []
-    for index, seconds, jpeg in sample_frames(source, inputs.fps):
+    async for index, seconds, jpeg in sample_frames_async(source, inputs.fps):
         budget.consume(len(jpeg))
         indices.append(index)
         timestamps.append(seconds)
@@ -70,7 +71,7 @@ class ChunkOutput(Empty):
 
 
 async def probe_video(ctx, inputs, settings):
-    return processing.probe(inputs.video)
+    return await processing.probe_async(inputs.video)
 
 
 async def clip_video(ctx, inputs, settings):
@@ -86,6 +87,7 @@ async def chunk_video(ctx, inputs, settings):
 
 
 class Video(Tool):
+    reports_backend_requests = True
     name = "video"
     summary = "Inspect, clip, chunk and sample local video with system FFmpeg"
     processing = processing
@@ -102,3 +104,19 @@ class Video(Tool):
             "Sample a local video and send its frames to the configured VLM",
         ),
     }
+
+    async def check(self, ctx, settings):
+        versions = {"toolkit": __version__}
+        blockers = []
+        for program in ("ffmpeg", "ffprobe"):
+            try:
+                versions[program] = ".".join(map(str, await version_async(program)))
+            except ToolkitError as exc:
+                blockers.append(
+                    {
+                        "code": exc.code,
+                        "message": str(exc),
+                        "next_action": f"Install {program} 4.4 or later on PATH",
+                    }
+                )
+        return {"versions": versions, "blockers": blockers}

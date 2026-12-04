@@ -105,5 +105,54 @@ def test_chat_rejects_invalid_request_before_calling_model(video_chat, extra, er
     history = [{"role": "user", "content": [{"type": "video_url", "video_url": {"url": url}}]}]
     result = invoke("--messages", json.dumps(history), *extra)
     assert result.exit_code == 2
-    assert json.loads(result.stdout)["error"] == {"code": "invalid_input", "message": error}
+    detail = json.loads(result.stdout)["error"]
+    assert detail["code"] == "invalid_input" and detail["message"] == error
+    post.assert_not_awaited()
+
+
+def test_video_check_probes_both_programs_without_creating_job(video_chat, monkeypatch, tmp_path):
+    from cosmos_toolkit.runtime import Runtime
+
+    invoke, post = video_chat
+    monkeypatch.setenv("PATH", str(tmp_path))
+    for name in ("ffmpeg", "ffprobe"):
+        exe = tmp_path / name
+        exe.write_text(f"#!/bin/sh\necho '{name} version 5.1.2'\n")
+        exe.chmod(0o755)
+    result = invoke("--check")
+    report = json.loads(result.stdout)["result"]
+    assert (
+        report["ready"] and report["versions"]["ffmpeg"] == report["versions"]["ffprobe"] == "5.1.2"
+    )
+    (tmp_path / "ffprobe").unlink()
+    result = invoke("--check")
+    assert (
+        result.exit_code == 3
+        and "ffprobe" in json.loads(result.stdout)["result"]["blockers"][0]["message"]
+    )
+    post.assert_not_awaited()
+    assert not Runtime().jobstore.list()
+
+
+def test_chat_timeout_stops_ffprobe_before_model_dispatch(video_chat, monkeypatch, tmp_path):
+    import os
+
+    invoke, post = video_chat
+    monkeypatch.setenv("PATH", str(tmp_path))
+    marker = tmp_path / "pid"
+    for name in ("ffmpeg", "ffprobe"):
+        exe = tmp_path / name
+        exe.write_text(
+            "#!/bin/sh\n"
+            f'if [ "$1" = "-version" ]; then echo "{name} version 4.4"; exit 0; fi\n'
+            f'echo $$ > "{marker}"\nexec /bin/sleep 60\n'
+        )
+        exe.chmod(0o755)
+    result = invoke("--video", str(tmp_path / "clip.mp4"), "--fps", "2", "--timeout", "0.5")
+    assert result.exit_code == 9, result.output
+    job = json.loads(result.stdout)["job"]
+    assert job["status"] == "failed"
+    assert not any(o["record_type"] == "dispatch" for o in job["observations"])
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(marker.read_text()), 0)
     post.assert_not_awaited()

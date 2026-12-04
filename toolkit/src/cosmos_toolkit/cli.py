@@ -18,6 +18,8 @@ from .builtins import builtin_tools
 from .contracts import Action, Tool, ToolkitError
 from .discovery import discover, resolve
 from .dispatch import execute, secret_type
+from .job_commands import commands as job_commands
+from .onboarding import setup_command
 from .runtime import Runtime
 
 _HUMAN: ContextVar[bool] = ContextVar("cosmos_human_output", default=False)
@@ -64,7 +66,7 @@ def human_option() -> click.Option:
 def emit(value: Any) -> None:
     if not _HUMAN.get():
         click.echo(json.dumps(value, ensure_ascii=True))
-    elif value["ok"]:
+    elif value["ok"] or "error" not in value:
         click.echo(_human_text(value["result"]))
     else:
         error = value["error"]
@@ -95,11 +97,23 @@ def _value(raw: str, annotation: Any) -> Any:
 def _options(model: type[BaseModel], *, settings: bool = False) -> list[click.Option]:
     options = []
     for name, field in model.model_fields.items():
+        if settings and name == "timeout":
+            continue
         if secret_type(field.annotation):
             if settings:
                 continue
             raise ToolkitError("plugin_contract", "Secret input fields are not CLI arguments", 3)
-        if name in {"json", "settings_json", "help", "human"}:
+        if name in {
+            "json",
+            "settings_json",
+            "help",
+            "human",
+            "check",
+            "probe",
+            "asynchronous",
+            "idempotency_key",
+            "timeout",
+        }:
             raise ToolkitError("plugin_contract", f"Input field {name!r} is reserved by the CLI", 3)
         flag = name.replace("_", "-")
         boolean = field.annotation is bool
@@ -117,10 +131,35 @@ def _options(model: type[BaseModel], *, settings: bool = False) -> list[click.Op
 
 def command(runtime: Runtime, tool: Tool, name: str, action: Action) -> click.Command:
     async def run(values: dict[str, Any]) -> Any:
+        from .execution import LAST_JOB
+        from .readiness import check
+
+        checking = values.pop("check", False)
+        probing = values.pop("probe", False)
+        asynchronous = values.pop("asynchronous", False)
+        idempotency_key = values.pop("idempotency_key", None)
+        timeout = values.pop("timeout", None)
+        if checking or probing:
+            result = await check(runtime, tool, probe=probing)
+            if not result["ready"]:
+                emit(
+                    {
+                        "ok": False,
+                        "result": result,
+                        "error": {
+                            "code": "configuration",
+                            "message": "Tool is not ready; see blockers",
+                        },
+                    }
+                )
+                raise click.exceptions.Exit(3)
+            return {"ok": True, "result": result}
         raw_inputs = values.pop("json", None)
         raw_settings = values.pop("settings_json", None)
         inputs = _mapping(raw_inputs, "--json")
         overrides = _mapping(raw_settings, "--settings-json")
+        if timeout is not None and "timeout" in tool.Settings.model_fields:
+            values["timeout"] = timeout
         flags = {key: value for key, value in values.items() if value is not None}
         if raw_inputs is not None and flags.keys() & action.Input.model_fields.keys():
             raise ToolkitError("invalid_input", "Use --json or input flags, not both", 2)
@@ -132,10 +171,20 @@ def command(runtime: Runtime, tool: Tool, name: str, action: Action) -> click.Co
             destination[key] = (
                 _value(raw, model.model_fields[key].annotation) if isinstance(raw, str) else raw
             )
-        return await execute(runtime, tool.name, name, inputs, overrides)
+        result = await execute(
+            runtime,
+            tool.name,
+            name,
+            inputs,
+            overrides,
+            asynchronous=asynchronous,
+            idempotency_key=idempotency_key,
+            timeout=timeout,
+        )
+        return {"ok": True, "result": result, "job": LAST_JOB.get()}
 
     def callback(**values: Any) -> None:
-        emit({"ok": True, "result": asyncio.run(run(values))})
+        emit(asyncio.run(run(values)))
 
     return click.Command(
         name or tool.name,
@@ -143,6 +192,23 @@ def command(runtime: Runtime, tool: Tool, name: str, action: Action) -> click.Co
         help=action.summary or tool.summary,
         params=[
             human_option(),
+            click.Option(["--check"], is_flag=True, help="Validate readiness; no inference or job"),
+            click.Option(
+                ["--probe"], is_flag=True, help="Check then run one minimal request; no job"
+            ),
+            click.Option(
+                ["--async", "asynchronous"],
+                is_flag=True,
+                help="Run detached; return job immediately",
+            ),
+            click.Option(
+                ["--idempotency-key"], help="Reattach to the same input without resubmitting"
+            ),
+            click.Option(
+                ["--timeout"],
+                type=click.FloatRange(min=0, min_open=True),
+                help="Execution deadline in seconds",
+            ),
             click.Option(["--json"], help="Input object as JSON; replaces input flags"),
             click.Option(["--settings-json"], help="Non-secret settings overrides as JSON"),
             *_options(action.Input),
@@ -174,24 +240,50 @@ def tools() -> list[dict[str, Any]]:
 
 class Commands(click.Group):
     def list_commands(self, ctx: click.Context) -> list[str]:
-        return [item["name"] for item in tools()]
+        return [item["name"] for item in tools()] + list(self.commands)
 
     def format_commands(self, ctx: click.Context, formatter: click.HelpFormatter) -> None:
         with formatter.section("Tools"):
-            formatter.write_dl([(item["name"], item["summary"]) for item in tools()])
+            formatter.write_dl(
+                [(item["name"], item["summary"]) for item in tools()]
+                + [(name, cmd.get_short_help_str()) for name, cmd in self.commands.items()]
+            )
 
     def get_command(self, ctx: click.Context, cmd_name: str) -> click.Command | None:
         runtime = ctx.ensure_object(Runtime)
+        if cmd_name in self.commands:
+            return self.commands[cmd_name]
         if cmd_name not in self.list_commands(ctx):
             return None
         tool = resolve(runtime, cmd_name)
         actions = tool.commands()
         if "" in actions:
             return command(runtime, tool, "", actions[""])
+
+        def readiness_callback(ctx: click.Context, param: click.Parameter, value: bool) -> None:
+            if value and not ctx.resilient_parsing:
+                from .readiness import check
+
+                result = asyncio.run(check(runtime, tool, probe=param.name == "probe"))
+                emit({"ok": result["ready"], "result": result})
+                ctx.exit(0 if result["ready"] else 3)
+
         return click.Group(
             tool.name,
             help=tool.summary,
-            params=[human_option()],
+            params=[
+                human_option(),
+                *[
+                    click.Option(
+                        [f"--{flag}"],
+                        is_flag=True,
+                        is_eager=True,
+                        expose_value=False,
+                        callback=readiness_callback,
+                    )
+                    for flag in ("check", "probe")
+                ],
+            ],
             commands={
                 name: command(runtime, tool, name, action) for name, action in actions.items()
             },
@@ -201,12 +293,22 @@ class Commands(click.Group):
         token = _HUMAN.set(False)
         code = 0
         try:
-            return super().main(*args, standalone_mode=False, **kwargs)
+            result = super().main(*args, standalone_mode=False, **kwargs)
+            if isinstance(result, int):
+                code = result
+            else:
+                return result
         except ToolkitError as exc:
             error = {"code": exc.code, "message": str(exc)}
             if exc.details is not None:
                 error["details"] = exc.details
-            emit({"ok": False, "error": error})
+            if hasattr(exc, "job"):
+                error.update({k: exc.job[k] for k in ("job_id", "trace_id")})
+                for observation in reversed(exc.job.get("observations", [])):
+                    if observation["record_type"] == "backend_request":
+                        error["backend_request_id"] = observation["data"].get("backend_request_id")
+                        break
+            emit({"ok": False, "error": error, **({"job": exc.job} if hasattr(exc, "job") else {})})
             code = exc.exit_code
         except click.ClickException as exc:
             emit({"ok": False, "error": {"code": "invalid_input", "message": exc.format_message()}})
@@ -254,6 +356,10 @@ def cli(ctx: click.Context, describe_tools: bool, catalog: str | None) -> None:
         emit({"ok": True, "result": {"tools": tools()}})
     elif ctx.invoked_subcommand is None:
         click.echo(ctx.get_help())
+
+
+cli.add_command(job_commands())
+cli.add_command(setup_command())
 
 
 def main() -> None:

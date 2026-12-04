@@ -6,72 +6,16 @@ import asyncio
 import json
 import math
 import os
-import re
 import subprocess
-from contextlib import suppress
+from contextlib import contextmanager
 from fractions import Fraction
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from cosmos_toolkit import Empty, ToolkitError
 
-
-def check_version(program):
-    try:
-        line = subprocess.check_output([program, "-version"], text=True).splitlines()[0]
-    except (OSError, subprocess.CalledProcessError, IndexError):
-        line = "unavailable"
-    version = re.search(r"version n?(\d+)\.(\d+)", line)
-    number = tuple(map(int, version.groups())) if version else ()
-    if number < (4, 4):
-        raise ToolkitError("configuration", f"{program} requires 4.4 or later; found {line}", 3)
-    return number
-
-
-def read_local(program, *args):
-    return subprocess.check_output(
-        [program, "-v", "error", "-protocol_whitelist", "file", *args], stderr=subprocess.DEVNULL
-    )
-
-
-def sample_frames(source, fps):
-    if not isinstance(fps, int) or fps <= 0:
-        raise ToolkitError("invalid_input", "Sampling FPS must be a positive integer", 2)
-    for program in ("ffmpeg", "ffprobe"):
-        check_version(program)
-    path = str(Path(source).expanduser().resolve())
-    fields = "stream=time_base:frame=best_effort_timestamp:format=start_time"
-    try:
-        probe = read_local(
-            "ffprobe", "-select_streams", "v:0", "-show_entries", fields, "-of", "json", path
-        )
-        metadata = json.loads(probe)
-        frames = metadata["frames"]
-        if not frames:
-            raise ToolkitError("invalid_input", "Input contains no video frames", 2)
-        tick = Fraction(metadata["streams"][0]["time_base"])
-        start = Fraction(metadata["format"].get("start_time", "0"))
-        origin = frames[0]["best_effort_timestamp"] * tick
-        last_interval = -1
-        for index, frame in enumerate(frames):
-            pts = frame["best_effort_timestamp"]
-            seconds = pts * tick - origin
-            interval = int(seconds * fps)
-            if interval <= last_interval:
-                continue
-            last_interval = interval
-            # Seek near the frame, then match its original PTS exactly, including on VFR input.
-            seek = max(0, float(pts * tick - start) - 1)
-            source_args = ["-nostdin", "-copyts", "-ss", str(seek), "-i", path]
-            frame_args = ["-map", "0:v:0", "-vf", f"select=eq(pts\\,{pts})", "-frames:v", "1"]
-            jpeg = read_local(
-                "ffmpeg", *source_args, *frame_args, "-c:v", "mjpeg", "-f", "image2pipe", "pipe:1"
-            )
-            if not jpeg:
-                raise ValueError("Missing frame")
-            yield index, float(seconds), jpeg
-    except (subprocess.CalledProcessError, ValueError, KeyError, IndexError, OSError) as exc:
-        raise ToolkitError("invalid_input", "Could not decode video or timestamps", 2) from exc
+from .sampling import capture, check_version, communicate, local_command, version_async
+from .sampling import sample_frames as sample_frames
 
 
 class VideoInfo(Empty):
@@ -89,41 +33,60 @@ def _source(source: str | Path) -> Path:
     return path
 
 
-def probe(source: str | Path) -> VideoInfo:
-    """Read metadata for the first video stream. Dimensions are the encoded dimensions."""
-    path = _source(source)
-    check_version("ffprobe")
+def _probe_args(source):
+    return local_command(
+        "ffprobe",
+        "-select_streams",
+        "V:0",
+        "-show_entries",
+        "stream=codec_name,width,height,avg_frame_rate,duration:format=duration",
+        "-of",
+        "json",
+        str(_source(source)),
+    )
+
+
+@contextmanager
+def _probe_errors():
     try:
-        data = json.loads(
-            read_local(
-                "ffprobe",
-                "-select_streams",
-                "V:0",
-                "-show_entries",
-                "stream=codec_name,width,height,avg_frame_rate,duration:format=duration",
-                "-of",
-                "json",
-                str(path),
-            )
-        )
-        if not data["streams"]:
-            raise ToolkitError("invalid_input", "Input has no video stream", 2)
-        video = data["streams"][0]
-        rate = video.get("avg_frame_rate", "0/0")
-        duration = video.get("duration") or data.get("format", {}).get("duration")
-        return VideoInfo(
-            codec=video["codec_name"],
-            width=video["width"],
-            height=video["height"],
-            fps=float(Fraction(rate)) if rate not in {"0/0", "0", "N/A"} else None,
-            duration=float(duration) if duration not in {None, "N/A"} else None,
-        )
+        yield
     except (ValueError, KeyError, ZeroDivisionError, OSError, subprocess.CalledProcessError) as exc:
         raise ToolkitError("invalid_input", "Could not read video metadata", 2) from exc
 
 
+def probe(source: str | Path) -> VideoInfo:
+    """Read metadata for the first video stream. Dimensions are the encoded dimensions."""
+    args = _probe_args(source)
+    check_version("ffprobe")
+    with _probe_errors():
+        return _metadata(subprocess.check_output(args, stderr=subprocess.DEVNULL))
+
+
+async def probe_async(source: str | Path) -> VideoInfo:
+    args = _probe_args(source)
+    await version_async("ffprobe")
+    with _probe_errors():
+        return _metadata(await capture(*args))
+
+
+def _metadata(output):
+    data = json.loads(output)
+    if not data["streams"]:
+        raise ToolkitError("invalid_input", "Input has no video stream", 2)
+    video = data["streams"][0]
+    rate = video.get("avg_frame_rate", "0/0")
+    duration = video.get("duration") or data.get("format", {}).get("duration")
+    return VideoInfo(
+        codec=video["codec_name"],
+        width=video["width"],
+        height=video["height"],
+        fps=float(Fraction(rate)) if rate not in {"0/0", "0", "N/A"} else None,
+        duration=float(duration) if duration not in {None, "N/A"} else None,
+    )
+
+
 async def _encode(source: Path, seek: list[str], options: list[str], target: Path) -> None:
-    version = check_version("ffmpeg")
+    version = await version_async("ffmpeg")
     # FFmpeg 5.1 introduced -fps_mode. Preserve the intervals between decoded frames.
     sync = ["-fps_mode:v", "vfr"] if version >= (5, 1) else ["-vsync", "vfr"]
     inputs = ["-protocol_whitelist", "file", *seek, "-i", str(source)]
@@ -145,13 +108,7 @@ async def _encode(source: Path, seek: list[str], options: list[str], target: Pat
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
     )
-    try:
-        _, stderr = await process.communicate()
-    except asyncio.CancelledError:
-        with suppress(ProcessLookupError):
-            process.kill()
-        await process.communicate()
-        raise
+    _, stderr = await communicate(process)
     if process.returncode:
         message = stderr.lower()
         if any(
@@ -180,7 +137,9 @@ async def clip(source: str | Path, start: float, end: float, output: str | Path)
             await _encode(
                 path, ["-ss", f"{start:.6f}"], ["-t", f"{end - start:.6f}", "-f", "mp4"], staged
             )
-            probe(staged)  # Empty ranges at EOF can produce a successful, video-less MP4.
+            await probe_async(
+                staged
+            )  # Empty ranges at EOF can produce a successful, video-less MP4.
             staged.chmod(0o600)
             os.replace(staged, dest)
     except OSError as exc:
