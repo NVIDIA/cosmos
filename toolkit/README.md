@@ -15,7 +15,7 @@ The core includes single-turn VLM chat for the CLI and for registered tools.
 From the repository root:
 
 ```bash
-uv sync --project toolkit --extra dev --extra video
+uv sync --project toolkit --extra dev
 source toolkit/.venv/bin/activate
 cosmos --help
 cosmos --describe
@@ -140,21 +140,14 @@ The `openai` profile uses the endpoint's default sampling rate. The `vllm` and
 from the backend's `effective` object. Omitted values are null and named in
 `effective.not_reported`.
 
-Pass OpenAI Chat Completions function definitions in `--tools` on each turn that can request a tool.
-Each `tool_calls` entry gives the caller an ID, name and JSON arguments. Tool-only replies have `answer: null`.
-Append the assistant message and matching tool results to `--messages`. Repeat the backend and sampling flags.
-In the history, Cosmos reads local paths only from `image_url.url` and `video_url.url` in user messages.
-Media URIs in those fields pass through to the backend, including HTTP(S), `data:`, `file://` and `s3://`.
-The backend determines which schemes it accepts. The `--image` and `--video` flags reject `file://`
-and `s3://` with exit 2.
+Pass OpenAI function definitions with `--tools` on every turn that can request tools. Tool-only replies return `answer: null` and calls with an ID, name and JSON arguments.
+Append the assistant turn and matching tool results to `--messages`; repeat the backend and sampling flags.
+Only user `image_url.url` and `video_url.url` fields resolve local paths. URI support in history (including HTTP(S), `data:`, `file://`, `s3://`) depends on the backend.
+The `--image` and `--video` flags reject `file://` and `s3://` with exit 2.
 
-Install `cosmos-toolkit[video]` to use `--sample-locally --fps 4`. Exactly one
-local video in the request is replaced in place by timestamped JPEGs. Its frame
-indices and times (seconds) are recorded in `effective.sent_frame_indices` and
-`effective.sent_timestamps`. Other video URLs stay in the request and use the backend sampling rate selected by `--fps`.
-In live tests both vLLM (`nvidia/Cosmos3-Nano`) and NIM
-(`nvidia/cosmos3-nano-reasoner`) omitted frame count, fps and timestamps for
-whole local and HTTPS videos.
+For local frame sampling, install system FFmpeg 4.4+ (both `ffmpeg` and `ffprobe` on `PATH`), then run
+`cosmos plugin install --name video` and `cosmos video chat --video clip.mp4 --fps 4 --prompt "What moves?"`.
+One local video (also accepted in `--messages`) becomes labeled JPEGs. The reply records `effective.sent_frame_indices` and `effective.sent_timestamps` in seconds.
 
 ## Agent guide
 
@@ -363,7 +356,7 @@ strings or their own stderr diagnostics.
 ## Development checks
 
 ```bash
-uv sync --project toolkit --extra dev --extra video
+uv sync --project toolkit --extra dev
 uv run --project toolkit ruff check toolkit
 uv run --project toolkit ruff format --check toolkit
 uv run --project toolkit pytest -q toolkit/tests

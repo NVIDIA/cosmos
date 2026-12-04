@@ -17,19 +17,6 @@ def data_url(mime: str, content: bytes) -> str:
     return f"data:{mime};base64,{base64.b64encode(content).decode('ascii')}"
 
 
-def scheme(source: str) -> str:
-    if source[:5].lower() == "data:":
-        return "data"
-    try:
-        ref = urlsplit(source)
-        host = ref.hostname
-    except ValueError as exc:
-        raise ToolkitError("invalid_input", "Invalid media reference", 2) from exc
-    if ref.scheme in {"http", "https"} and not host:
-        raise ToolkitError("invalid_input", "Invalid media reference", 2)
-    return ref.scheme
-
-
 class InlineBudget:
     def __init__(self):
         self.remaining = MAX_INLINE_BYTES
@@ -46,6 +33,19 @@ class InlineBudget:
             self.consume(len(b"".join(data.split()).rstrip(b"=")) * 3 // 4)
         else:
             self.consume(len(data))
+
+
+def scheme(source: str) -> str:
+    if source[:5].lower() == "data:":
+        return "data"
+    try:
+        ref = urlsplit(source)
+        host = ref.hostname
+    except ValueError as exc:
+        raise ToolkitError("invalid_input", "Invalid media reference", 2) from exc
+    if ref.scheme in {"http", "https"} and not host:
+        raise ToolkitError("invalid_input", "Invalid media reference", 2)
+    return ref.scheme
 
 
 def resolve(
