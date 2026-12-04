@@ -199,7 +199,10 @@ class Commands(click.Group):
         try:
             return super().main(*args, standalone_mode=False, **kwargs)
         except ToolkitError as exc:
-            emit({"ok": False, "error": {"code": exc.code, "message": str(exc)}})
+            error = {"code": exc.code, "message": str(exc)}
+            if exc.details is not None:
+                error["details"] = exc.details
+            emit({"ok": False, "error": error})
             code = exc.exit_code
         except click.ClickException as exc:
             emit({"ok": False, "error": {"code": "invalid_input", "message": exc.format_message()}})
