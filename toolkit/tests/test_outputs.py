@@ -16,18 +16,11 @@ async def parts(*values):
         yield value
 
 
+METADATA = {"model": "model", "request_id": "r", "mime": "video/mp4"}
+
+
 def save(ctx, data, output=None):
-    return asyncio.run(
-        save_media(
-            ctx,
-            data,
-            name="video.mp4",
-            mime="video/mp4",
-            model="model",
-            request_id="r",
-            output=output,
-        )
-    )
+    return asyncio.run(save_media(ctx, data, name="video.mp4", output=output, **METADATA))
 
 
 @pytest.mark.parametrize("location", ["default", "shared", "explicit"])
@@ -43,13 +36,7 @@ def test_output_locations(runtime, tmp_path, location):
     result = save(ctx, parts(b"first", b"second"), output)
     root = shared if location == "shared" else runtime.home / "media"
     path = output or root / job.job_id / "video.mp4"
-    assert result.model_dump() == {
-        "path": str(path),
-        "mime": "video/mp4",
-        "bytes": 11,
-        "model": "model",
-        "request_id": "r",
-    }
+    assert result.model_dump() == {**METADATA, "path": str(path), "bytes": 11}
     assert path.read_bytes() == b"firstsecond"
     assert path.stat().st_mode & 0o777 == 0o600
     if output is None:
@@ -78,19 +65,25 @@ def test_default_path_requires_runtime_job(runtime):
     assert not (runtime.home / "media").exists()
 
 
-def test_fetched_media_uses_job_folder(runtime, monkeypatch):
+@pytest.mark.parametrize(
+    "kind,mime", [("image", "image/jpeg"), ("video", "application/octet-stream")]
+)
+def test_fetched_media_uses_job_folder(runtime, monkeypatch, kind, mime):
     job, _ = runtime.jobstore.create("generate.image2video", {})
     ctx = Context(runtime, Execution(runtime.jobstore, job, Trace(runtime.home, job)))
 
+    content = b"pic" if kind == "image" else b"\0\0\0\x18ftypisom" + bytes(12)
+
     def serve(request):
         assert "authorization" not in request.headers
-        return httpx.Response(200, content=b"pic", headers={"Content-Type": "image/jpeg"})
+        return httpx.Response(200, content=content, headers={"Content-Type": mime})
 
     client = httpx.AsyncClient
     monkeypatch.setattr(
         httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(serve), **kw)
     )
-    path = asyncio.run(source_file(ctx, "https://example.test/pic", "image"))
+    path = asyncio.run(source_file(ctx, "https://example.test/source", kind))
     assert path.parent == runtime.home / "media" / job.job_id
-    assert path.read_bytes() == b"pic" and path.suffix in {".jpg", ".jpeg"}
-    assert asyncio.run(source_file(ctx, str(path), "image")) == path
+    assert path.read_bytes() == content
+    assert path.suffix in ({".jpg", ".jpeg"} if kind == "image" else {".mp4"})
+    assert asyncio.run(source_file(ctx, str(path), kind)) == path
