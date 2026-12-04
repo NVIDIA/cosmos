@@ -151,6 +151,17 @@ The result includes `tool_calls` with the call ID, function name and JSON argume
 The caller decides which functions to run and can pass their results back in
 `--messages`. A turn that only requests a tool has `answer: null`.
 
+For a video URL already in `--messages`, repeat the original backend and `--fps`.
+For a local file, repeat the original prompt, file and sampling flags. Pass the
+assistant message containing the returned `tool_calls` and the matching `tool`
+result messages as a JSON array in `--messages-after`. Any prior `--messages`
+come first. For example, with that array in `TOOL_EXCHANGE`, run:
+
+```bash
+cosmos vlm --backend vllm --video clip.mp4 --fps 4 --prompt "Which ball moves?" \
+  --messages-after "$TOOL_EXCHANGE"
+```
+
 ## Agent guide
 
 The `guide` plugin replaces the echo demo with an offline guide for agents. Install
