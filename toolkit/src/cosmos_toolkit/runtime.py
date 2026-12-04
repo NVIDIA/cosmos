@@ -11,7 +11,7 @@ import os
 import tempfile
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any, get_args
+from typing import Any, BinaryIO, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, SecretBytes, SecretStr, ValidationError
 
@@ -26,25 +26,37 @@ class PluginState(BaseModel):
     distribution: str | None = None
 
 
+class MediaConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    dir: Path | None = None
+
+
 class Config(BaseModel):
     model_config = ConfigDict(extra="forbid")
     catalog: str | None = None
     endpoints: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    media: MediaConfig = Field(default_factory=MediaConfig)
     plugins: dict[str, PluginState] = Field(default_factory=dict)
     settings: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
 
-def atomic_write(path: Path, text: str) -> None:
+@contextlib.contextmanager
+def atomic_writer(path: Path) -> Iterator[BinaryIO]:
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
     try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
-            stream.write(text)
+        with os.fdopen(descriptor, "wb") as stream:
+            yield stream
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temporary, path)
     finally:
         Path(temporary).unlink(missing_ok=True)
+
+
+def atomic_write(path: Path, text: str) -> None:
+    with atomic_writer(path) as stream:
+        stream.write(text.encode("utf-8"))
 
 
 class Runtime:
