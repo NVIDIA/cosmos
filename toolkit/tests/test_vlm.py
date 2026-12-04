@@ -1,7 +1,10 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: OpenMDW-1.1
 import asyncio
+import base64
+import io
 import json
+from pathlib import Path
 
 import httpx
 import pytest
@@ -164,3 +167,52 @@ def test_function_call_round_trip(invoke, monkeypatch):
     second = invoke("vlm", "--messages", json.dumps(history))
     assert second.exit_code == 0 and requests[1]["messages"] == history
     assert json.loads(second.stdout)["result"]["answer"] == "finished"
+
+
+def test_sampled_frames_match_request_order(backend, invoke):
+    image = pytest.importorskip("PIL.Image")
+    pytest.importorskip("av")
+    clip = Path(__file__).resolve().parents[2] / "assets/demos/mp4/physics_newton_cradle.mp4"
+    result = invoke(
+        "vlm",
+        "--backend",
+        "vllm",
+        "--video",
+        str(clip),
+        "--fps",
+        "4",
+        "--sample-locally",
+        "--prompt",
+        "Describe.",
+    )
+    assert result.exit_code == 0, result.output
+    observed = json.loads(result.stdout)["result"]["effective"]
+    indices, times = list(range(0, 50, 6)), [n / 4 for n in range(9)]
+    assert observed["sent_frame_indices"] == indices and observed["sent_timestamps"] == times
+    assert observed["fps"] is None and "media_io_kwargs" not in backend[0]
+    blocks = backend[0]["messages"][0]["content"]
+    assert len(blocks) == 2 * len(indices) + 1 and blocks[-1] == {
+        "type": "text",
+        "text": "Describe.",
+    }
+    for n, (idx, seconds) in enumerate(zip(indices, times, strict=True)):
+        assert blocks[2 * n] == {"type": "text", "text": f"Frame {idx} at {seconds:.6f} s"}
+        block = blocks[2 * n + 1]
+        prefix, data = block["image_url"]["url"].split(",", 1)
+        assert block["type"] == "image_url" and prefix == "data:image/jpeg;base64"
+        with image.open(io.BytesIO(base64.b64decode(data, validate=True))) as frame:
+            assert frame.format == "JPEG" and frame.size == (832, 480)
+            frame.verify()
+
+
+def test_invalid_sampling_is_rejected_before_request(backend, invoke, tmp_path, monkeypatch):
+    from cosmos_toolkit import video_processing
+
+    monkeypatch.setattr(video_processing, "sample_frames", lambda path, fps: iter(()))
+    for source, flags in [
+        (str(tmp_path / "v.mp4"), []),
+        ("https://media.example/v.mp4", ["--fps", "4"]),
+        (str(tmp_path / "empty.mp4"), ["--fps", "4"]),
+    ]:
+        assert invoke("vlm", "--video", source, "--sample-locally", *flags).exit_code == 2
+    assert not backend

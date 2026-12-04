@@ -2,12 +2,13 @@
 # SPDX-License-Identifier: OpenMDW-1.1
 """The shared single-turn chat client and its built-in tool."""
 
+from pathlib import Path
 from typing import Any, Literal
 
 import httpx
 from pydantic import BaseModel, Field, HttpUrl, PositiveInt, SecretStr, ValidationError
 
-from . import media
+from . import media, video_processing
 from .contracts import Context, Empty, Tool, ToolkitError
 
 
@@ -36,11 +37,14 @@ class ChatInput(Empty):
     image: str | None = Field(None, min_length=1, description="Local image path or HTTP(S) URL")
     video: str | None = Field(None, min_length=1, description="Local video path or HTTP(S) URL")
     fps: PositiveInt | None = Field(None, description="Requested video sampling rate in frames/s")
+    sample_locally: bool = Field(False, description="Send timestamped frames from a local video")
     messages: list[dict[str, Any]] = Field(default_factory=list)
     tools: list[FunctionTool] = Field(default_factory=list)
 
 
 class Effective(Empty):
+    sent_frame_indices: list[int] | None = None
+    sent_timestamps: list[float] | None = None
     frame_count: int | None = None
     fps: float | None = None
     timestamps: list[float] | None = None
@@ -114,7 +118,34 @@ class VlmClient:
             content.append(
                 {"type": "image_url", "image_url": {"url": media.resolve(turn.image, "image")}}
             )
-        if turn.video:
+        indices: list[int] = []
+        timestamps: list[float] = []
+        if turn.sample_locally:
+            if not turn.video or turn.fps is None or "://" in turn.video:
+                raise ToolkitError(
+                    "invalid_input", "Local frame sampling requires a local video and FPS", 2
+                )
+            sent_bytes = 0
+            for frame in video_processing.sample_frames(Path(turn.video).expanduser(), turn.fps):
+                sent_bytes += len(frame.jpeg)
+                if sent_bytes > media.MAX_INLINE_BYTES:
+                    raise ToolkitError(
+                        "invalid_input", "Sampled frames exceed 64 MiB. Reduce FPS.", 2
+                    )
+                indices.append(frame.index)
+                timestamps.append(frame.seconds)
+                content.extend(
+                    [
+                        {"type": "text", "text": f"Frame {frame.index} at {frame.seconds:.6f} s"},
+                        {
+                            "type": "image_url",
+                            "image_url": {"url": media.data_url("image/jpeg", frame.jpeg)},
+                        },
+                    ]
+                )
+            if not indices:
+                raise ToolkitError("invalid_input", "No video frames could be sampled", 2)
+        elif turn.video:
             block = {"type": "video_url", "video_url": {"url": media.resolve(turn.video, "video")}}
             if turn.fps and settings.backend == "openai":
                 block["fps"] = turn.fps
@@ -129,7 +160,7 @@ class VlmClient:
         body = {"model": settings.model, "messages": history}
         if turn.tools:
             body["tools"] = [tool.model_dump(exclude_none=True) for tool in turn.tools]
-        if turn.fps and settings.backend != "openai":
+        if turn.fps and not turn.sample_locally and settings.backend != "openai":
             body["media_io_kwargs"] = {"video": {"fps": turn.fps}}
         key = settings.api_key.get_secret_value() if settings.api_key else ""
         headers = {"Authorization": f"Bearer {key}"} if key else {}
@@ -173,7 +204,10 @@ class VlmClient:
                 tool_calls=message.tool_calls or [],
                 requested_fps=turn.fps,
                 effective=Effective(
-                    **observed, not_reported=[k for k, v in observed.items() if v is None]
+                    **observed,
+                    not_reported=[k for k, v in observed.items() if v is None],
+                    sent_frame_indices=indices or None,
+                    sent_timestamps=timestamps or None,
                 ),
             )
         except (ValueError, TypeError, KeyError, IndexError, AttributeError):

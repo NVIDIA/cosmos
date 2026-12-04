@@ -139,12 +139,20 @@ default `openai` profile puts it on the video content block. `requested_fps`
 records the request. The standard chat response has no sampling report. Its
 effective frame count, FPS and timestamps are null and listed in
 `effective.not_reported`. An endpoint may explicitly provide those values in
-a top-level `effective` extension.
+a top-level `effective` extension. In live tests, both vLLM
+(`nvidia/Cosmos3-Nano`) and NIM (`nvidia/cosmos3-nano-reasoner`) returned
+null for all three observations through the CLI for local and HTTPS video.
 
 Use `--tools` to supply an array of OpenAI-style function definitions. The result
 includes `tool_calls` with the call ID, function name and JSON argument string.
 The caller decides which functions to run and can pass their results back in
 `--messages`. A turn that only requests a tool has `answer: null`.
+
+Install `cosmos-toolkit[video]` for local decoding. With a local video,
+`--sample-locally --fps 4` sends timestamped JPEGs selected using the source
+frame presentation times. The source indices and times in seconds are returned
+in `effective.sent_frame_indices` and `effective.sent_timestamps`. Backend
+sampling fields still report only observations from the server.
 
 ## Agent guide
 
