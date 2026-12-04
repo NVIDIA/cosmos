@@ -116,7 +116,8 @@ cosmos vlm --messages '[{"role":"user","content":"Describe a Newton’s cradle."
 ```
 
 Tools can call `reply = await ctx.vlm.chat(prompt="Describe a Newton’s cradle.")` and
-read `reply.answer`. Both entry points use the same client. `COSMOS_VLM_TIMEOUT`
+read `reply.answer`. The CLI calls `ctx.vlm.chat` with the settings resolved for
+that invocation, including any `--model` and `--timeout` overrides. `COSMOS_VLM_TIMEOUT`
 sets the HTTP timeout in seconds (default 120). When a backend rejects a request,
 the JSON error includes the HTTP status and up to 512 characters of its message
 when available.

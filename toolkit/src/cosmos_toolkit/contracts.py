@@ -41,7 +41,7 @@ class Context:
         """The configured model client, shared within this invocation."""
         from .vlm import VLM_TOOL, VlmClient
 
-        return VlmClient(self.runtime.settings(VLM_TOOL, {}))
+        return VlmClient(lambda: self.runtime.settings(VLM_TOOL, {}))
 
 
 @dataclass(frozen=True)

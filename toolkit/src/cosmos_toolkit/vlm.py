@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: OpenMDW-1.1
 """The shared single-turn chat client and its built-in tool."""
 
+from collections.abc import Callable
+from functools import cached_property
 from typing import Any
 
 import httpx
@@ -66,11 +68,21 @@ def _backend_error(response: httpx.Response, key: str) -> ToolkitError:
 
 
 class VlmClient:
-    def __init__(self, settings: VlmSettings):
-        self.settings = settings
+    def __init__(self, settings: VlmSettings | Callable[[], VlmSettings]):
+        self._default_settings = settings
+
+    @cached_property
+    def settings(self) -> VlmSettings:
+        """Resolve the context defaults only when a call needs them."""
+        defaults = self._default_settings
+        return defaults() if callable(defaults) else defaults
 
     async def chat(
-        self, *, prompt: str | None = None, messages: list[dict] | None = None
+        self,
+        *,
+        prompt: str | None = None,
+        messages: list[dict] | None = None,
+        settings: VlmSettings | None = None,
     ) -> ChatOutput:
         try:
             turn = ChatInput(prompt=prompt, messages=messages if messages is not None else [])
@@ -81,7 +93,8 @@ class VlmClient:
             history.append({"role": "user", "content": [{"type": "text", "text": turn.prompt}]})
         if not history:
             raise ToolkitError("invalid_input", "Supply a prompt or chat messages", 2)
-        settings = self.settings
+        if settings is None:
+            settings = self.settings
         key = settings.api_key.get_secret_value() if settings.api_key else ""
         headers = {"Authorization": f"Bearer {key}"} if key else {}
         async with httpx.AsyncClient(timeout=settings.timeout) as client:
@@ -135,7 +148,7 @@ class Vlm(Tool):
     Settings = VlmSettings
 
     async def execute(self, ctx: Context, inputs: ChatInput, settings: VlmSettings) -> ChatOutput:
-        return await VlmClient(settings).chat(**inputs.model_dump())
+        return await ctx.vlm.chat(**inputs.model_dump(), settings=settings)
 
 
 VLM_TOOL = Vlm()
