@@ -23,6 +23,8 @@ class ChatInput(Empty):
 
 
 class Effective(Empty):
+    """Observed details of a VLM call, including which values the backend did not report."""
+
     input_tokens: int | None = None
     output_tokens: int | None = None
     finish_reason: str | None = None
@@ -46,7 +48,12 @@ def _backend_error(response: httpx.Response, key: str) -> ToolkitError:
         report = report.get("message") or report.get("detail")
     message = report if isinstance(report, str) else ""
     normalized = (reason + " " + message).lower().replace("_", "").replace(" ", "")
-    capacity = response.status_code in {413, 429, 503} or "outofmemory" in normalized
+    capacity = (
+        response.status_code in {413, 429, 503}
+        or "outofmemory" in normalized
+        or reason.strip().lower() == "oom"
+        or message.strip().lower() == "oom"
+    )
     details: dict[str, Any] = {"status": response.status_code}
     if message:
         details["message"] = (message.replace(key, "[REDACTED]") if key else message)[:512]
