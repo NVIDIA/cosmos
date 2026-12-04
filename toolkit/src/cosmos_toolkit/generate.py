@@ -2,20 +2,21 @@
 # SPDX-License-Identifier: OpenMDW-1.1
 """Generate media through a configured Cosmos backend."""
 
-import os
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Annotated, Any
 
 import httpx
-from pydantic import Field, HttpUrl, PositiveInt
+from pydantic import Field, HttpUrl, PositiveInt, SecretStr
 
 from .contracts import Action, Context, Empty, Tool, ToolkitError
+from .generate_http import check_status, endpoint_headers
 from .outputs import MediaOutput, save_media, source_file
 
 
 class Settings(Empty):
     endpoint: HttpUrl
+    api_key: SecretStr | None = None
     model: str = Field(min_length=1)
 
 
@@ -61,9 +62,7 @@ async def image2video(ctx: Context, inputs: ImageToVideo, settings: Settings) ->
     endpoint = str(settings.endpoint)
     fields = inputs.model_dump(exclude={"image", "output"}, exclude_none=True)
     fields["model"] = settings.model
-    headers = {"Accept": "video/mp4"}
-    if key := os.getenv("COSMOS_GENERATE_API_KEY"):
-        headers["Authorization"] = f"Bearer {key}"
+    headers = endpoint_headers("video/mp4", settings.api_key)
     try:
         async with httpx.AsyncClient(timeout=None, headers=headers) as client:
             path = await source_file(ctx, inputs.image, "image")
@@ -77,8 +76,7 @@ async def image2video(ctx: Context, inputs: ImageToVideo, settings: Settings) ->
                     if request_id:
                         ctx.backend_request(request_id)
                     status = response.status_code
-                    if status in {413, 429, 503}:
-                        raise ToolkitError("capacity", f"Generator returned HTTP {status}", 7)
+                    await check_status(response, settings.api_key)
                     mime = response.headers.get("content-type", "").split(";")[0].strip().lower()
                     if status != 200 or mime != "video/mp4":
                         raise ToolkitError("backend_error", f"Expected MP4 (HTTP {status})", 6)

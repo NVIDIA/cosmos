@@ -61,20 +61,20 @@ def verify(root: Path, entry: CatalogEntry) -> Path:
     package = (root / entry.path).resolve()
     manifest_path = (root / entry.manifest).resolve()
     if not package.is_relative_to(root) or not manifest_path.is_relative_to(package):
-        raise ToolkitError("catalog", "Plugin paths escape the package directory", 6)
+        raise ToolkitError("catalog", "Plugin paths escape the package directory", 3)
     try:
         raw = manifest_path.read_bytes()
     except OSError as exc:
-        raise ToolkitError("catalog", "Catalog manifest is missing from its repository", 6) from exc
+        raise ToolkitError("catalog", "Catalog manifest is missing from its repository", 3) from exc
     if hashlib.sha256(raw).hexdigest() != entry.manifest_sha256:
         raise ToolkitError(
-            "catalog_changed", "Manifest changed; regenerate or refresh the catalog", 6
+            "catalog_changed", "Manifest changed; regenerate or refresh the catalog", 3
         )
     actual = read_manifest(manifest_path)
     if actual.model_dump() != entry.model_dump(include=set(type(actual).model_fields)):
-        raise ToolkitError("catalog_changed", "Catalog metadata differs from the manifest", 6)
+        raise ToolkitError("catalog_changed", "Catalog metadata differs from the manifest", 3)
     if not (package / "pyproject.toml").is_file():
-        raise ToolkitError("catalog", "Catalog package has no pyproject.toml", 6)
+        raise ToolkitError("catalog", "Catalog package has no pyproject.toml", 3)
     return package
 
 
@@ -106,7 +106,7 @@ def install(view: CatalogView, entry: CatalogEntry) -> str | None:
         )
         commit = run([*command, "rev-parse", "FETCH_HEAD"], cwd=root, timeout=120)
         if not re.fullmatch(r"[0-9a-f]{40}", commit):
-            raise ToolkitError("catalog", "Git returned an invalid commit", 6)
+            raise ToolkitError("catalog", "Git returned an invalid commit", 3)
         run([*command, "checkout", "--quiet", "--detach", commit], cwd=root, timeout=120)
         verify(root, entry)
     spec = f"git+{view.catalog.repository}@{commit}#subdirectory={quote(entry.path, safe='/')}"
