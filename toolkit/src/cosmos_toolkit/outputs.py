@@ -2,8 +2,12 @@
 # SPDX-License-Identifier: OpenMDW-1.1
 """Publish completed media into the caller's workspace or the current job directory."""
 
+import mimetypes
 from collections.abc import AsyncIterable
 from pathlib import Path
+from uuid import uuid4
+
+import httpx
 
 from .contracts import Context, Empty, ToolkitError
 from .runtime import atomic_writer
@@ -47,3 +51,22 @@ async def save_media(
     except OSError as exc:
         raise ToolkitError("output_write", "Could not write the generated media", 1) from exc
     return MediaOutput(path=str(path), mime=mime, bytes=size, model=model, request_id=request_id)
+
+
+async def fetch_media(ctx: Context, url: str, kind: str) -> Path:
+    """Download a caller-supplied HTTP(S) reference into the current job."""
+    # Model endpoint credentials must never be sent to the media host.
+    async with httpx.AsyncClient(follow_redirects=True) as client:
+        async with client.stream("GET", url) as response:
+            mime = response.headers.get("content-type", "").partition(";")[0].strip().lower()
+            if response.status_code != 200 or not mime.startswith(kind + "/"):
+                raise ToolkitError("invalid_input", f"Could not retrieve the requested {kind}", 2)
+            saved = await save_media(
+                ctx,
+                response.aiter_bytes(),
+                name=f"input-{uuid4().hex}{mimetypes.guess_extension(mime) or ''}",
+                mime=mime,
+                model=None,
+                request_id=None,
+            )
+            return Path(saved.path)
