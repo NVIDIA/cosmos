@@ -16,6 +16,9 @@ dependencies = ["click>=8.1,<9", "httpx>=0.27,<1", "packaging>=24,<27", "pydanti
 [project.scripts]
 cosmos = "cosmos_toolkit.cli:main"
 
+[project.entry-points."cosmos.tools"]
+generate = "cosmos_toolkit.generate:Generate"
+
 [project.optional-dependencies]
 traces = ["nemo-relay==0.11.3"]
 dev = ["pytest>=8,<10", "ruff>=0.9,<1"]

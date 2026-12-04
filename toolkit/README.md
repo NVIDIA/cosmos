@@ -33,6 +33,15 @@ uv (or pip) against the Python interpreter running `cosmos`. They can execute
 package build code, just like an ordinary Python package install. Catalog browsing
 only reads metadata; it neither installs nor imports plugin code.
 
+## Generate a video
+
+Set `COSMOS_GENERATE_ENDPOINT` to the generator's full `/v1/videos/sync` URL and
+`COSMOS_GENERATE_MODEL` to its model ID. When required, use `COSMOS_GENERATE_API_KEY`.
+
+```bash
+cosmos generate image2video --image first.jpg --prompt "The camera moves forward." --output clip.mp4
+```
+
 ## Harness skill
 
 [`skills/cosmos/SKILL.md`](skills/cosmos/SKILL.md) is the minimal agent entry point.
