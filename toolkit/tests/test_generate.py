@@ -103,3 +103,50 @@ def test_video_actions(invoke, tmp_path, monkeypatch, action, control, with_vide
     reply = invoke(*args, "--endpoint", "https://model.example/v1/videos/sync", "--model", "test")
     assert reply.exit_code == 0, reply.output
     assert json.loads(reply.stdout)["result"]["bytes"] == 12
+
+
+@pytest.mark.parametrize("action", ["predict", "transfer"])
+@pytest.mark.parametrize(
+    "mime, valid",
+    [
+        ("application/octet-stream", True),
+        (None, True),
+        ("video/mp4", True),
+        ("application/octet-stream", False),
+        ("text/html", False),
+        ("video/mp4", False),
+    ],
+)
+def test_video_url_upload(invoke, monkeypatch, runtime, action, mime, valid):
+    fixture = Path(__file__).resolve().parents[2] / "assets/demos/mp4/physics_newton_cradle.mp4"
+    content = fixture.read_bytes() if valid else b"<html>Media unavailable</html>"
+    calls = []
+
+    async def fragments():
+        yield content[:5]
+        yield content[5:]
+
+    def serve(request):
+        calls.append(request.method)
+        if request.method == "GET":
+            assert "authorization" not in request.headers
+            return httpx.Response(
+                200, content=fragments(), headers={"Content-Type": mime} if mime else {}
+            )
+        assert content in request.content
+        return httpx.Response(200, content=content, headers={"Content-Type": "video/mp4"})
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(serve), **kw)
+    )
+    url = "https://media.example/source?id=1"
+    settings = ["--endpoint", "https://model.example/v1/videos/sync", "--model", "test"]
+    reply = invoke("generate", action, "--video", url, "--prompt", "continue", *settings)
+    assert calls == (["GET", "POST"] if valid else ["GET"])
+    if valid:
+        assert reply.exit_code == 0, reply.output
+        assert Path(json.loads(reply.stdout)["result"]["path"]).read_bytes() == content
+    else:
+        assert reply.exit_code == 2 and json.loads(reply.stdout)["error"]["code"] == "invalid_input"
+        assert not any(p.is_file() for p in (runtime.home / "media").rglob("*"))
