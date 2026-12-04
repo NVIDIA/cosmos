@@ -175,6 +175,9 @@ def test_video_fps_and_function_tools_share_request(backend, invoke, profile):
         ("cosmos_reason_nim", "url"),
         ("vllm", "file"),
         ("cosmos_reason_nim", "file"),
+        ("openai", "sampled"),
+        ("vllm", "sampled"),
+        ("cosmos_reason_nim", "sampled"),
     ],
 )
 def test_function_call_round_trip(invoke, monkeypatch, profile, source):
@@ -212,7 +215,11 @@ def test_function_call_round_trip(invoke, monkeypatch, profile, source):
     clip = Path(__file__).resolve().parents[2] / "assets/demos/mp4/physics_newton_cradle.mp4"
     url = "https://media.example/clip.mp4"
     if source != "text":
-        inputs += ["--video", str(clip) if source == "file" else url, "--fps", "4"]
+        inputs += ["--video", url if source == "url" else str(clip), "--fps", "4"]
+    if source == "sampled":
+        pytest.importorskip("av")
+        pytest.importorskip("PIL.Image")
+        inputs.append("--sample-locally")
     first = invoke(*args, *inputs, "--tools", json.dumps(tools))
     assert first.exit_code == 0 and requests[0]["tools"] == tools
     reply = json.loads(first.stdout)["result"]
@@ -221,7 +228,7 @@ def test_function_call_round_trip(invoke, monkeypatch, profile, source):
         {"role": "assistant", "tool_calls": reply["tool_calls"]},
         {"role": "tool", "tool_call_id": "one", "content": "result"},
     ]
-    if source == "file":
+    if source in {"file", "sampled"}:
         second = invoke(*args, *inputs, "--messages-after", json.dumps(suffix))
     else:
         content = [{"type": "text", "text": "check"}]
@@ -232,7 +239,12 @@ def test_function_call_round_trip(invoke, monkeypatch, profile, source):
         second = invoke(*args, "--messages", json.dumps(history))
     assert second.exit_code == 0, second.output
     assert requests[1]["messages"] == requests[0]["messages"] + suffix
-    if source != "text":
+    if source == "sampled":
+        observed = json.loads(second.stdout)["result"]["effective"]
+        for field in ("sent_frame_indices", "sent_timestamps"):
+            assert observed[field] == reply["effective"][field] and observed[field]
+        assert "media_io_kwargs" not in requests[1]
+    elif source != "text":
         assert (
             requests[1]["media_io_kwargs"]
             == requests[0]["media_io_kwargs"]
