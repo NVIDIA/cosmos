@@ -12,6 +12,7 @@ from cosmos_toolkit.runtime import Config, PluginState
 
 @pytest.fixture
 def backend(monkeypatch):
+    monkeypatch.delenv("COSMOS_VLM_BACKEND", raising=False)
     monkeypatch.setenv("COSMOS_VLM_ENDPOINT", "https://unit.test/chat")
     monkeypatch.setenv("COSMOS_VLM_MODEL", "configured")
     monkeypatch.setenv("COSMOS_VLM_API_KEY", "test-secret")
@@ -43,7 +44,13 @@ def test_direct_and_context_chat_share_core_client(backend, invoke, runtime):
     assert ctx.vlm is ctx.vlm
     reply = asyncio.run(ctx.vlm.chat(messages=history))
     assert reply.answer == "one" and reply.effective.finish_reason == "stop"
-    assert reply.effective.not_reported == ["input_tokens", "output_tokens"]
+    assert reply.effective.not_reported == [
+        "frame_count",
+        "fps",
+        "timestamps",
+        "input_tokens",
+        "output_tokens",
+    ]
     assert backend == [{"model": m, "messages": history} for m in ("override", "configured")]
 
 
@@ -73,3 +80,44 @@ def test_external_tool_can_call_vlm(backend, invoke, disk):
     assert backend[0]["messages"] == [
         {"role": "user", "content": [{"type": "text", "text": "hello"}]}
     ]
+
+
+@pytest.mark.parametrize("profile", ["openai", "vllm", "cosmos_reason_nim"])
+@pytest.mark.parametrize("local", [True, False])
+def test_video_inputs(backend, invoke, tmp_path, local, profile):
+    url = "https://media.example/clip.mp4?version=1"
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"abc")
+    result = invoke(
+        "vlm", "--video", str(clip) if local else url, "--backend", profile, "--fps", "4"
+    )
+    assert result.exit_code == 0, result.output
+    reply = json.loads(result.stdout)["result"]
+    assert reply["requested_fps"] == 4 and reply["effective"]["fps"] is None
+    block = {
+        "type": "video_url",
+        "video_url": {"url": "data:video/mp4;base64,YWJj" if local else url},
+    }
+    if profile == "openai":
+        block["fps"] = 4
+        assert "media_io_kwargs" not in backend[0]
+    else:
+        assert backend[0]["media_io_kwargs"] == {"video": {"fps": 4}}
+    assert backend[0]["messages"] == [{"role": "user", "content": [block]}]
+
+
+def test_context_media_limits(backend, invoke, tmp_path, monkeypatch, runtime):
+    ctx = Context(runtime)
+    monkeypatch.setattr(ctx.media, "MAX_INLINE_BYTES", 3)
+    image = tmp_path / "frame.png"
+    image.write_bytes(b"abc")
+    asyncio.run(ctx.vlm.chat(image=str(image)))
+    assert backend[0]["messages"][0]["content"] == [
+        {"type": "image_url", "image_url": {"url": "data:image/png;base64,YWJj"}}
+    ]
+    image.write_bytes(b"abcd")
+    result = invoke("vlm", "--image", str(image))
+    assert result.exit_code == 2 and "64 MiB" in result.output
+    assert invoke("vlm", "--video", "s3://bucket/file.mp4").exit_code == 2
+    assert invoke("vlm", "--fps", "4", "--prompt", "hello").exit_code == 2
+    assert len(backend) == 1

@@ -12,6 +12,8 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from pydantic import BaseModel, ConfigDict
 
 if TYPE_CHECKING:
+    from types import ModuleType
+
     from .runtime import Runtime
     from .vlm import VlmClient
 
@@ -35,6 +37,12 @@ class Empty(BaseModel):
 @dataclass(frozen=True)
 class Context:
     runtime: Runtime
+
+    @property
+    def media(self) -> ModuleType:
+        from . import media
+
+        return media
 
     @cached_property
     def vlm(self) -> VlmClient:

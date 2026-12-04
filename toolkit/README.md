@@ -121,6 +121,26 @@ sets the HTTP timeout in seconds (default 120). When a backend rejects a request
 the JSON error includes the HTTP status and up to 512 characters of its message
 when available.
 
+For video, pass a local MP4 path or an HTTP(S) URL:
+
+```bash
+cosmos vlm --video assets/demos/mp4/physics_newton_cradle.mp4 --prompt "Which ball moves first?"
+cosmos vlm --video "$VIDEO_URL" --prompt "Which ball moves first?"
+```
+
+`ctx.media.resolve` reads a local image or video in place and encodes it for the
+request. The inline limit is 64 MiB per file. HTTP(S) URLs pass through to the
+backend, which must be able to retrieve them. `--image` accepts the same input forms.
+Tools can call `await ctx.vlm.chat(video=path_or_url, prompt=question)`.
+
+Set `--backend vllm` or `--backend cosmos_reason_nim` for the corresponding
+deployment. Optional `--fps` goes in `media_io_kwargs.video.fps` for both. The
+default `openai` profile puts it on the video content block. `requested_fps`
+records the request. The standard chat response has no sampling report. Its
+effective frame count, FPS and timestamps are null and listed in
+`effective.not_reported`. An endpoint may explicitly provide those values in
+a top-level `effective` extension.
+
 ## Agent guide
 
 The `guide` plugin replaces the echo demo with an offline guide for agents. Install
