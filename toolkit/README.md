@@ -136,8 +136,7 @@ Tools can call `await ctx.vlm.chat(video=path_or_url, prompt=question)`.
 
 The default `openai` profile uses the endpoint's sampling defaults. To request a
 rate, use `--backend vllm` or `--backend cosmos_reason_nim` for the corresponding
-deployment. Both send `media_io_kwargs.video.fps`. The following example was tested
-with Cosmos3 Super Reasoner on Inference Hub.
+deployment. Both send `media_io_kwargs.video.fps`.
 
 ```bash
 cosmos vlm --backend vllm --fps 4 --video assets/demos/mp4/physics_newton_cradle.mp4 --prompt "Which ball moves first?"
