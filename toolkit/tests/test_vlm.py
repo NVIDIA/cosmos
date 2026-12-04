@@ -96,29 +96,37 @@ def test_external_tool_can_call_vlm(backend, invoke, disk):
     ]
 
 
-@pytest.mark.parametrize("profile", ["openai", "vllm", "cosmos_reason_nim"])
+@pytest.mark.parametrize("profile,fps", [("openai", None), ("vllm", 4), ("cosmos_reason_nim", 4)])
 @pytest.mark.parametrize("local", [True, False])
-def test_video_inputs(backend, read_timeouts, invoke, tmp_path, local, profile):
+def test_video_inputs(backend, read_timeouts, invoke, tmp_path, local, profile, fps):
     url = "https://media.example/clip.mp4?version=1"
     clip = tmp_path / "clip.mp4"
     clip.write_bytes(b"abc")
     source = str(clip) if local else url
     settings = ["--backend", profile, "--timeout", "300", "--model", "video-model"]
-    result = invoke("vlm", "--video", source, "--fps", "4", *settings)
+    if fps is not None:
+        settings.extend(["--fps", str(fps)])
+    result = invoke("vlm", "--video", source, *settings)
     assert result.exit_code == 0, result.output
     reply = json.loads(result.stdout)["result"]
-    assert reply["requested_fps"] == 4 and reply["effective"]["fps"] is None
+    assert reply["requested_fps"] == fps and reply["effective"]["fps"] is None
     block = {
         "type": "video_url",
         "video_url": {"url": "data:video/mp4;base64,YWJj" if local else url},
     }
-    if profile == "openai":
-        block["fps"] = 4
+    if fps is None:
         assert "media_io_kwargs" not in backend[0]
     else:
         assert backend[0]["media_io_kwargs"] == {"video": {"fps": 4}}
     assert backend[0]["messages"] == [{"role": "user", "content": [block]}]
     assert backend[0]["model"] == "video-model" and read_timeouts == [300]
+
+
+def test_default_profile_rejects_explicit_video_fps_before_sending(backend, invoke):
+    result = invoke("vlm", "--video", "https://media.example/clip.mp4", "--fps", "4")
+    error = json.loads(result.stdout)["error"]
+    assert result.exit_code == 2 and error["code"] == "invalid_input"
+    assert "--backend vllm" in error["message"] and not backend
 
 
 def test_context_media_limits(backend, invoke, tmp_path, monkeypatch, runtime):

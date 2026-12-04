@@ -112,17 +112,24 @@ class VlmClient:
                 {"type": "image_url", "image_url": {"url": media.resolve(turn.image, "image")}}
             )
         if turn.video:
-            block = {"type": "video_url", "video_url": {"url": media.resolve(turn.video, "video")}}
-            if turn.fps and settings.backend == "openai":
-                block["fps"] = turn.fps
-            content.append(block)
+            if turn.fps is not None and settings.backend == "openai":
+                raise ToolkitError(
+                    "invalid_input",
+                    "The openai profile has no verified --fps mapping. For Cosmos3 Super Reasoner "
+                    "on Inference Hub, use --backend vllm. For Cosmos Reason NIM, use "
+                    "--backend cosmos_reason_nim.",
+                    2,
+                )
+            content.append(
+                {"type": "video_url", "video_url": {"url": media.resolve(turn.video, "video")}}
+            )
         if turn.prompt:
             content.append({"type": "text", "text": turn.prompt})
         history = list(turn.messages)
         if content:
             history.append({"role": "user", "content": content})
         body = {"model": settings.model, "messages": history}
-        if turn.fps and settings.backend != "openai":
+        if turn.fps is not None:
             body["media_io_kwargs"] = {"video": {"fps": turn.fps}}
         key = settings.api_key.get_secret_value() if settings.api_key else ""
         headers = {"Authorization": f"Bearer {key}"} if key else {}
