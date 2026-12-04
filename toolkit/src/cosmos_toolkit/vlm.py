@@ -106,22 +106,18 @@ class VlmClient:
             raise ToolkitError("invalid_input", "Supply a prompt, media or chat messages", 2)
         if settings is None:
             settings = self.settings
+        budget = media.InlineBudget()
         content = []
-        if turn.image:
-            content.append(
-                {"type": "image_url", "image_url": {"url": media.resolve(turn.image, "image")}}
+        if turn.fps is not None and settings.backend == "openai":
+            raise ToolkitError(
+                "invalid_input",
+                "For server-side --fps, select --backend vllm or --backend cosmos_reason_nim.",
+                2,
             )
-        if turn.video:
-            if turn.fps is not None and settings.backend == "openai":
-                raise ToolkitError(
-                    "invalid_input",
-                    "The openai profile uses the endpoint's default sampling rate. To set --fps, "
-                    "select --backend vllm or --backend cosmos_reason_nim for your deployment.",
-                    2,
-                )
-            content.append(
-                {"type": "video_url", "video_url": {"url": media.resolve(turn.video, "video")}}
-            )
+        for kind, source in (("image", turn.image), ("video", turn.video)):
+            if source:
+                tag = f"{kind}_url"
+                content.append({"type": tag, tag: {"url": media.resolve(source, kind, budget)}})
         if turn.prompt:
             content.append({"type": "text", "text": turn.prompt})
         history = list(turn.messages)

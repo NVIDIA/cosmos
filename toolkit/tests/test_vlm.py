@@ -138,6 +138,9 @@ def test_context_media_limits(backend, invoke, tmp_path, monkeypatch, runtime):
     assert backend[0]["messages"][0]["content"] == [
         {"type": "image_url", "image_url": {"url": "data:image/png;base64,YWJj"}}
     ]
+    video = tmp_path / "clip.mp4"
+    video.write_bytes(b"x")
+    assert invoke("vlm", "--image", str(image), "--video", str(video)).exit_code == 2
     image.write_bytes(b"abcd")
     result = invoke("vlm", "--image", str(image))
     assert result.exit_code == 2 and "64 MiB" in result.output

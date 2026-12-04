@@ -17,7 +17,19 @@ def data_url(mime: str, content: bytes) -> str:
     return f"data:{mime};base64,{base64.b64encode(content).decode('ascii')}"
 
 
-def resolve(source: str, kind: Literal["image", "video"]) -> str:
+class InlineBudget:
+    def __init__(self):
+        self.remaining = MAX_INLINE_BYTES
+
+    def consume(self, size: int) -> None:
+        if size > self.remaining:
+            raise ToolkitError("invalid_input", "Inline media exceeds 64 MiB per request", 2)
+        self.remaining -= size
+
+
+def resolve(
+    source: str, kind: Literal["image", "video"], budget: InlineBudget | None = None
+) -> str:
     """Keep web references intact and read local files in place."""
     try:
         ref = urlsplit(source)
@@ -32,15 +44,13 @@ def resolve(source: str, kind: Literal["image", "video"]) -> str:
     mime, _ = mimetypes.guess_type(path.name)
     if not mime or not mime.startswith(f"{kind}/"):
         raise ToolkitError("invalid_input", f"Expected a local {kind} file", 2)
+    budget = budget or InlineBudget()
     try:
         if not path.is_file():
             raise OSError
         with path.open("rb") as stream:
-            content = stream.read(MAX_INLINE_BYTES + 1)
-        if len(content) > MAX_INLINE_BYTES:
-            raise ToolkitError(
-                "invalid_input", "Local media exceeds 64 MiB. Supply an HTTP(S) URL.", 2
-            )
+            content = stream.read(budget.remaining + 1)
+        budget.consume(len(content))
         return data_url(mime, content)
     except OSError as exc:
         raise ToolkitError("invalid_input", f"Could not read the local {kind}", 2) from exc
