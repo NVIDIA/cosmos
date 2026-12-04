@@ -8,7 +8,7 @@ The `plugin` manager is itself a `Tool`: built-in and external commands share sc
 validation, settings resolution, async execution, JSON results and errors.
 
 Requires Python 3.11+ and Linux or macOS (management writes use POSIX file locks).
-It includes no model clients, VLM hooks, workflows or job database.
+The core includes single-turn VLM chat for the CLI and for registered tools.
 
 ## Start from this monorepo
 
@@ -101,8 +101,25 @@ Successful commands return their output directly under `result`.
 
 Exit codes are 0 success, 1 execution/installer failure, 2 invalid input, 3
 configuration/contract/conflict/invalid catalog, 4 unreachable service or executable, 5 missing
-plugin/action, and 130 cancellation. Errors include a stable
+plugin/action, 6 backend error, 7 capacity, 9 timeout, and 130 cancellation. Errors include a stable
 string `code` for finer distinctions.
+
+## Single-turn model chat
+
+Set `COSMOS_VLM_ENDPOINT` to the full chat completions URL and `COSMOS_VLM_MODEL`
+to the served model ID. An authenticated endpoint uses `COSMOS_VLM_API_KEY` or a
+secret reference in `settings.vlm.api_key` in `config.json`.
+
+```bash
+cosmos vlm --prompt "Describe a Newton’s cradle."
+cosmos vlm --messages '[{"role":"user","content":"Describe a Newton’s cradle."}]' --timeout 300
+```
+
+Tools can call `reply = await ctx.vlm.chat(prompt="Describe a Newton’s cradle.")` and
+read `reply.answer`. Both entry points use the same client. `COSMOS_VLM_TIMEOUT`
+sets the HTTP timeout in seconds (default 120). When a backend rejects a request,
+the JSON error includes the HTTP status and up to 512 characters of its message
+when available.
 
 ## Agent guide
 

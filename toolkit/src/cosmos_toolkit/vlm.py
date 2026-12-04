@@ -7,7 +7,7 @@ from typing import Any
 import httpx
 from pydantic import Field, HttpUrl, SecretStr, ValidationError
 
-from .contracts import Empty, ToolkitError
+from .contracts import Context, Empty, Tool, ToolkitError
 
 
 class VlmSettings(Empty):
@@ -118,3 +118,17 @@ class VlmClient:
                 6,
                 details={"status": response.status_code},
             ) from None
+
+
+class Vlm(Tool):
+    name = "vlm"
+    summary = "Send a single chat turn to a model endpoint"
+    Input = ChatInput
+    Output = ChatOutput
+    Settings = VlmSettings
+
+    async def execute(self, ctx: Context, inputs: ChatInput, settings: VlmSettings) -> ChatOutput:
+        return await VlmClient(settings).chat(**inputs.model_dump())
+
+
+VLM_TOOL = Vlm()

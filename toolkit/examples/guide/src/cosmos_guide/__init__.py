@@ -135,8 +135,8 @@ GUIDES: dict[str, GuideContent] = {
             "Use the cookbook to find the matching inference or serving recipe. Read Framework "
             "instructions before executing it; do not infer a CLI command from a model name.",
             "For an existing endpoint, inspect the installed tool's settings schema for its "
-            "URL, model and credential fields. Model clients are owned by plugins or the "
-            "application; the toolkit Context currently only supplies runtime.",
+            "URL, model and credential fields. Use cosmos vlm for a chat turn or call "
+            "ctx.vlm.chat from a registered tool.",
         ],
         resources=[
             Resource(

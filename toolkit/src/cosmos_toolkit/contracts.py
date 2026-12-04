@@ -6,12 +6,14 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
+from functools import cached_property
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from pydantic import BaseModel, ConfigDict
 
 if TYPE_CHECKING:
     from .runtime import Runtime
+    from .vlm import VlmClient
 
 API_VERSION = 1
 
@@ -33,6 +35,13 @@ class Empty(BaseModel):
 @dataclass(frozen=True)
 class Context:
     runtime: Runtime
+
+    @cached_property
+    def vlm(self) -> VlmClient:
+        """The configured model client, shared within this invocation."""
+        from .vlm import VLM_TOOL, VlmClient
+
+        return VlmClient(self.runtime.settings(VLM_TOOL, {}))
 
 
 @dataclass(frozen=True)

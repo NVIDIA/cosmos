@@ -111,7 +111,7 @@ def test_human_flag_cannot_collide_with_plugin_parameters(disk, invoke):
 def test_metadata_and_help_do_not_import_plugins(disk, invoke):
     (disk / "__init__.py").write_text('raise RuntimeError("must not import")')
     assert invoke("--help").exit_code == 0
-    assert body(invoke("--describe"))["tools"][1]["name"] == "echo"
+    assert any(tool["name"] == "echo" for tool in body(invoke("--describe"))["tools"])
     assert body(invoke("plugin", "list"))["plugins"][0]["name"] == "sample"
     result = invoke("echo", "--text", "hi")
     assert result.exit_code == 3

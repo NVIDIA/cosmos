@@ -11,4 +11,4 @@ Keep its package, tests, example plugins, catalog and usage guide here.
 - Use temporary `COSMOS_HOME` directories for tests and lifecycle checks.
 - Run the lint, formatting, tests and packaging commands in `README.md` before reporting completion.
 - Source files use NVIDIA copyright and `SPDX-License-Identifier: OpenMDW-1.1`.
-- Model clients, workflows, hooks and job storage are outside this package's scope.
+- The core VLM client backs `cosmos vlm` and `ctx.vlm.chat` for registered tools. Workflows and job storage are outside the package scope.
