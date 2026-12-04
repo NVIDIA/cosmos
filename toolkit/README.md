@@ -146,8 +146,8 @@ cosmos vlm --backend vllm --fps 4 --video assets/demos/mp4/physics_newton_cradle
 FPS and timestamps in a top-level `effective` object. Omitted values are null
 and listed in `effective.not_reported`.
 
-Use `--tools` to supply an array of OpenAI-style function definitions. The result
-includes `tool_calls` with the call ID, function name and JSON argument string.
+Use `--tools` to pass a JSON array of function definitions in the OpenAI Chat Completions format.
+The result includes `tool_calls` with the call ID, function name and JSON argument string.
 The caller decides which functions to run and can pass their results back in
 `--messages`. A turn that only requests a tool has `answer: null`.
 
