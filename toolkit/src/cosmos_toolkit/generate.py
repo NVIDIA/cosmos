@@ -14,7 +14,7 @@ from pydantic import Field, HttpUrl, PositiveInt, model_validator
 
 from .async_video import check_status, open_video
 from .contracts import Action, Context, Empty, Tool, ToolkitError
-from .outputs import MediaOutput, save_media, source_file, source_url
+from .outputs import MediaOutput, save_media, source_file
 
 
 class Settings(Empty):
@@ -91,10 +91,7 @@ async def video_request(ctx, inputs, settings):
         if isinstance(inputs, ImageToVideo):
             refs["input_reference"] = (inputs.image, "image")
         elif inputs.video:
-            if (
-                settings.video_url_mode == "reference"
-                and source_url(inputs.video).scheme == "https"
-            ):
+            if settings.video_url_mode == "reference" and ctx.media.scheme(inputs.video) == "https":
                 fields["video_reference"] = json.dumps({"video_url": inputs.video})
             else:
                 refs["input_reference"] = (inputs.video, "video")
