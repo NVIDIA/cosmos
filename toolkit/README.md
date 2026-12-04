@@ -152,6 +152,26 @@ Each JPEG follows a text block `Frame <index> at <seconds> s`. The source frame 
 Seconds are relative to the first video frame and have six decimal places. The reply records both
 values in `effective.sent_frame_indices` and `effective.sent_timestamps`.
 
+The same optional plugin provides local operations without a model endpoint:
+
+```bash
+cosmos video probe --video input.mp4
+cosmos video clip --video input.mp4 --start 1.5 --end 4 --output clip.mp4
+cosmos video chunk --video input.mp4 --seconds 2 --output-dir parts
+```
+
+`probe` reports the first video stream's codec, encoded dimensions, average FPS and duration in
+seconds. `clip` keeps frames from the start time up to, but excluding, the end time.
+`chunk` writes consecutive numbered MP4s to a new or empty directory and returns their paths in
+order. Splits fall on available video frames and include the last partial chunk. Both operations
+encode MPEG-4 video with the first audio track in AAC when present.
+
+A registered tool can call `ctx.video.probe(path)`, `await ctx.video.clip(path, start, end, output)`,
+`await ctx.video.chunk(path, seconds, output_dir)` or iterate `ctx.video.sample_frames(path, fps)`.
+The latter yields the source frame index, seconds since the first frame and JPEG bytes.
+Cosmos resolves the provider when a tool accesses `ctx.video`. Install and enable the video
+plugin to use it.
+
 ## Agent guide
 
 The `guide` plugin replaces the echo demo with an offline guide for agents. Install

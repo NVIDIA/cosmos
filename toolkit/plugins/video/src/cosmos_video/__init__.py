@@ -1,69 +1,14 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: OpenMDW-1.1
-import json
-import re
-import subprocess
-from fractions import Fraction
 from pathlib import Path
 
-from pydantic import PositiveInt
+from pydantic import Field, PositiveInt
 
-from cosmos_toolkit import Action, Tool, ToolkitError
+from cosmos_toolkit import Action, Empty, Tool, ToolkitError
 from cosmos_toolkit.vlm import ChatInput, ChatOutput, Effective, user_media
 
-
-def check_version(program):
-    try:
-        line = subprocess.check_output([program, "-version"], text=True).splitlines()[0]
-    except (OSError, subprocess.CalledProcessError, IndexError):
-        line = "unavailable"
-    version = re.search(r"version n?(\d+)\.(\d+)", line)
-    if not version or tuple(map(int, version.groups())) < (4, 4):
-        raise ToolkitError("configuration", f"{program} requires 4.4 or later; found {line}", 3)
-
-
-def read_local(program, *args):
-    return subprocess.check_output(
-        [program, "-v", "error", "-protocol_whitelist", "file", *args], stderr=subprocess.DEVNULL
-    )
-
-
-def sample_frames(source, fps):
-    for program in ("ffmpeg", "ffprobe"):
-        check_version(program)
-    path = str(Path(source).expanduser().resolve())
-    fields = "stream=time_base:frame=best_effort_timestamp:format=start_time"
-    try:
-        probe = read_local(
-            "ffprobe", "-select_streams", "v:0", "-show_entries", fields, "-of", "json", path
-        )
-        metadata = json.loads(probe)
-        frames = metadata["frames"]
-        if not frames:
-            raise ToolkitError("invalid_input", "Input contains no video frames", 2)
-        tick = Fraction(metadata["streams"][0]["time_base"])
-        start = Fraction(metadata["format"].get("start_time", "0"))
-        origin = frames[0]["best_effort_timestamp"] * tick
-        last_interval = -1
-        for index, frame in enumerate(frames):
-            pts = frame["best_effort_timestamp"]
-            seconds = pts * tick - origin
-            interval = int(seconds * fps)
-            if interval <= last_interval:
-                continue
-            last_interval = interval
-            # Seek near the frame, then match its original PTS exactly, including on VFR input.
-            seek = max(0, float(pts * tick - start) - 1)
-            source_args = ["-nostdin", "-copyts", "-ss", str(seek), "-i", path]
-            frame_args = ["-map", "0:v:0", "-vf", f"select=eq(pts\\,{pts})", "-frames:v", "1"]
-            jpeg = read_local(
-                "ffmpeg", *source_args, *frame_args, "-c:v", "mjpeg", "-f", "image2pipe", "pipe:1"
-            )
-            if not jpeg:
-                raise ValueError("Missing frame")
-            yield index, float(seconds), jpeg
-    except (subprocess.CalledProcessError, ValueError, KeyError, IndexError, OSError) as exc:
-        raise ToolkitError("invalid_input", "Could not decode video or timestamps", 2) from exc
+from . import processing
+from .processing import sample_frames as sample_frames
 
 
 class SampleInput(ChatInput):
@@ -101,7 +46,59 @@ async def chat(ctx, inputs, settings):
     return SampleOutput.model_validate({**result, "requested_fps": inputs.fps})
 
 
+class Source(Empty):
+    video: Path
+
+
+class ClipInput(Source):
+    start: float = Field(ge=0, allow_inf_nan=False)
+    end: float = Field(gt=0, allow_inf_nan=False)
+    output: Path
+
+
+class ChunkInput(Source):
+    seconds: float = Field(gt=0, allow_inf_nan=False)
+    output_dir: Path
+
+
+class ClipOutput(Empty):
+    path: Path
+
+
+class ChunkOutput(Empty):
+    paths: list[Path]
+
+
+async def probe_video(ctx, inputs, settings):
+    return processing.probe(inputs.video)
+
+
+async def clip_video(ctx, inputs, settings):
+    return ClipOutput(
+        path=await processing.clip(inputs.video, inputs.start, inputs.end, inputs.output)
+    )
+
+
+async def chunk_video(ctx, inputs, settings):
+    return ChunkOutput(
+        paths=await processing.chunk(inputs.video, inputs.seconds, inputs.output_dir)
+    )
+
+
 class Video(Tool):
     name = "video"
-    summary = "Sample a local video with system FFmpeg and send the frames to the configured VLM"
-    actions = {"chat": Action(SampleInput, SampleOutput, chat, summary)}
+    summary = "Inspect, clip, chunk and sample local video with system FFmpeg"
+    processing = processing
+    actions = {
+        "probe": Action(Source, processing.VideoInfo, probe_video, "Read local video metadata"),
+        "clip": Action(ClipInput, ClipOutput, clip_video, "Save a time range as an MP4"),
+        "chunk": Action(
+            ChunkInput, ChunkOutput, chunk_video, "Split a video into consecutive MP4 files"
+        ),
+        "chat": Action(
+            SampleInput,
+            SampleOutput,
+            chat,
+            "Sample a local video and send its frames to the configured VLM",
+        ),
+    }
