@@ -209,3 +209,20 @@ def test_only_structured_user_media_is_read(backend, runtime, tmp_path):
     expected = {"url": "data:image/png;base64,YWJj", "detail": "low"}
     assert sent[2]["content"][0]["image_url"] == expected
     assert block["image_url"]["url"] == str(image)
+
+
+@pytest.mark.parametrize("kind", ["env", "file"])
+def test_cli_restores_configured_vlm_key(kind, backend, invoke, runtime, monkeypatch, tmp_path):
+    monkeypatch.delenv("COSMOS_VLM_API_KEY")
+    if kind == "env":
+        monkeypatch.setenv("CUSTOM_VLM_KEY", "test-secret")
+        reference = {"env": "CUSTOM_VLM_KEY"}
+    else:
+        path = tmp_path / "vlm-key"
+        path.write_text("test-secret\n")
+        reference = {"file": str(path)}
+    runtime.save(Config(settings={"vlm": {"api_key": reference}}))
+    reply = invoke("vlm", "--prompt", "hello")
+    assert reply.exit_code == 0, reply.output
+    assert backend and json.loads(reply.stdout)["job"]["status"] == "completed"
+    assert "test-secret" not in reply.stdout

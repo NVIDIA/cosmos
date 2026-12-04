@@ -30,6 +30,7 @@ class PluginState(BaseModel):
 class Config(BaseModel):
     model_config = ConfigDict(extra="forbid")
     catalog: str | None = None
+    endpoints: dict[str, dict[str, Any]] = Field(default_factory=dict)
     plugins: dict[str, PluginState] = Field(default_factory=dict)
     settings: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
@@ -117,10 +118,69 @@ def _config_value(annotation: Any, value: Any, *, read: bool) -> Any:
     raise ToolkitError("configuration", "Invalid structure for a secret setting", 3)
 
 
+def _env_value(annotation: Any, raw: str) -> Any:
+    text_types = (str, SecretStr, SecretBytes)
+    if annotation in text_types or any(t in text_types for t in get_args(annotation)):
+        return raw
+    try:
+        return json.loads(raw)
+    except ValueError:
+        return raw
+
+
 class Runtime:
     def __init__(self, home: Path | None = None, catalog: str | None = None):
         self.home = home or Path(os.environ.get("COSMOS_HOME", "~/.cosmos")).expanduser()
         self.catalog_override = catalog
+
+    @property
+    def jobstore(self):
+        from .jobs import JobStore
+
+        if not hasattr(self, "_jobstore"):
+            self._jobstore = JobStore(self.home / "jobs.sqlite3")
+        return self._jobstore
+
+    def snapshot_settings(self, tool: Tool, bound: BaseModel) -> dict[str, Any]:
+        from .dispatch import public
+
+        snapshot = public(bound)
+        for name, field in tool.Settings.model_fields.items():
+            if secret_type(field.annotation):
+                variable = f"COSMOS_{tool.name}_{name}".upper().replace("-", "_")
+                source = "env" if variable in os.environ else "config"
+                snapshot[name] = {"$cosmos_secret": {"field": name, "source": source}}
+        return snapshot
+
+    def restore_settings(self, tool: Tool, snapshot: dict[str, Any]) -> BaseModel:
+        values = dict(snapshot)
+        # Resolve only secret fields from their original source; all other values are frozen.
+        for name, field in tool.Settings.model_fields.items():
+            if not secret_type(field.annotation):
+                continue
+            variable = f"COSMOS_{tool.name}_{name}".upper().replace("-", "_")
+            # Jobs created before this setting was declared have no saved source.
+            source = (
+                values[name]["$cosmos_secret"]["source"]
+                if name in values
+                else ("env" if variable in os.environ else "config")
+            )
+            if source == "env":
+                if variable not in os.environ:
+                    raise ToolkitError("configuration", f"Missing secret reference {variable}", 3)
+                values[name] = _env_value(field.annotation, os.environ[variable])
+            else:
+                configured = self.config().settings.get(tool.name, {})
+                if name in configured:
+                    values[name] = _config_value(field.annotation, configured[name], read=True)
+                else:
+                    values.pop(name, None)
+        try:
+            return tool.Settings.model_validate(values, by_name=True, by_alias=False)
+        except ValidationError as exc:
+            raise ToolkitError(
+                "configuration", "Cannot resolve submitted settings snapshot", 3
+            ) from exc
 
     @property
     def config_path(self) -> Path:
@@ -176,15 +236,7 @@ class Runtime:
                     read=variable not in os.environ and field not in overrides,
                 )
             if variable in os.environ:
-                raw = os.environ[variable]
-                text_types = (str, SecretStr, SecretBytes)
-                if annotation in text_types or any(t in text_types for t in get_args(annotation)):
-                    values[field] = raw
-                else:
-                    try:
-                        values[field] = json.loads(raw)
-                    except ValueError:
-                        values[field] = raw
+                values[field] = _env_value(annotation, os.environ[variable])
         values.update(overrides)
         if set(values) - tool.Settings.model_fields.keys():
             raise ToolkitError("configuration", f"Unknown settings for {tool.name!r}", 3)
