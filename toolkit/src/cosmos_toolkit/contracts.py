@@ -22,10 +22,11 @@ API_VERSION = 1
 class ToolkitError(Exception):
     """An expected failure with a stable machine-readable code and process exit status."""
 
-    def __init__(self, code: str, message: str, exit_code: int = 1):
+    def __init__(self, code: str, message: str, exit_code: int = 1, *, details: dict | None = None):
         super().__init__(message)
         self.code = code
         self.exit_code = exit_code
+        self.details = details
 
 
 class Empty(BaseModel):
@@ -36,12 +37,6 @@ class Empty(BaseModel):
 class Context:
     runtime: Runtime
     execution: Execution | None = None
-
-    @property
-    def media(self) -> ModuleType:
-        from . import media
-
-        return media
 
     @property
     def job_id(self) -> str | None:
@@ -66,6 +61,12 @@ class Context:
         """Only call after the backend confirms it stopped the request."""
         if self.execution:
             self.execution.confirm_cancel()
+
+    @property
+    def media(self) -> ModuleType:
+        from . import media
+
+        return media
 
 
 @dataclass(frozen=True)

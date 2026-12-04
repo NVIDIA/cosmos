@@ -146,6 +146,11 @@ async def run_job(
                 "code": code,
                 "message": message,
                 "exit_code": exc.exit_code if isinstance(exc, ToolkitError) else 1,
+                **(
+                    {"details": exc.details}
+                    if isinstance(exc, ToolkitError) and exc.details
+                    else {}
+                ),
             },
         )
     finally:
