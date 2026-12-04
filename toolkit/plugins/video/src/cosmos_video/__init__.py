@@ -52,13 +52,23 @@ class Source(Empty):
 
 
 class ClipInput(Source):
-    start: float = Field(ge=0, allow_inf_nan=False)
-    end: float = Field(gt=0, allow_inf_nan=False)
+    start: float = Field(
+        ge=0,
+        allow_inf_nan=False,
+        description="Inclusive start in seconds from the first video frame",
+    )
+    end: float = Field(
+        gt=0, allow_inf_nan=False, description="Exclusive end in seconds from the first video frame"
+    )
     output: Path
 
 
 class ChunkInput(Source):
-    seconds: float = Field(gt=0, allow_inf_nan=False)
+    seconds: float = Field(
+        gt=0,
+        allow_inf_nan=False,
+        description="Chunk duration in seconds, measured from the first video frame",
+    )
     output_dir: Path
 
 
@@ -90,7 +100,6 @@ class Video(Tool):
     reports_backend_requests = True
     name = "video"
     summary = "Inspect, clip, chunk and sample local video with system FFmpeg"
-    processing = processing
     actions = {
         "probe": Action(Source, processing.VideoInfo, probe_video, "Read local video metadata"),
         "clip": Action(ClipInput, ClipOutput, clip_video, "Save a time range as an MP4"),

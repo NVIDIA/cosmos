@@ -65,36 +65,100 @@ def test_local_actions_keep_frame_order_and_partial_chunk(invoke, tmp_path):
     # Exercise an existing empty path whose parent contains an FFmpeg pattern character.
     folder = tmp_path / "100% video" / "parts"
     folder.mkdir(parents=True)
+    folder.chmod(0o750)
+    before = folder.stat()
     result = invoke("video", "chunk", "--video", VIDEO, "--seconds", ".4", "--output-dir", folder)
     files = [folder / "chunk-00000000.mp4", folder / "chunk-00000001.mp4"]
     assert result["paths"] == list(map(str, files))
     assert [decoded_colors(path) for path in files] == ["RG", "B"]
-    assert all(path.stat().st_mode & 0o777 == 0o600 for path in [dest, *files])
+    assert (folder.stat().st_ino, folder.stat().st_mode) == (before.st_ino, before.st_mode)
+    sample = folder / "file-created-with-current-umask"
+    sample.touch()
+    assert all(path.stat().st_mode == sample.stat().st_mode for path in [dest, *files])
     assert VIDEO.read_bytes() == original
 
 
-def test_registered_tool_reads_video_without_model(invoke, tmp_path, monkeypatch):
-    package = tmp_path / "plugins" / "readvideo"
-    package.mkdir(parents=True)
-    (package / "cosmos-plugin.toml").write_text(
-        'name="readvideo"\nsummary="Read dimensions"\ndistribution="readvideo"\n'
-        '[tools]\nreadvideo="readvideo:Reader"\n'
+# A three-second 30 FPS video starting 0.5 seconds after a silent AAC stream.
+AUDIO_LEAD = Path(__file__).with_name("audio-lead-30fps.mp4")
+
+
+def video_frames_with_audio(path):
+    report = subprocess.check_output(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-count_frames",
+            "-show_entries",
+            "stream=codec_name,nb_read_frames",
+            "-of",
+            "json",
+            path,
+        ]
     )
-    (package / "__init__.py").write_text("""from cosmos_toolkit import Tool, Empty
-class Source(Empty):
-    video: str
-class Size(Empty):
-    width: int
-class Reader(Tool):
-    name = "readvideo"
-    summary = "Read dimensions"
-    Input, Output = Source, Size
-    async def execute(self, ctx, inputs, settings):
-        return Size(width=ctx.video.probe(inputs.video).width)
-""")
-    monkeypatch.setenv("COSMOS_PLUGIN_PATH", str(package.parent))
-    monkeypatch.delenv("COSMOS_VLM_ENDPOINT", raising=False)
-    assert invoke("readvideo", "--video", VIDEO) == {"width": 96}
+    video, audio = json.loads(report)["streams"]
+    assert video["codec_name"] == "mpeg4"
+    assert audio["codec_name"] == "aac" and int(audio["nb_read_frames"]) > 0
+    return int(video["nb_read_frames"])
+
+
+@pytest.mark.parametrize(
+    "seconds,counts", [(2 / 3, [20, 20, 20, 20, 10]), (0.1, [3] * 30), (1, [30] * 3)]
+)
+def test_chunk_cuts_on_video_frame_clock(invoke, tmp_path, seconds, counts):
+    result = invoke(
+        "video",
+        "chunk",
+        "--video",
+        AUDIO_LEAD,
+        "--seconds",
+        seconds,
+        "--output-dir",
+        tmp_path / "cuts",
+    )
+    assert [video_frames_with_audio(p) for p in result["paths"]] == counts
+
+
+def test_clip_uses_first_video_frame_and_accepts_literal_paths(invoke, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    Path("null").write_bytes(AUDIO_LEAD.read_bytes())
+    result = invoke(
+        "video", "clip", "--video", "null", "--start", "0", "--end", "0.2", "--output", "1"
+    )
+    assert result["path"] == str(tmp_path / "1")
+    assert video_frames_with_audio(result["path"]) == 6
+
+
+def test_batched_cuts_match_single_pass(invoke, tmp_path, monkeypatch):
+    monkeypatch.setattr(processing, "_CUTS_PER_BATCH", 2)
+    result = invoke(
+        "video",
+        "chunk",
+        "--video",
+        AUDIO_LEAD,
+        "--seconds",
+        2 / 3,
+        "--output-dir",
+        tmp_path / "parts",
+    )
+    assert [video_frames_with_audio(p) for p in result["paths"]] == [20, 20, 20, 20, 10]
+
+
+def test_failed_publication_preserves_an_existing_directory(tmp_path, monkeypatch):
+    folder = tmp_path / "parts"
+    folder.mkdir()
+    actual_link = os.link
+
+    def conflict_on_second_part(source, dest):
+        if dest.name == "chunk-00000001.mp4":
+            dest.write_bytes(b"another writer")
+        actual_link(source, dest)
+
+    monkeypatch.setattr(os, "link", conflict_on_second_part)
+    with pytest.raises(ToolkitError, match="Could not publish"):
+        asyncio.run(processing.chunk(VIDEO, 0.4, folder))
+    assert [p.name for p in folder.iterdir()] == ["chunk-00000001.mp4"]
+    assert next(folder.iterdir()).read_bytes() == b"another writer"
 
 
 def test_failures_leave_existing_outputs_intact(tmp_path):
@@ -112,7 +176,7 @@ def test_failures_leave_existing_outputs_intact(tmp_path):
     with pytest.raises(ToolkitError, match="duration"):
         asyncio.run(processing.chunk(VIDEO, 0, tmp_path / "parts"))
     with pytest.raises(ToolkitError, match="local video"):
-        processing.probe("https://example.test/clip.mp4")
+        asyncio.run(processing.probe_async("https://example.test/clip.mp4"))
     assert list(tmp_path.iterdir()) == [dest]
 
 
@@ -131,11 +195,11 @@ def test_cancel_chunk_reaps_encoder_and_discards_incomplete_parts(tmp_path, monk
     async def cancel_after_first_write():
         task = asyncio.create_task(processing.chunk(VIDEO, 1, output))
         async with asyncio.timeout(5):
-            while not list(tmp_path.glob("*/parts/*.mp4")):
+            while not list(output.glob(".cosmos-*/*.mp4")):
                 if task.done():
                     await task
                 await asyncio.sleep(0.01)
-            segment = next(tmp_path.glob("*/parts/*.mp4"))
+            segment = next(output.glob(".cosmos-*/*.mp4"))
             pid = int(segment.read_text())
             task.cancel()
             with pytest.raises(asyncio.CancelledError):

@@ -7,15 +7,14 @@ import json
 import math
 import os
 import subprocess
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from fractions import Fraction
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from cosmos_toolkit import Empty, ToolkitError
 
-from .sampling import capture, check_version, communicate, local_command, version_async
-from .sampling import sample_frames as sample_frames
+from .sampling import capture, communicate, local_command, version_async
 
 
 class VideoInfo(Empty):
@@ -54,14 +53,6 @@ def _probe_errors():
         raise ToolkitError("invalid_input", "Could not read video metadata", 2) from exc
 
 
-def probe(source: str | Path) -> VideoInfo:
-    """Read metadata for the first video stream. Dimensions are the encoded dimensions."""
-    args = _probe_args(source)
-    check_version("ffprobe")
-    with _probe_errors():
-        return _metadata(subprocess.check_output(args, stderr=subprocess.DEVNULL))
-
-
 async def probe_async(source: str | Path) -> VideoInfo:
     args = _probe_args(source)
     await version_async("ffprobe")
@@ -85,11 +76,11 @@ def _metadata(output):
     )
 
 
-async def _encode(source: Path, seek: list[str], options: list[str], target: Path) -> None:
+async def _encode(source: Path, start_us: int, options: list[str], target: Path) -> None:
     version = await version_async("ffmpeg")
     # FFmpeg 5.1 introduced -fps_mode. Preserve the intervals between decoded frames.
     sync = ["-fps_mode:v", "vfr"] if version >= (5, 1) else ["-vsync", "vfr"]
-    inputs = ["-protocol_whitelist", "file", *seek, "-i", str(source)]
+    inputs = ["-protocol_whitelist", "file", "-ss", f"{start_us}us", "-i", str(source)]
     streams = ["-map", "0:V:0", "-map", "0:a:0?"]
     codecs = ["-c:v", "mpeg4", "-q:v", "3", "-enc_time_base:v", "1:60000", "-c:a", "aac"]
     process = await asyncio.create_subprocess_exec(
@@ -122,6 +113,27 @@ async def _encode(source: Path, seek: list[str], options: list[str], target: Pat
         raise ToolkitError("invalid_input", "FFmpeg could not encode the requested video", 2)
 
 
+async def _timeline(path: Path, *, first_only: bool = False) -> list[Fraction]:
+    """Read presentation times on the input seek clock (relative to the container start)."""
+    await version_async("ffprobe")
+    fields = "stream=time_base:frame=best_effort_timestamp:format=start_time"
+    full = ["-select_streams", "V:0", "-show_entries", fields, "-of", "json", str(path)]
+    # A short packet read normally reaches the first decoded frame for clip.
+    intervals = [["-read_intervals", "%+#64"], []] if first_only else [[]]
+    with _probe_errors():
+        for interval in intervals:
+            data = json.loads(await capture(*local_command("ffprobe", *interval, *full)))
+            if frames := data.get("frames"):
+                scale = Fraction(data["streams"][0]["time_base"])
+                start = Fraction(data["format"].get("start_time", "0"))
+                return [frame["best_effort_timestamp"] * scale - start for frame in frames]
+    raise ToolkitError("invalid_input", "Input has no video frames", 2)
+
+
+def _microseconds(time: Fraction) -> int:
+    return time.numerator * 1_000_000 // time.denominator
+
+
 async def clip(source: str | Path, start: float, end: float, output: str | Path) -> Path:
     """Write the half-open time range [start, end) in seconds as an MP4."""
     path = _source(source)
@@ -130,21 +142,75 @@ async def clip(source: str | Path, start: float, end: float, output: str | Path)
     dest = Path(output).expanduser().absolute()
     if dest.resolve() == path or dest.is_dir():
         raise ToolkitError("invalid_input", "Choose an output file different from the input", 2)
+    origin = (await _timeline(path, first_only=True))[0]
     try:
         dest.parent.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(dir=dest.parent) as staging:
             staged = Path(staging) / "clip.mp4"
             await _encode(
-                path, ["-ss", f"{start:.6f}"], ["-t", f"{end - start:.6f}", "-f", "mp4"], staged
+                path,
+                _microseconds(origin + Fraction(str(start))),
+                ["-t", f"{end - start:.6f}", "-f", "mp4"],
+                staged,
             )
             await probe_async(
                 staged
             )  # Empty ranges at EOF can produce a successful, video-less MP4.
-            staged.chmod(0o600)
             os.replace(staged, dest)
     except OSError as exc:
         raise ToolkitError("output_write", "Could not write the video clip", 1) from exc
     return dest
+
+
+# Bound each pair of FFmpeg option strings even for long videos with very short chunks.
+_CUTS_PER_BATCH = 2048
+
+
+async def _encode_chunks(path: Path, seconds: float, staging: Path) -> list[Path]:
+    times = await _timeline(path)
+    period = Fraction(str(seconds))
+    origin = times[0]
+    starts = []
+    last_interval = -1
+    for frame, timestamp in enumerate(times):
+        interval = (timestamp - origin) // period
+        if interval > last_interval:
+            starts.append(frame)
+            last_interval = interval
+
+    for pos in range(0, len(starts), _CUTS_PER_BATCH):
+        batch = starts[pos : pos + _CUTS_PER_BATCH]
+        first = batch[0]
+        seek = _microseconds(times[first])
+        options = []
+        if pos + len(batch) < len(starts):
+            stop = times[starts[pos + len(batch)]]
+            options += ["-t", f"{_microseconds(stop) - seek}us"]
+        if len(batch) == 1:
+            await _encode(path, seek, [*options, "-f", "mp4"], staging / f"chunk-{pos:08d}.mp4")
+            continue
+        # FFmpeg forces the first frame at or after each supplied time. Put the
+        # threshold between frames so time-base rounding cannot miss the cut.
+        # The segment muxer cuts by frame number, independent of the audio clock.
+        midpoints = ((times[i - 1] + times[i]) / 2 for i in batch[1:])
+        keys = ",".join(f"{_microseconds(t) - seek}us" for t in midpoints)
+        cuts = ",".join(str(i - first) for i in batch[1:])
+        options += [
+            "-force_key_frames",
+            keys,
+            "-f",
+            "segment",
+            "-segment_frames",
+            cuts,
+            "-segment_start_number",
+            str(pos),
+            "-reset_timestamps",
+            "1",
+            "-segment_format",
+            "mp4",
+        ]
+        await _encode(path, seek, options, staging / "chunk-%08d.mp4")
+    return [staging / f"chunk-{i:08d}.mp4" for i in range(len(starts))]
 
 
 async def chunk(source: str | Path, seconds: float, output_dir: str | Path) -> list[Path]:
@@ -153,36 +219,30 @@ async def chunk(source: str | Path, seconds: float, output_dir: str | Path) -> l
     if not math.isfinite(seconds) or seconds < 0.000001:
         raise ToolkitError("invalid_input", "Chunk duration must be at least one microsecond", 2)
     dest = Path(output_dir).expanduser().absolute()
+    created = False
+    published = []
     try:
-        if dest.is_symlink() or (dest.exists() and (not dest.is_dir() or any(dest.iterdir()))):
-            raise ToolkitError("invalid_input", "Choose a new or empty output directory", 2)
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        with TemporaryDirectory(dir=dest.parent) as staging:
-            parts = Path(staging) / "parts"
-            parts.mkdir(mode=0o700)
-            await _encode(
-                path,
-                [],
-                [
-                    "-force_key_frames",
-                    f"expr:gte(t,n_forced*{seconds})",
-                    "-f",
-                    "segment",
-                    "-segment_time",
-                    f"{seconds:.6f}",
-                    "-reset_timestamps",
-                    "1",
-                    "-segment_format",
-                    "mp4",
-                ],
-                parts / "chunk-%08d.mp4",
-            )
-            files = sorted(parts.glob("*.mp4"))
-            if not files:
-                raise ToolkitError("invalid_input", "No video chunks were produced", 2)
+        try:
+            dest.mkdir(parents=True)
+            created = True
+        except FileExistsError:
+            if dest.is_symlink() or not dest.is_dir() or any(dest.iterdir()):
+                raise ToolkitError(
+                    "invalid_input", "Choose a new or empty output directory", 2
+                ) from None
+        with TemporaryDirectory(dir=dest, prefix=".cosmos-") as staging:
+            files = await _encode_chunks(path, seconds, Path(staging))
             for file in files:
-                file.chmod(0o600)
-            parts.rename(dest)
-    except OSError as exc:
-        raise ToolkitError("output_write", "Could not publish video chunks", 1) from exc
-    return [dest / file.name for file in files]
+                output = dest / file.name
+                os.link(file, output)
+                published.append(output)
+        return published
+    except BaseException as exc:
+        for output in published:
+            output.unlink(missing_ok=True)
+        if created:
+            with suppress(OSError):
+                dest.rmdir()
+        if isinstance(exc, OSError):
+            raise ToolkitError("output_write", "Could not publish video chunks", 1) from exc
+        raise

@@ -168,13 +168,9 @@ cosmos video chunk --video input.mp4 --seconds 2 --output-dir parts
 seconds. `clip` keeps frames from the start time up to, but excluding, the end time.
 `chunk` writes consecutive numbered MP4s to a new or empty directory and returns their paths in
 order. Splits fall on available video frames and include the last partial chunk. Both operations
-encode MPEG-4 video with the first audio track in AAC when present.
-
-A registered tool can call `ctx.video.probe(path)`, `await ctx.video.clip(path, start, end, output)`,
-`await ctx.video.chunk(path, seconds, output_dir)` or iterate `ctx.video.sample_frames(path, fps)`.
-The latter yields the source frame index, seconds since the first frame and JPEG bytes.
-Cosmos resolves the provider when a tool accesses `ctx.video`. Install and enable the video
-plugin to use it.
+encode MPEG-4 video with the first audio track in AAC when present. Times are measured in seconds
+from the first video frame, as in `video chat`. Audio before that frame is trimmed. Output files
+use the caller’s umask. An existing empty output directory keeps its permissions and ownership.
 
 ## Agent guide
 

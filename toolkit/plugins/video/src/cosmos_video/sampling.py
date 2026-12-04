@@ -68,7 +68,7 @@ def probe_command(source, fps):
         raise ToolkitError("invalid_input", "Sampling FPS must be a positive integer", 2)
     fields = "stream=time_base:frame=best_effort_timestamp:format=start_time"
     return local_command(
-        "ffprobe", "-select_streams", "v:0", "-show_entries", fields, "-of", "json", source
+        "ffprobe", "-select_streams", "V:0", "-show_entries", fields, "-of", "json", source
     )
 
 
@@ -99,7 +99,7 @@ def frame_commands(source, fps, probe):
             "-i",
             source,
             "-map",
-            "0:v:0",
+            "0:V:0",
             "-vf",
             f"select=eq(pts\\,{pts})",
             "-frames:v",

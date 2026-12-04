@@ -71,29 +71,6 @@ class Context:
         return media
 
     @cached_property
-    def video(self) -> ModuleType:
-        """The optional video plugin's local processing functions."""
-        from .discovery import resolve
-
-        try:
-            tool = resolve(self.runtime, "video")
-        except ToolkitError as exc:
-            if exc.code == "not_found":
-                raise ToolkitError(
-                    "configuration", "Install the video plugin to use ctx.video", 3
-                ) from exc
-            raise
-        provider = getattr(tool, "processing", None)
-        if not all(
-            callable(getattr(provider, name, None))
-            for name in ("probe", "clip", "chunk", "sample_frames")
-        ):
-            raise ToolkitError(
-                "plugin_contract", "The video tool does not provide local video processing", 3
-            )
-        return provider
-
-    @cached_property
     def vlm(self) -> VlmClient:
         """The configured model client, shared within this invocation."""
         from .vlm import VLM_TOOL, VlmClient
