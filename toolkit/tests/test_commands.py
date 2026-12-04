@@ -8,6 +8,7 @@ import json
 import pytest
 
 from cosmos_toolkit import Tool, discovery
+from cosmos_toolkit.builtins import builtin_tools
 from cosmos_toolkit.dispatch import describe, execute
 from cosmos_toolkit.management import PLUGIN_TOOL
 from cosmos_toolkit.runtime import Config, PluginState
@@ -111,7 +112,7 @@ def test_human_flag_cannot_collide_with_plugin_parameters(disk, invoke):
 def test_metadata_and_help_do_not_import_plugins(disk, invoke):
     (disk / "__init__.py").write_text('raise RuntimeError("must not import")')
     assert invoke("--help").exit_code == 0
-    assert body(invoke("--describe"))["tools"][1]["name"] == "echo"
+    assert any(tool["name"] == "echo" for tool in body(invoke("--describe"))["tools"])
     assert body(invoke("plugin", "list"))["plugins"][0]["name"] == "sample"
     result = invoke("echo", "--text", "hi")
     assert result.exit_code == 3
@@ -301,10 +302,14 @@ def test_malformed_configuration_still_allows_metadata_help(runtime, invoke):
     assert json.loads(result.stdout)["error"]["code"] == "configuration"
 
 
-def test_reserved_builtin_cannot_be_shadowed(disk, invoke):
+@pytest.mark.parametrize("name", builtin_tools())
+def test_reserved_builtin_cannot_be_shadowed(disk, invoke, name):
     manifest = disk / discovery.MANIFEST
-    manifest.write_text(manifest.read_text().replace("echo =", "plugin ="))
-    assert invoke("plugin", "list").exit_code == 0
+    manifest.write_text(manifest.read_text().replace("echo =", f"{name} ="))
+    (disk / "__init__.py").write_text('raise RuntimeError("must not import")')
+    listed = [tool for tool in body(invoke("--describe"))["tools"] if tool["name"] == name]
+    assert listed == [{"name": name, "summary": builtin_tools()[name].summary, "plugin": None}]
+    assert body(invoke("plugin", "schema", "--tool", name))["name"] == name
     result = invoke("plugin", "enable", "--name", "sample")
     assert result.exit_code == 3
     assert json.loads(result.stdout)["error"]["code"] == "conflict"
