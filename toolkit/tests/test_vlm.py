@@ -35,8 +35,12 @@ def backend(monkeypatch, read_timeouts):
         requests.append(data)
         if data["model"] == "reject":
             return httpx.Response(400, json={"detail": "reduce the prompt test-secret"})
+        message = {"content": "one"}
+        if data.get("tools") and data["messages"][-1]["role"] == "user":
+            function = {"name": data["tools"][0]["function"]["name"], "arguments": "{}"}
+            message = {"tool_calls": [{"id": "one", "type": "function", "function": function}]}
         return httpx.Response(
-            200, json={"choices": [{"message": {"content": "one"}, "finish_reason": "stop"}]}
+            200, json={"choices": [{"message": message, "finish_reason": "stop"}]}
         )
 
     client = httpx.AsyncClient
@@ -145,6 +149,9 @@ def test_context_media_limits(backend, invoke, tmp_path, monkeypatch, runtime):
     assert backend[0]["messages"][0]["content"] == [
         {"type": "image_url", "image_url": {"url": "data:image/png;base64,YWJj"}}
     ]
+    video = tmp_path / "clip.mp4"
+    video.write_bytes(b"x")
+    assert invoke("vlm", "--image", str(image), "--video", str(video)).exit_code == 2
     image.write_bytes(b"abcd")
     result = invoke("vlm", "--image", str(image))
     assert result.exit_code == 2 and "64 MiB" in result.output
@@ -154,104 +161,83 @@ def test_context_media_limits(backend, invoke, tmp_path, monkeypatch, runtime):
 
 
 @pytest.mark.parametrize("profile", ["vllm", "cosmos_reason_nim"])
-def test_video_fps_and_function_tools_share_request(backend, invoke, profile):
-    video = "https://media.example/clip.mp4"
-    tools = [{"type": "function", "function": {"name": "inspect_scene"}}]
-    result = invoke(
-        "vlm", "--backend", profile, "--video", video, "--fps", "4", "--tools", json.dumps(tools)
-    )
-    assert result.exit_code == 0, result.output
-    (request,) = backend
-    assert request["messages"][0]["content"] == [{"type": "video_url", "video_url": {"url": video}}]
-    assert request["media_io_kwargs"] == {"video": {"fps": 4}}
-    assert request["tools"] == tools
-
-
-@pytest.mark.parametrize(
-    "profile,source",
-    [
-        ("openai", "text"),
-        ("vllm", "url"),
-        ("cosmos_reason_nim", "url"),
-        ("vllm", "file"),
-        ("cosmos_reason_nim", "file"),
-        ("openai", "sampled"),
-        ("vllm", "sampled"),
-        ("cosmos_reason_nim", "sampled"),
-    ],
-)
-def test_function_call_round_trip(invoke, monkeypatch, profile, source):
-    monkeypatch.setenv("COSMOS_VLM_ENDPOINT", "https://unit.test/chat")
-    monkeypatch.setenv("COSMOS_VLM_MODEL", "test")
-    tools = [
-        {
-            "type": "function",
-            "function": {"name": "inspect_scene", "parameters": {"type": "object"}},
-        }
-    ]
-    call = {
-        "type": "function",
-        "id": "one",
-        "function": {"name": "inspect_scene", "arguments": "{}"},
-    }
-    requests = []
-
-    def respond(request):
-        requests.append(json.loads(request.content))
-        message = (
-            {"tool_calls": [call], "content": None}
-            if len(requests) == 1
-            else {"content": "finished"}
-        )
-        return httpx.Response(200, json={"choices": [{"message": message}]})
-
-    client = httpx.AsyncClient
-    monkeypatch.setattr(
-        httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(respond), **kw)
-    )
-    prefix = [{"role": "system", "content": "Inspect the scene."}]
-    args = ["vlm", "--backend", profile]
-    inputs = ["--messages", json.dumps(prefix), "--prompt", "check"]
+@pytest.mark.parametrize("source", ["file", "url", "text", "sampled"])
+def test_function_call_round_trip(backend, invoke, profile, source):
     clip = Path(__file__).resolve().parents[2] / "assets/demos/mp4/physics_newton_cradle.mp4"
-    url = "https://media.example/clip.mp4"
+    url = "https://media.example/clip.mp4" if source == "url" else str(clip)
+    args = ["vlm", "--backend", profile]
+    inputs = ["--prompt", "check"]
+    content = [{"type": "text", "text": "check"}]
     if source != "text":
-        inputs += ["--video", url if source == "url" else str(clip), "--fps", "4"]
+        args.extend(["--fps", "4"])
+        inputs.extend(["--video", url])
+        content.insert(0, {"type": "video_url", "video_url": {"url": url}})
+    tools = [{"type": "function", "function": {"name": "inspect_scene", "parameters": {}}}]
     if source == "sampled":
         pytest.importorskip("av")
         pytest.importorskip("PIL.Image")
-        inputs.append("--sample-locally")
+        args.append("--sample-locally")
     first = invoke(*args, *inputs, "--tools", json.dumps(tools))
-    assert first.exit_code == 0 and requests[0]["tools"] == tools
+    assert first.exit_code == 0 and backend[0]["tools"] == tools
     reply = json.loads(first.stdout)["result"]
-    assert reply["answer"] is None and reply["tool_calls"] == [call]
+    (call,) = reply["tool_calls"]
+    assert reply["answer"] is None and call["function"] == {
+        "name": "inspect_scene",
+        "arguments": "{}",
+    }
     suffix = [
-        {"role": "assistant", "tool_calls": reply["tool_calls"]},
-        {"role": "tool", "tool_call_id": "one", "content": "result"},
+        {"role": "assistant", "tool_calls": [call]},
+        {"role": "tool", "tool_call_id": call["id"], "content": "result"},
     ]
-    if source in {"file", "sampled"}:
-        second = invoke(*args, *inputs, "--messages-after", json.dumps(suffix))
-    else:
-        content = [{"type": "text", "text": "check"}]
-        if source == "url":
-            content.insert(0, {"type": "video_url", "video_url": {"url": url}})
-            args += ["--fps", "4"]
-        history = [*prefix, {"role": "user", "content": content}, *suffix]
-        second = invoke(*args, "--messages", json.dumps(history))
-    assert second.exit_code == 0, second.output
-    assert requests[1]["messages"] == requests[0]["messages"] + suffix
+    second = invoke(
+        *args, "--messages", json.dumps([{"role": "user", "content": content}, *suffix])
+    )
+    assert second.exit_code == 0 and json.loads(second.stdout)["result"]["answer"] == "one"
+    assert backend[1]["messages"] == backend[0]["messages"] + suffix
     if source == "sampled":
         observed = json.loads(second.stdout)["result"]["effective"]
         for field in ("sent_frame_indices", "sent_timestamps"):
             assert observed[field] == reply["effective"][field] and observed[field]
-        assert "media_io_kwargs" not in requests[1]
+        assert "media_io_kwargs" not in backend[1]
     elif source != "text":
         assert (
-            requests[1]["media_io_kwargs"]
-            == requests[0]["media_io_kwargs"]
-            == {"video": {"fps": 4}}
+            backend[0]["media_io_kwargs"] == backend[1]["media_io_kwargs"] == {"video": {"fps": 4}}
         )
         assert json.loads(second.stdout)["result"]["requested_fps"] == 4
-    assert json.loads(second.stdout)["result"]["answer"] == "finished"
+
+
+def test_only_structured_user_media_is_read(backend, runtime, tmp_path):
+    image = tmp_path / "render.png"
+    image.write_bytes(b"abc")
+    block = {"type": "image_url", "image_url": {"url": str(image), "detail": "low"}}
+    history = [{"role": role, "content": [block]} for role in ("assistant", "tool", "user")]
+    history.append({"role": "user", "content": str(image)})
+    asyncio.run(Context(runtime).vlm.chat(messages=history))
+    sent = backend[0]["messages"]
+    assert sent[:2] == history[:2] and sent[3] == history[3]
+    assert sent[2]["content"][0]["image_url"] == {
+        "url": "data:image/png;base64,YWJj",
+        "detail": "low",
+    }
+    assert block["image_url"]["url"] == str(image)
+
+
+@pytest.mark.parametrize("data", ["data:image/png;base64,YQ%3D%3D", "data:image/png,%61"])
+def test_inline_budget_is_shared_across_history_and_shorthand(
+    backend, invoke, tmp_path, monkeypatch, data
+):
+    from cosmos_toolkit import media
+
+    monkeypatch.setattr(media, "MAX_INLINE_BYTES", 3)
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"ab")
+    image = {"type": "image_url", "image_url": {"url": data}}
+    remote = {"type": "video_url", "video_url": {"url": "https://example.test/a.mp4"}}
+    history = [{"role": "user", "content": [image, remote]}]
+    args = ["vlm", "--messages", json.dumps(history), "--video", str(clip)]
+    assert invoke(*args).exit_code == 0 and backend[0]["messages"][:1] == history
+    clip.write_bytes(b"abc")
+    assert invoke(*args).exit_code == 2 and len(backend) == 1
 
 
 @pytest.mark.parametrize("profile", ["openai", "vllm", "cosmos_reason_nim"])
@@ -260,31 +246,20 @@ def test_sampled_frames_match_request_order(backend, invoke, profile):
     pytest.importorskip("av")
     clip = Path(__file__).resolve().parents[2] / "assets/demos/mp4/physics_newton_cradle.mp4"
     tools = [{"type": "function", "function": {"name": "inspect_scene"}}]
-    result = invoke(
-        "vlm",
-        "--backend",
-        profile,
-        "--video",
-        str(clip),
-        "--fps",
-        "4",
-        "--sample-locally",
-        "--tools",
-        json.dumps(tools),
-        "--prompt",
-        "Describe.",
-    )
+    video = {"type": "video_url", "video_url": {"url": str(clip)}}
+    text = {"type": "text", "text": "Describe."}
+    history = [{"role": "user", "content": "Inspect."}, {"role": "user", "content": [video, text]}]
+    flags = ["--backend", profile, "--fps", "4", "--sample-locally", "--tools", json.dumps(tools)]
+    result = invoke("vlm", *flags, "--messages", json.dumps(history))
     assert result.exit_code == 0, result.output
     observed = json.loads(result.stdout)["result"]["effective"]
     indices, times = list(range(0, 50, 6)), [n / 4 for n in range(9)]
     assert observed["sent_frame_indices"] == indices and observed["sent_timestamps"] == times
     assert observed["fps"] is None and "media_io_kwargs" not in backend[0]
     assert backend[0]["tools"] == tools
-    blocks = backend[0]["messages"][0]["content"]
-    assert len(blocks) == 2 * len(indices) + 1 and blocks[-1] == {
-        "type": "text",
-        "text": "Describe.",
-    }
+    assert backend[0]["messages"][0] == history[0]
+    blocks = backend[0]["messages"][1]["content"]
+    assert len(blocks) == 2 * len(indices) + 1 and blocks[-1] == text
     for n, (idx, seconds) in enumerate(zip(indices, times, strict=True)):
         assert blocks[2 * n] == {"type": "text", "text": f"Frame {idx} at {seconds:.6f} s"}
         block = blocks[2 * n + 1]
@@ -305,4 +280,25 @@ def test_invalid_sampling_is_rejected_before_request(backend, invoke, tmp_path, 
         (str(tmp_path / "empty.mp4"), ["--fps", "4"]),
     ]:
         assert invoke("vlm", "--video", source, "--sample-locally", *flags).exit_code == 2
+    block = {"type": "video_url", "video_url": {"url": "other.mp4"}}
+    history = [{"role": "user", "content": [block]}]
+    flags = ["--sample-locally", "--fps", "4", "--video", "one.mp4"]
+    result = invoke("vlm", *flags, "--messages", json.dumps(history))
+    assert result.exit_code == 2 and "exactly one" in result.output
     assert not backend
+
+
+def test_sampled_and_inline_media_share_budget(backend, invoke, monkeypatch):
+    from cosmos_toolkit import media, video_processing
+
+    frame = video_processing.Sample(0, 0.0, b"ab")
+    monkeypatch.setattr(video_processing, "sample_frames", lambda path, fps: iter([frame]))
+    monkeypatch.setattr(media, "MAX_INLINE_BYTES", 2)
+    flags = ["--video", "clip.mp4", "--fps", "1", "--sample-locally"]
+    result = invoke("vlm", *flags, "--image", "data:image/png,x")
+    assert result.exit_code == 2 and "64 MiB" in result.output and not backend
+    remote = {"type": "video_url", "video_url": {"url": "https://media.example/second.mp4"}}
+    history = [{"role": "user", "content": [remote]}]
+    result = invoke("vlm", *flags, "--backend", "vllm", "--messages", json.dumps(history))
+    assert result.exit_code == 0 and backend[0]["messages"][:1] == history
+    assert backend[0]["media_io_kwargs"] == {"video": {"fps": 1}}

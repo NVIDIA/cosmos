@@ -122,53 +122,36 @@ sets the HTTP timeout in seconds (default 120). When a backend rejects a request
 the JSON error includes the HTTP status and up to 512 characters of its message
 when available.
 
-For video, pass a local MP4 path or an HTTP(S) URL:
-
-```bash
-cosmos vlm --video assets/demos/mp4/physics_newton_cradle.mp4 --prompt "Which ball moves first?"
-cosmos vlm --video "$VIDEO_URL" --prompt "Which ball moves first?"
-```
-
-`ctx.media.resolve` reads a local image or video in place and encodes it for the
-request. The inline limit is 64 MiB per file. HTTP(S) URLs pass through to the
-backend, which must be able to retrieve them. `--image` accepts the same input forms.
-Tools can call `await ctx.vlm.chat(video=path_or_url, prompt=question)`.
-
-When sending a whole video, the default `openai` profile uses the endpoint's sampling
-defaults. To request a rate, select the corresponding deployment with `--backend vllm`
-or `--backend cosmos_reason_nim`. Both send `media_io_kwargs.video.fps`.
+Use `--image` or `--video` with a local path or an HTTP(S) URL. Tools can call
+`await ctx.vlm.chat(video=path_or_url, prompt=question)`. `ctx.media.resolve`
+reads local files in place. The request can inline up to 64 MiB of media.
+HTTP(S) URLs pass through and must be reachable from the backend.
 
 ```bash
 cosmos vlm --backend vllm --fps 4 --video assets/demos/mp4/physics_newton_cradle.mp4 --prompt "Which ball moves first?"
+cosmos vlm --video "$VIDEO_URL" --prompt "Which ball moves first?"
 ```
 
-`requested_fps` records the request. The backend can report actual frame count,
-FPS and timestamps in a top-level `effective` object. Omitted values are null
-and listed in `effective.not_reported`. In live tests, both vLLM
-(`nvidia/Cosmos3-Nano`) and NIM (`nvidia/cosmos3-nano-reasoner`) returned
-null for all three observations with both local and HTTPS video inputs.
+The `openai` profile uses the endpoint's default sampling rate. The `vllm` and
+`cosmos_reason_nim` profiles send explicit `--fps` as `media_io_kwargs.video.fps`.
+`requested_fps` records the request. Actual frame count, FPS and timestamps come
+from the backend's `effective` object. Omitted values are null and named in
+`effective.not_reported`.
 
-Use `--tools` to pass a JSON array of function definitions in the OpenAI Chat Completions format.
-The result includes `tool_calls` with the call ID, function name and JSON argument string.
-The caller decides which functions to run and can pass their results back in
-`--messages`. A turn that only requests a tool has `answer: null`.
+Pass OpenAI Chat Completions function definitions in `--tools`. Each returned `tool_calls`
+entry carries an ID, a name and JSON arguments for the caller to execute. A tool-only reply
+has `answer: null`. Append the assistant message and matching tool results to `--messages`.
+User `image_url.url` and `video_url.url` fields accept local paths anywhere in the history.
+Repeat the backend and sampling flags. HTTP(S) and data URLs pass through unchanged.
+Cosmos never reads paths from text, assistant messages or tool results.
 
-For a video URL already in `--messages`, repeat the original backend and `--fps`.
-For a local file, repeat the original prompt, file and sampling flags. Pass the
-assistant message containing the returned `tool_calls` and the matching `tool`
-result messages as a JSON array in `--messages-after`. Any prior `--messages`
-come first. For example, with that array in `TOOL_EXCHANGE`, run:
-
-```bash
-cosmos vlm --backend vllm --video clip.mp4 --fps 4 --prompt "Which ball moves?" \
-  --messages-after "$TOOL_EXCHANGE"
-```
-
-Install `cosmos-toolkit[video]` for local decoding. With a local video,
-`--sample-locally --fps 4` sends timestamped JPEGs selected using the source
-frame presentation times. The source indices and times in seconds are returned
-in `effective.sent_frame_indices` and `effective.sent_timestamps`. Backend
-sampling fields still report only observations from the server.
+Install `cosmos-toolkit[video]` to use `--sample-locally --fps 4`. Exactly one
+local video in the request is replaced in place by timestamped JPEGs. Its frame
+indices and times (seconds) are recorded in `effective.sent_frame_indices` and
+`effective.sent_timestamps`. Other video URLs stay in the request and use the backend sampling rate selected by `--fps`.
+In live tests both vLLM (`nvidia/Cosmos3-Nano`) and NIM
+(`nvidia/cosmos3-nano-reasoner`) omitted frame count, fps and timestamps for
+whole local and HTTPS videos.
 
 ## Agent guide
 
