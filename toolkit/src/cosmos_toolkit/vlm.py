@@ -3,6 +3,7 @@
 """The shared single-turn chat client and its built-in tool."""
 
 from collections.abc import Callable
+from copy import deepcopy
 from functools import cached_property
 from typing import Any, Literal
 
@@ -39,9 +40,6 @@ class ChatInput(Empty):
     video: str | None = Field(None, min_length=1, description="Local video path or HTTP(S) URL")
     fps: PositiveInt | None = Field(None, description="Requested video sampling rate in frames/s")
     messages: list[dict[str, Any]] = Field(default_factory=list)
-    messages_after: list[dict[str, Any]] = Field(
-        default_factory=list, description="Messages to send after the prompt and media turn"
-    )
     tools: list[FunctionTool] = Field(default_factory=list)
 
 
@@ -109,13 +107,21 @@ def _backend_error(response: httpx.Response, key: str) -> ToolkitError:
     )
 
 
-def _has_user_video(messages: list[dict]) -> bool:
-    for message in messages:
+def _user_media(history, budget):
+    for message in history:
         content = message.get("content")
-        if message.get("role") == "user" and isinstance(content, list):
-            if any(isinstance(part, dict) and part.get("type") == "video_url" for part in content):
-                return True
-    return False
+        if not isinstance(content, list):
+            continue
+        for index, block in enumerate(content):
+            tag = block.get("type") if isinstance(block, dict) else None
+            if tag not in ("image_url", "video_url") or not isinstance(block.get(tag), dict):
+                continue
+            url = block[tag].get("url")
+            if isinstance(url, str):
+                if url[:5].lower() == "data:":
+                    budget.count_data_url(url)
+                if message.get("role") == "user":
+                    yield content, index, tag, url
 
 
 class VlmClient:
@@ -142,38 +148,36 @@ class VlmClient:
             )
         except ValidationError:
             raise ToolkitError("invalid_input", "Invalid chat input", 2) from None
-        if (
-            turn.fps is not None
-            and not turn.video
-            and not _has_user_video(turn.messages + turn.messages_after)
-        ):
-            raise ToolkitError("invalid_input", "Sampling FPS requires a video", 2)
-        if not (turn.messages or turn.prompt or turn.image or turn.video or turn.messages_after):
+        history = [deepcopy(message) for message in turn.messages]
+        content = []
+        for kind, source in (("image", turn.image), ("video", turn.video)):
+            if source:
+                if media.scheme(source) not in ("", "http", "https", "data"):
+                    raise ToolkitError("invalid_input", "Expected a local path or HTTP(S) URL", 2)
+                tag = f"{kind}_url"
+                content.append({"type": tag, tag: {"url": source}})
+        if turn.prompt:
+            content.append({"type": "text", "text": turn.prompt})
+        if content:
+            history.append({"role": "user", "content": content})
+        if not history:
             raise ToolkitError("invalid_input", "Supply a prompt, media or chat messages", 2)
+        budget = media.InlineBudget()
+        parts = list(_user_media(history, budget))
+        videos = [url for _, _, tag, url in parts if tag == "video_url"]
+        if turn.fps is not None and not videos:
+            raise ToolkitError("invalid_input", "Sampling FPS requires a video", 2)
         if settings is None:
             settings = self.settings
-        content = []
-        if turn.image:
-            content.append(
-                {"type": "image_url", "image_url": {"url": media.resolve(turn.image, "image")}}
-            )
         if turn.fps is not None and settings.backend == "openai":
             raise ToolkitError(
                 "invalid_input",
-                "The openai profile uses the endpoint's default sampling rate. To set --fps, "
-                "select --backend vllm or --backend cosmos_reason_nim for your deployment.",
+                "For server-side --fps, select --backend vllm or --backend cosmos_reason_nim.",
                 2,
             )
-        if turn.video:
-            content.append(
-                {"type": "video_url", "video_url": {"url": media.resolve(turn.video, "video")}}
-            )
-        if turn.prompt:
-            content.append({"type": "text", "text": turn.prompt})
-        history = list(turn.messages)
-        if content:
-            history.append({"role": "user", "content": content})
-        history.extend(turn.messages_after)
+        for blocks, index, tag, url in parts:
+            if not media.scheme(url):
+                blocks[index][tag]["url"] = media.resolve(url, tag.removesuffix("_url"), budget)
         body = {"model": settings.model, "messages": history}
         if turn.tools:
             body["tools"] = [tool.model_dump(exclude_none=True) for tool in turn.tools]
