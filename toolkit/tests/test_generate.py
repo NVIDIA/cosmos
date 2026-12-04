@@ -43,3 +43,63 @@ def test_image2video(invoke, monkeypatch, runtime, tmp_path, remote):
     assert Path(media["path"]).read_bytes() == video and media["request_id"] == "r1"
     assert media["model"] is None
     assert media["effective"]["fps"] is None and "fps" in media["effective"]["not_reported"]
+
+
+@pytest.mark.parametrize(
+    "action,control,with_video",
+    [
+        ("predict", None, False),
+        ("predict", None, True),
+        ("transfer", "edge", True),
+        ("transfer", "blur", True),
+        ("transfer", "wsm", True),
+    ],
+)
+def test_video_actions(invoke, tmp_path, monkeypatch, action, control, with_video):
+    from email import policy
+    from email.parser import BytesParser
+
+    source = tmp_path / "scene.mp4"
+    source.write_bytes(b"source")
+    control_path = tmp_path / "control.mp4"
+    control_path.write_bytes(b"control")
+    args = ["generate", action, "--prompt", "gently tilt", "--num-frames", "17"]
+    if with_video:
+        args += ["--video", str(source)]
+    if control:
+        args += ["--control", control, "--resolution", "256"]
+    if control == "wsm":
+        assert invoke(*args).exit_code == 2
+        args += ["--control-video", str(control_path)]
+
+    def serve(req):
+        header = f"Content-Type: {req.headers['content-type']}\r\n\r\n".encode()
+        parts = BytesParser(policy=policy.default).parsebytes(header + req.content)
+        data = {
+            p.get_param("name", header="Content-Disposition"): p.get_payload(decode=True)
+            for p in parts.iter_parts()
+        }
+        assert data.pop("model") == b"test" and data.pop("prompt") == b"gently tilt"
+        assert data.pop("num_frames") == b"17"
+        if with_video:
+            assert data.pop("input_reference") == b"source"
+        if control:
+            options = json.loads(data.pop("extra_params"))
+            assert options.pop("resolution") == "256"
+            assert options == ({} if control == "wsm" else {control: True})
+        if control == "wsm":
+            assert (
+                data.pop("control_reference") == b"control" and data.pop("control_type") == b"wsm"
+            )
+        assert not data
+        return httpx.Response(
+            200, content=b"\x00\x00\x00\x18ftypisom", headers={"Content-Type": "video/mp4"}
+        )
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(serve), **kw)
+    )
+    reply = invoke(*args, "--endpoint", "https://model.example/v1/videos/sync", "--model", "test")
+    assert reply.exit_code == 0, reply.output
+    assert json.loads(reply.stdout)["result"]["bytes"] == 12
