@@ -4,13 +4,12 @@
 
 from __future__ import annotations
 
-import contextlib
-import sys
+import math
 from typing import Any, get_args
 
 from pydantic import BaseModel, SecretBytes, SecretStr, ValidationError
 
-from .contracts import Context, Empty, Tool, ToolkitError
+from .contracts import Empty, Tool, ToolkitError
 from .discovery import resolve
 from .runtime import Runtime
 
@@ -86,9 +85,21 @@ async def execute(
     action_name: str = "",
     inputs: dict[str, Any] | None = None,
     settings: dict[str, Any] | None = None,
+    *,
+    asynchronous: bool = False,
+    idempotency_key: str | None = None,
+    timeout: float | None = None,
 ) -> Any:
     """The only execution pipeline: resolve, validate, bind settings, await, validate output."""
+    from .execution import CURRENT_JOB, LAST_JOB, action_signature, launch, run_job
+
+    LAST_JOB.set(None)
+    if timeout is not None and (not math.isfinite(timeout) or timeout <= 0):
+        raise ToolkitError("invalid_input", "Timeout must be finite and positive", 2)
     tool = resolve(runtime, tool_name)
+    timeout = timeout if timeout is not None else tool.default_timeout
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise ToolkitError("plugin_contract", "Tool default_timeout must be finite and positive", 3)
     action = tool.commands().get(action_name)
     if action is None:
         raise ToolkitError("not_found", f"No action {action_name!r} on {tool_name!r}", 5)
@@ -107,18 +118,33 @@ async def execute(
         fields = ", ".join(".".join(map(str, e["loc"])) for e in exc.errors())
         raise ToolkitError("invalid_input", f"Invalid input fields: {fields}", 2) from exc
     bound = runtime.settings(tool, settings)
-    try:
-        with contextlib.redirect_stdout(sys.stderr):
-            output = await action.run(Context(runtime), parsed, bound)
-        if not isinstance(output, action.Output):
-            raise ToolkitError("output_contract", "Tool did not return its declared Output model")
-        # Catch model_construct/unchecked mutations and invalid output before serialization.
-        output = action.Output.model_validate(
-            output.model_dump(mode="python"), by_name=True, by_alias=False
-        )
-        return public(output)
-    except ToolkitError:
-        raise
-    except (Exception, SystemExit) as exc:
-        # Exceptions may contain credentials; a plugin controls its own diagnostic stderr.
-        raise ToolkitError("execution", f"Tool execution failed ({type(exc).__name__})") from exc
+    parent = CURRENT_JOB.get()
+    job, created = runtime.jobstore.create(
+        tool_name + ("." + action_name if action_name else ""),
+        {
+            "tool": tool_name,
+            "action": action_name,
+            "inputs": public(parsed),
+            "settings": runtime.snapshot_settings(tool, bound),
+            "definition": action_signature(action),
+        },
+        key=idempotency_key,
+        parent_id=parent.job_id if parent else None,
+        timeout=timeout,
+    )
+    if created:
+        from .tracing import Trace
+
+        Trace(runtime.home, job).event("job_submitted")
+        job = launch(runtime, job) if asynchronous else await run_job(runtime, job, tool, action)
+    record = runtime.jobstore.record(job.job_id)
+    job = runtime.jobstore.get(job.job_id)
+    LAST_JOB.set(record)
+    if job.status == "running" or (asynchronous and job.status == "completed"):
+        return record
+    if job.status != "completed":
+        error = job.error or {"code": job.status, "message": "Job stopped", "exit_code": 1}
+        exc = ToolkitError(error["code"], error["message"], error.get("exit_code", 1))
+        exc.job = record
+        raise exc
+    return job.result
