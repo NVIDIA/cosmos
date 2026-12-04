@@ -87,3 +87,20 @@ def test_external_tool_can_call_vlm(backend, invoke, disk):
     assert backend[0]["messages"] == [
         {"role": "user", "content": [{"type": "text", "text": "hello"}]}
     ]
+
+
+@pytest.mark.parametrize("kind", ["env", "file"])
+def test_cli_restores_configured_vlm_key(kind, backend, invoke, runtime, monkeypatch, tmp_path):
+    monkeypatch.delenv("COSMOS_VLM_API_KEY")
+    if kind == "env":
+        monkeypatch.setenv("CUSTOM_VLM_KEY", "test-secret")
+        reference = {"env": "CUSTOM_VLM_KEY"}
+    else:
+        path = tmp_path / "vlm-key"
+        path.write_text("test-secret\n")
+        reference = {"file": str(path)}
+    runtime.save(Config(settings={"vlm": {"api_key": reference}}))
+    reply = invoke("vlm", "--prompt", "hello")
+    assert reply.exit_code == 0, reply.output
+    assert backend and json.loads(reply.stdout)["job"]["status"] == "completed"
+    assert "test-secret" not in reply.stdout
