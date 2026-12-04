@@ -62,8 +62,13 @@ To edit a local or HTTPS image, configure an editing model and its full
 `/v1/images/edits` endpoint. The action defaults to the image edits protocol.
 
 ```bash
-cosmos generate image-edit --image photo.jpg --prompt "Turn the background blue." --output edited.png
+cosmos generate image-edit --backend openai.images.edits --endpoint "$EDIT_ENDPOINT" --model "$EDIT_MODEL" \
+  --image photo.jpg --prompt "Turn the background blue." --output edited.png
+cosmos generate image2video --backend openai.video.sync --endpoint "$VIDEO_ENDPOINT" --model "$VIDEO_MODEL" \
+  --image edited.png --prompt "The camera moves forward." --output scene.mp4
 ```
+
+All Generate actions share the configured endpoint, backend and model. Set the video deployment as the default and override the editing deployment on individual calls. If the deployments use different credentials, set `COSMOS_GENERATE_API_KEY` for each command. In `config.json`, `settings.generate.api_key` accepts `{"env": "MODEL_KEY"}` or `{"file": "/run/secrets/model-key"}`.
 
 ## Harness skill
 
@@ -135,8 +140,8 @@ should do no backend or network work. A plugin is trusted Python code, not sandb
 Successful commands return their output directly under `result`.
 
 Exit codes are 0 success, 1 execution/installer failure, 2 invalid input, 3
-configuration/contract/conflict, 4 unreachable service or executable, 5 missing
-plugin/action, 6 invalid catalog, 9 execution timeout, and 130 cancellation. `jobs wait --timeout`
+configuration/contract/conflict/invalid catalog, 4 unreachable service or executable, 5 missing
+plugin/action, 9 execution timeout, and 130 cancellation. `jobs wait --timeout`
 exits 4 without cancelling work. An uncertain backend outcome is recorded as `unknown`. Errors include a stable
 string `code` for finer distinctions.
 
@@ -340,7 +345,8 @@ hyphens with underscores. Input/settings field names must not overlap; `json`,
 `settings_json`, `human`, `help`, `check`, `probe`, `asynchronous`, `idempotency_key`
 and `timeout` are reserved by the CLI. Mark credentials as Pydantic
 `SecretStr`/`SecretBytes`. Secret settings have no CLI flags and cannot be passed
-through JSON overrides; use configuration or environment. Typed secrets in
+through JSON overrides. In config.json use a reference such as `{"env":"MODEL_KEY"}`
+or `{"file":"/run/secrets/model-key"}`. A literal credential exits with status 3. Typed secrets in
 outputs are redacted, but plugin authors must not embed credentials in plain
 strings or their own stderr diagnostics.
 

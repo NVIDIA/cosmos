@@ -3,23 +3,24 @@
 """Generate media through a configured Cosmos backend."""
 
 import json
-import os
 from collections.abc import AsyncIterator
 from contextlib import ExitStack, asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import httpx
-from pydantic import Field, HttpUrl, PositiveInt, model_validator
+from pydantic import Field, HttpUrl, PositiveInt, SecretStr, model_validator
 
-from .async_video import check_status, open_video
+from .async_video import open_video
 from .contracts import Action, Context, Empty, Tool, ToolkitError
+from .generate_http import check_status, endpoint_headers
 from .image_edits import EditImage, edit_response
 from .outputs import MediaOutput, save_media, source_file
 
 
 class Settings(Empty):
     endpoint: HttpUrl
+    api_key: SecretStr | None = None
     model: str = Field(min_length=1)
     backend: Literal["openai.video.sync", "openai.video.async", "openai.images.edits"] | None = None
     video_url_mode: Literal["upload", "reference"] = "upload"
@@ -117,26 +118,19 @@ async def video_request(ctx, inputs, settings):
         yield fields, files
 
 
-def endpoint_headers(accept: str) -> dict[str, str]:
-    headers = {"Accept": accept}
-    if key := os.getenv("COSMOS_GENERATE_API_KEY"):
-        headers["Authorization"] = f"Bearer {key}"
-    return headers
-
-
 async def generate_video(
     ctx: Context, inputs: ImageToVideo | Predict | Transfer, settings: Settings
 ) -> Generated:
     if settings.backend == "openai.images.edits":
         raise ToolkitError("invalid_input", "Video actions require a video backend", 2)
-    headers = endpoint_headers("video/mp4")
+    headers = endpoint_headers("video/mp4", settings.api_key)
     try:
         async with httpx.AsyncClient(timeout=None) as client:
             async with video_request(ctx, inputs, settings) as (fields, files):
                 async with open_video(ctx, client, settings, fields, files, headers) as video:
                     response, request_id, model, observed = video
-                    check_status(response)
                     status = response.status_code
+                    await check_status(response, settings.api_key)
                     mime = response.headers.get("content-type", "").split(";")[0].strip().lower()
                     if status != 200 or mime != "video/mp4":
                         raise ToolkitError("backend_error", f"Expected MP4 (HTTP {status})", 6)
@@ -163,10 +157,10 @@ async def image_edit(ctx: Context, inputs: EditImage, settings: Settings) -> Gen
         path = await source_file(ctx, inputs.image, "image")
         if inputs.output and inputs.output.expanduser().resolve() == path.resolve():
             raise ToolkitError("invalid_input", "Input and output must be different files", 2)
-        headers = endpoint_headers("application/json")
+        headers = endpoint_headers("application/json", settings.api_key)
         async with httpx.AsyncClient(timeout=None, headers=headers) as client:
             chunks, mime, model, request_id, observed = await edit_response(
-                ctx, client, str(settings.endpoint), settings.model, path, inputs
+                ctx, client, settings, path, inputs
             )
             effective = Effective.model_validate(observed)
             media = await save_media(

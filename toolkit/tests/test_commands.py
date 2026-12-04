@@ -342,3 +342,45 @@ def test_numeric_environment_secret_is_kept_as_text(disk, invoke, monkeypatch):
     )
     monkeypatch.setenv("COSMOS_ECHO_TOKEN", "123")
     assert body(invoke("echo", "--text", "x")) == {"text": "valid"}
+
+
+@pytest.mark.parametrize(
+    "kind", ["literal", "env", "file", "missing", "overridden", "literal-override"]
+)
+@pytest.mark.parametrize("binary", [False, True])
+def test_config_secret_references(runtime, tmp_path, monkeypatch, kind, binary):
+    from pydantic import SecretBytes, SecretStr, create_model
+
+    from cosmos_toolkit import ToolkitError
+    from cosmos_toolkit.runtime import Config
+
+    secret = SecretBytes if binary else SecretStr
+
+    class Credentials(Tool):
+        name = "credentials"
+        Settings = create_model("Credentials", key=(secret | None, None))
+
+    ref_file = tmp_path / "key"
+    ref_file.write_bytes(b"file-value\n")
+    monkeypatch.setenv("TEST_MODEL_KEY", "env-value")
+    monkeypatch.delenv("COSMOS_CREDENTIALS_KEY", raising=False)
+    if kind in ("overridden", "literal-override"):
+        monkeypatch.setenv("COSMOS_CREDENTIALS_KEY", "override-value")
+    reference = {
+        "literal": "test-credential",
+        "literal-override": "test-credential",
+        "env": {"env": "TEST_MODEL_KEY"},
+        "file": {"file": str(ref_file)},
+        "overridden": {"file": str(tmp_path / "absent")},
+        "missing": {"file": str(tmp_path / "absent")},
+    }[kind]
+    runtime.save(Config(settings={"credentials": {"key": reference}}))
+    if kind in ("literal", "literal-override", "missing"):
+        with pytest.raises(ToolkitError) as failure:
+            runtime.settings(Credentials(), {})
+        assert (failure.value.code, failure.value.exit_code) == ("configuration", 3)
+        assert "test-credential" not in str(failure.value)
+    else:
+        expected = {"file": "file-value", "env": "env-value", "overridden": "override-value"}[kind]
+        value = runtime.settings(Credentials(), {}).key.get_secret_value()
+        assert value == (expected.encode() if binary else expected)
