@@ -7,14 +7,13 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from functools import cached_property
-from typing import TYPE_CHECKING, Any, ClassVar, Protocol
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from pydantic import BaseModel, ConfigDict
 
 if TYPE_CHECKING:
-    from types import ModuleType
-
     from .runtime import Runtime
+    from .vlm import VlmClient
 
 API_VERSION = 1
 
@@ -22,18 +21,15 @@ API_VERSION = 1
 class ToolkitError(Exception):
     """An expected failure with a stable machine-readable code and process exit status."""
 
-    def __init__(self, code: str, message: str, exit_code: int = 1):
+    def __init__(self, code: str, message: str, exit_code: int = 1, *, details: dict | None = None):
         super().__init__(message)
         self.code = code
         self.exit_code = exit_code
+        self.details = details
 
 
 class Empty(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
-
-class VlmChat(Protocol):
-    async def chat(self, **turn: Any) -> Any: ...
 
 
 @dataclass(frozen=True)
@@ -41,21 +37,11 @@ class Context:
     runtime: Runtime
 
     @cached_property
-    def vlm(self) -> VlmChat:
-        """Get the configured VLM client for this invocation on first use."""
-        from .discovery import resolve
+    def vlm(self) -> VlmClient:
+        """The configured model client, shared within this invocation."""
+        from .vlm import VLM_TOOL, VlmClient
 
-        tool = resolve(self.runtime, "vlm")
-        create_client = getattr(tool, "create_client", None)
-        if not callable(create_client):
-            raise ToolkitError("plugin_contract", "The vlm tool must provide create_client", 3)
-        return create_client(self, self.runtime.settings(tool, {}))
-
-    @property
-    def media(self) -> ModuleType:
-        from . import media
-
-        return media
+        return VlmClient(self.runtime.settings(VLM_TOOL, {}))
 
 
 @dataclass(frozen=True)

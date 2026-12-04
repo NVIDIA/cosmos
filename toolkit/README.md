@@ -8,9 +8,7 @@ The `plugin` manager is itself a `Tool`: built-in and external commands share sc
 validation, settings resolution, async execution, JSON results and errors.
 
 Requires Python 3.11+ and Linux or macOS (management writes use POSIX file locks).
-The optional [VLM plugin](plugins/vlm/README.md) supplies the model client
-for both `cosmos vlm` and tools that call `ctx.vlm.chat(...)`.
-Workflows and job storage are outside the scope of the core package.
+The core includes single-turn VLM chat for the CLI and for registered tools.
 
 ## Start from this monorepo
 
@@ -102,9 +100,26 @@ should do no backend or network work. A plugin is trusted Python code, not sandb
 Successful commands return their output directly under `result`.
 
 Exit codes are 0 success, 1 execution/installer failure, 2 invalid input, 3
-configuration/contract/conflict, 4 unreachable service or executable, 5 missing
-plugin/action, 6 invalid catalog, and 130 cancellation. Errors include a stable
+configuration/contract/conflict/invalid catalog, 4 unreachable service or executable, 5 missing
+plugin/action, 6 backend error, 7 capacity, 9 timeout, and 130 cancellation. Errors include a stable
 string `code` for finer distinctions.
+
+## Single-turn model chat
+
+Set `COSMOS_VLM_ENDPOINT` to the full chat completions URL and `COSMOS_VLM_MODEL`
+to the served model ID. An authenticated endpoint uses `COSMOS_VLM_API_KEY` or a
+secret reference in `settings.vlm.api_key` in `config.json`.
+
+```bash
+cosmos vlm --prompt "Describe a Newton’s cradle."
+cosmos vlm --messages '[{"role":"user","content":"Describe a Newton’s cradle."}]' --timeout 300
+```
+
+Tools can call `reply = await ctx.vlm.chat(prompt="Describe a Newton’s cradle.")` and
+read `reply.answer`. Both entry points use the same client. `COSMOS_VLM_TIMEOUT`
+sets the HTTP timeout in seconds (default 120). When a backend rejects a request,
+the JSON error includes the HTTP status and up to 512 characters of its message
+when available.
 
 ## Agent guide
 
@@ -305,7 +320,8 @@ Names use lowercase letters, digits and hyphens; environment names replace
 hyphens with underscores. Input/settings field names must not overlap; `json`,
 `settings_json`, `human`, and `help` are reserved by the CLI. Mark credentials as Pydantic
 `SecretStr`/`SecretBytes`. Secret settings have no CLI flags and cannot be passed
-through JSON overrides; use configuration or environment. Typed secrets in
+through JSON overrides. In config.json use a reference such as `{"env":"MODEL_KEY"}`
+or `{"file":"/run/secrets/model-key"}`. A literal credential exits with status 3. Typed secrets in
 outputs are redacted, but plugin authors must not embed credentials in plain
 strings or their own stderr diagnostics.
 

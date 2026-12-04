@@ -15,19 +15,6 @@
       "path": "toolkit/examples/guide",
       "manifest": "toolkit/examples/guide/src/cosmos_guide/cosmos-plugin.toml",
       "manifest_sha256": "fae7f1071cf7a147316a30ebef1664697f78280ed8be812968a2425e4065a797"
-    },
-    {
-      "name": "vlm",
-      "summary": "Chat over text, images or videos and return model-requested tool calls",
-      "distribution": "cosmos-vlm",
-      "requires_toolkit": ">=0.1,<0.2",
-      "listed": true,
-      "tools": {
-        "vlm": "cosmos_vlm:Vlm"
-      },
-      "path": "toolkit/plugins/vlm",
-      "manifest": "toolkit/plugins/vlm/src/cosmos_vlm/cosmos-plugin.toml",
-      "manifest_sha256": "386e802ade7cd1d3344b1433cee57d765e473de51b778290b039661fa5356f35"
     }
   ]
 }

@@ -6,13 +6,13 @@ from __future__ import annotations
 
 import contextlib
 import sys
-from typing import Any, get_args
+from typing import Any
 
 from pydantic import BaseModel, SecretBytes, SecretStr, ValidationError
 
 from .contracts import Context, Empty, Tool, ToolkitError
 from .discovery import resolve
-from .runtime import Runtime
+from .runtime import Runtime, secret_type
 
 
 class ActionDescription(Empty):
@@ -27,16 +27,6 @@ class ToolDescription(Empty):
     api_version: int
     settings_schema: dict[str, Any]
     actions: dict[str, ActionDescription]
-
-
-def secret_type(annotation: Any, seen: frozenset[type] = frozenset()) -> bool:
-    if annotation in (SecretStr, SecretBytes):
-        return True
-    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
-        return annotation not in seen and any(
-            secret_type(f.annotation, seen | {annotation}) for f in annotation.model_fields.values()
-        )
-    return any(secret_type(arg, seen) for arg in get_args(annotation))
 
 
 def public(value: Any) -> Any:

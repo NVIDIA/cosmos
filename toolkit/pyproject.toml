@@ -18,7 +18,6 @@ cosmos = "cosmos_toolkit.cli:main"
 
 [project.optional-dependencies]
 dev = ["pytest>=8,<10", "ruff>=0.9,<1"]
-video = ["av>=14", "pillow>=10"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/cosmos_toolkit"]
