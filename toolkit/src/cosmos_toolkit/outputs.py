@@ -65,27 +65,28 @@ async def _mp4_upload(chunks, declared):
 
 async def source_file(ctx: Context, source: str, kind: str) -> Path:
     """Open local media in place and place downloaded inputs in the current job directory."""
-    try:
-        url = httpx.URL(source)
-    except httpx.InvalidURL as exc:
-        raise ToolkitError("invalid_input", "Invalid media reference", 2) from exc
-    if not url.scheme:
-        path = Path(source).expanduser()
-        mime = mimetypes.guess_type(path.name)[0] or ""
-        if path.is_file() and mime.startswith(kind + "/"):
-            return path
-        raise ToolkitError("invalid_input", f"Expected a local {kind} file", 2)
-    if url.scheme not in {"http", "https"} or not url.host:
+    protocol = ctx.media.scheme(source)
+    if not protocol:
+        path, _ = ctx.media.local_file(source, kind)
+        return path
+    if protocol not in {"http", "https"}:
         raise ToolkitError("invalid_input", "Expected a local file or HTTP(S) URL", 2)
     # Model endpoint credentials must never be sent to the media host.
-    async with httpx.AsyncClient(follow_redirects=True) as client:
-        async with client.stream("GET", url) as response:
-            mime = response.headers.get("content-type", "").partition(";")[0].strip().lower()
-            chunks = response.aiter_bytes(chunk_size=65536)
-            if kind == "video" and mime in {"", "application/octet-stream", "video/mp4"}:
-                mime, chunks = "video/mp4", _mp4_upload(chunks, declared=mime == "video/mp4")
-            if response.status_code != 200 or not mime.startswith(kind + "/"):
-                raise ToolkitError("invalid_input", f"Could not retrieve the requested {kind}", 2)
-            name = f"input-{uuid4().hex}{mimetypes.guess_extension(mime) or ''}"
-            saved = await save_media(ctx, chunks, name=name, mime=mime, model=None, request_id=None)
-            return Path(saved.path)
+    try:
+        async with httpx.AsyncClient(follow_redirects=True) as client:
+            async with client.stream("GET", source) as response:
+                mime = response.headers.get("content-type", "").partition(";")[0].strip().lower()
+                chunks = response.aiter_bytes(chunk_size=65536)
+                if kind == "video" and mime in {"", "application/octet-stream", "video/mp4"}:
+                    mime, chunks = "video/mp4", _mp4_upload(chunks, declared=mime == "video/mp4")
+                if response.status_code != 200 or not mime.startswith(kind + "/"):
+                    raise ToolkitError(
+                        "invalid_input", f"Could not retrieve the requested {kind}", 2
+                    )
+                name = f"input-{uuid4().hex}{mimetypes.guess_extension(mime) or ''}"
+                saved = await save_media(
+                    ctx, chunks, name=name, mime=mime, model=None, request_id=None
+                )
+                return Path(saved.path)
+    except httpx.InvalidURL as exc:
+        raise ToolkitError("invalid_input", "Invalid media reference", 2) from exc
