@@ -6,6 +6,7 @@ from unittest.mock import Mock
 import httpx
 import pytest
 
+from cosmos_toolkit import ToolkitError
 from cosmos_toolkit.async_video import open_video
 from cosmos_toolkit.generate import Settings
 
@@ -75,3 +76,20 @@ def test_deadline_only_confirms_explicit_cancel(reply, confirmed):
     with pytest.raises(TimeoutError):
         asyncio.run(run())
     assert ctx.cancellation_confirmed.called == confirmed
+
+
+def test_failed_backend_job_preserves_poll_reason(monkeypatch):
+    async def immediate(_):
+        return None
+
+    def serve(request):
+        if request.method == "POST":
+            return httpx.Response(201, json={"id": "j", "status": "queued"})
+        return httpx.Response(
+            200, json={"status": "failed", "error": {"message": "Invalid frame count"}}
+        )
+
+    monkeypatch.setattr(asyncio, "sleep", immediate)
+    with pytest.raises(ToolkitError) as caught:
+        asyncio.run(submit(Mock(), serve))
+    assert caught.value.details == {"status": 200, "message": "Invalid frame count"}

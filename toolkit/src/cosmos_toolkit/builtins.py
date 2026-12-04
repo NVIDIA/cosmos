@@ -10,6 +10,6 @@ def builtin_tools() -> dict[str, Tool]:
     from .management import PLUGIN_TOOL
 
     return {
-        PLUGIN_TOOL.name: PLUGIN_TOOL,
         GENERATE_TOOL.name: GENERATE_TOOL,
+        PLUGIN_TOOL.name: PLUGIN_TOOL,
     }

@@ -117,11 +117,11 @@ class CatalogView:
 
 def parse(raw: bytes) -> Catalog:
     if len(raw) > MAX_INDEX_BYTES:
-        raise ToolkitError("catalog", "Catalog exceeds the 2 MiB limit", 6)
+        raise ToolkitError("catalog", "Catalog exceeds the 2 MiB limit", 3)
     try:
         return Catalog.model_validate_json(raw)
     except (ValueError, RecursionError) as exc:
-        raise ToolkitError("catalog", "Invalid catalog document", 6) from exc
+        raise ToolkitError("catalog", "Invalid catalog document", 3) from exc
 
 
 def default_source() -> str:
@@ -139,22 +139,22 @@ def fetch(url: str) -> bytes:
             with client.stream("GET", url) as response:
                 if response.is_redirect:
                     if "location" not in response.headers:
-                        raise ToolkitError("catalog", "Catalog redirect has no destination", 6)
+                        raise ToolkitError("catalog", "Catalog redirect has no destination", 3)
                     url = urljoin(url, response.headers["location"])
                     continue
                 if response.status_code != 200:
                     raise ToolkitError(
-                        "catalog", f"Catalog returned HTTP {response.status_code}", 6
+                        "catalog", f"Catalog returned HTTP {response.status_code}", 3
                     )
                 chunks: list[bytes] = []
                 size = 0
                 for chunk in response.iter_bytes():
                     size += len(chunk)
                     if size > MAX_INDEX_BYTES:
-                        raise ToolkitError("catalog", "Catalog exceeds the 2 MiB limit", 6)
+                        raise ToolkitError("catalog", "Catalog exceeds the 2 MiB limit", 3)
                     chunks.append(chunk)
                 return b"".join(chunks)
-    raise ToolkitError("catalog", "Too many catalog redirects", 6)
+    raise ToolkitError("catalog", "Too many catalog redirects", 3)
 
 
 def read(runtime: Runtime) -> CatalogView:
@@ -170,7 +170,7 @@ def read(runtime: Runtime) -> CatalogView:
             with path.open("rb") as stream:
                 raw = stream.read(MAX_INDEX_BYTES + 1)
         except OSError as exc:
-            raise ToolkitError("catalog", "Cannot read the local catalog", 6) from exc
+            raise ToolkitError("catalog", "Cannot read the local catalog", 3) from exc
         root = next((p for p in path.parents if (p / ".git").exists()), None)
         return CatalogView(parse(raw), str(path), root)
     try:
@@ -194,7 +194,7 @@ def read(runtime: Runtime) -> CatalogView:
                 "unreachable", "Catalog is unreachable and has no usable cache", 4
             ) from cached_error
     except (httpx.HTTPError, ValueError) as exc:
-        raise ToolkitError("catalog", "Cannot fetch the HTTPS catalog", 6) from exc
+        raise ToolkitError("catalog", "Cannot fetch the HTTPS catalog", 3) from exc
     catalog = parse(raw)
     try:
         atomic_write(cache, raw.decode("utf-8"))
@@ -212,14 +212,14 @@ def build(root: Path, repository: str, revision: str = "main") -> Catalog:
         if any(p.startswith(".") or p in {"dist", "build", "node_modules"} for p in relative.parts):
             continue
         if manifest_path.is_symlink() or not manifest_path.resolve().is_relative_to(root):
-            raise ToolkitError("catalog", "A catalog manifest must be a regular repository file", 6)
+            raise ToolkitError("catalog", "A catalog manifest must be a regular repository file", 3)
         manifest = read_manifest(manifest_path)
         if not manifest.listed:
             continue
         # A src-layout package stores its manifest below the package's pyproject.toml.
         package = next((p for p in manifest_path.parents if (p / "pyproject.toml").is_file()), None)
         if package is None or package == root or not package.is_relative_to(root):
-            raise ToolkitError("catalog", f"No package pyproject.toml for {relative}", 6)
+            raise ToolkitError("catalog", f"No package pyproject.toml for {relative}", 3)
         entries.append(
             CatalogEntry(
                 **manifest.model_dump(),
@@ -231,7 +231,7 @@ def build(root: Path, repository: str, revision: str = "main") -> Catalog:
     try:
         return Catalog(repository=repository, revision=revision, plugins=entries)
     except ValidationError as exc:
-        raise ToolkitError("catalog", "Invalid or duplicate catalog entries", 6) from exc
+        raise ToolkitError("catalog", "Invalid or duplicate catalog entries", 3) from exc
 
 
 def main() -> None:

@@ -2,21 +2,22 @@
 # SPDX-License-Identifier: OpenMDW-1.1
 """Generate media through a configured Cosmos backend."""
 
-import os
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import httpx
-from pydantic import Field, HttpUrl, PositiveInt
+from pydantic import Field, HttpUrl, PositiveInt, SecretStr
 
-from .async_video import check_status, open_video
+from .async_video import open_video
 from .contracts import Action, Context, Empty, Tool, ToolkitError
+from .generate_http import check_status, endpoint_headers
 from .outputs import MediaOutput, save_media, source_file
 
 
 class Settings(Empty):
     endpoint: HttpUrl
+    api_key: SecretStr | None = None
     model: str = Field(min_length=1)
     backend: Literal["openai.video.sync", "openai.video.async"] = "openai.video.sync"
 
@@ -62,9 +63,7 @@ async def mp4_chunks(response: httpx.Response) -> AsyncIterator[bytes]:
 async def image2video(ctx: Context, inputs: ImageToVideo, settings: Settings) -> Generated:
     fields = inputs.model_dump(exclude={"image", "output"}, exclude_none=True)
     fields["model"] = settings.model
-    headers = {"Accept": "video/mp4"}
-    if key := os.getenv("COSMOS_GENERATE_API_KEY"):
-        headers["Authorization"] = f"Bearer {key}"
+    headers = endpoint_headers("video/mp4", settings.api_key)
     try:
         async with httpx.AsyncClient(timeout=None) as client:
             path = await source_file(ctx, inputs.image, "image")
@@ -74,8 +73,8 @@ async def image2video(ctx: Context, inputs: ImageToVideo, settings: Settings) ->
                 files = {"input_reference": stream}
                 async with open_video(ctx, client, settings, fields, files, headers) as video:
                     response, request_id, model, observed = video
-                    check_status(response)
                     status = response.status_code
+                    await check_status(response, settings.api_key)
                     mime = response.headers.get("content-type", "").split(";")[0].strip().lower()
                     if status != 200 or mime != "video/mp4":
                         raise ToolkitError("backend_error", f"Expected MP4 (HTTP {status})", 6)
