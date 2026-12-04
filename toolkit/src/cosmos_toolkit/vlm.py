@@ -7,6 +7,7 @@ from typing import Any
 import httpx
 from pydantic import Field, HttpUrl, SecretStr, ValidationError
 
+from .backend_errors import backend_error
 from .contracts import Empty, ToolkitError
 
 
@@ -34,35 +35,6 @@ class Effective(Empty):
 class ChatOutput(Empty):
     answer: str
     effective: Effective
-
-
-def _backend_error(response: httpx.Response, key: str) -> ToolkitError:
-    try:
-        body = response.json()
-    except ValueError:
-        body = None
-    report = body.get("error", body) if isinstance(body, dict) else None
-    reason = ""
-    if isinstance(report, dict):
-        reason = str(report.get("code", ""))
-        report = report.get("message") or report.get("detail")
-    message = report if isinstance(report, str) else ""
-    normalized = (reason + " " + message).lower().replace("_", "").replace(" ", "")
-    capacity = (
-        response.status_code in {413, 429, 503}
-        or "outofmemory" in normalized
-        or reason.strip().lower() == "oom"
-        or message.strip().lower() == "oom"
-    )
-    details: dict[str, Any] = {"status": response.status_code}
-    if message:
-        details["message"] = (message.replace(key, "[REDACTED]") if key else message)[:512]
-    return ToolkitError(
-        "capacity" if capacity else "backend_error",
-        f"Model returned HTTP {response.status_code}",
-        7 if capacity else 6,
-        details=details,
-    )
 
 
 class VlmClient:
@@ -102,7 +74,7 @@ class VlmClient:
                     "backend_error", "Model request failed during transport", 6
                 ) from None
         if not response.is_success:
-            raise _backend_error(response, key)
+            raise backend_error(response, key)
         try:
             data = response.json()
             choice = data["choices"][0]
