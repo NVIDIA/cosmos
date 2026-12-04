@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import httpx
-from pydantic import Field, HttpUrl, PositiveInt, model_validator
+from pydantic import Field, HttpUrl, PositiveInt
 
 from .async_video import check_status, open_video
 from .contracts import Action, Context, Empty, Tool, ToolkitError
@@ -40,15 +40,9 @@ class Effective(Empty):
     fps: float | None = None
     resolution: str | None = None
     expanded_prompt: str | None = None
-
-    not_reported: list[str] = Field(default_factory=list)
-
-    @model_validator(mode="after")
-    def note_missing(self):
-        self.not_reported = [
-            name for name in type(self).model_fields if getattr(self, name) is None
-        ]
-        return self
+    not_reported: list[str] = Field(
+        default_factory=lambda observed: [name for name, value in observed.items() if value is None]
+    )
 
 
 class Generated(MediaOutput):

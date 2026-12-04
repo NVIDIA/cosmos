@@ -23,9 +23,8 @@ def test_image2video(invoke, monkeypatch, runtime, tmp_path, remote):
         assert req.url.path == "/v1/videos/sync"
         assert b'name="input_reference"' in req.content and image.read_bytes() in req.content
         assert b'name="fps"\r\n\r\n8' in req.content
-        return httpx.Response(
-            200, content=video, headers={"Content-Type": "video/mp4", "x-request-id": "r1"}
-        )
+        headers = {"Content-Type": "video/mp4", "x-request-id": "r1"}
+        return httpx.Response(200, content=video, headers=headers)
 
     client = httpx.AsyncClient
     monkeypatch.setattr(
