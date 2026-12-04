@@ -8,8 +8,8 @@ from pathlib import Path
 import httpx
 from pydantic import Field, PositiveInt
 
-from .async_video import check_status
 from .contracts import Empty, ToolkitError
+from .generate_http import check_status
 from .outputs import media_bytes
 
 
@@ -32,16 +32,17 @@ def image_type(data: bytes) -> str:
     raise ToolkitError("backend_error", "Expected a PNG, JPEG or WebP image", 6)
 
 
-async def edit_response(ctx, client, endpoint, model, path, inputs):
+async def edit_response(ctx, client, settings, path, inputs):
+    endpoint = str(settings.endpoint)
     fields = inputs.model_dump(exclude={"image", "output"}, exclude_none=True)
-    fields.update(model=model, response_format="b64_json", n=1)
+    fields.update(model=settings.model, response_format="b64_json", n=1)
     with path.open("rb") as stream:
         ctx.backend_request()
         response = await client.post(endpoint, data=fields, files={"image": stream})
     request_id = response.headers.get("x-request-id")
     if request_id:
         ctx.backend_request(request_id)
-    check_status(response)
+    await check_status(response, settings.api_key)
     try:
         body = response.json()
         item = body["data"][0]
@@ -60,9 +61,13 @@ async def edit_response(ctx, client, endpoint, model, path, inputs):
             ) or url.userinfo:
                 raise ValueError("External image URL")
             artifact = await client.get(url, follow_redirects=False)
-            check_status(artifact)
+            await check_status(artifact, settings.api_key)
             data = artifact.content
     except (IndexError, KeyError, ValueError, TypeError, AttributeError, httpx.InvalidURL) as exc:
-        raise ToolkitError("backend_error", "Invalid image from the edits endpoint", 6) from exc
+        raise ToolkitError(
+            "backend_error",
+            "Expected an image-edit response from the configured editing endpoint",
+            6,
+        ) from exc
     observed = {"expanded_prompt": item.get("revised_prompt")}
     return media_bytes(data), image_type(data), body.get("model"), request_id, observed

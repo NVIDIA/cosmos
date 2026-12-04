@@ -153,3 +153,17 @@ def test_reject_nim_errors_before_dispatch(native, tmp_path):
     for args in (["--size", "100x200"], ["--video", str(orig), "--output", str(orig)]):
         assert native(forbidden, "predict", "--prompt", "go", *args).exit_code == 2
     assert orig.read_bytes() == MP4
+
+
+def test_native_rejection_preserves_field_error(native):
+    def reject(req):
+        return httpx.Response(
+            422, json={"error": {"message": "Transfer needs 25 frames, got 17. test-key"}}
+        )
+
+    response = native(reject, "predict", "--prompt", "test")
+    assert response.exit_code == 6 and "test-key" not in response.stdout
+    assert json.loads(response.stdout)["error"]["details"] == {
+        "status": 422,
+        "message": "Transfer needs 25 frames, got 17. [REDACTED]",
+    }

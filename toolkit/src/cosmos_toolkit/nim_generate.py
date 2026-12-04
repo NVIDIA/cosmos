@@ -5,8 +5,8 @@
 import base64
 import re
 
-from .async_video import check_status
 from .contracts import ToolkitError
+from .generate_http import check_status, endpoint_headers
 from .image_edits import image_type
 from .outputs import source_file
 
@@ -47,13 +47,17 @@ async def media_ref(ctx, source, kind, output, *, reference=False, limit=None):
     return f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"
 
 
-async def infer(ctx, client, endpoint, headers, body, *, image=False):
+async def infer(ctx, client, settings, body, *, image=False):
     ctx.backend_request()
-    response = await client.post(str(endpoint), json=body, headers=headers)
+    response = await client.post(
+        str(settings.endpoint),
+        json=body,
+        headers=endpoint_headers("application/json", settings.api_key),
+    )
     request_id = response.headers.get("x-request-id") or response.headers.get("nvcf-reqid")
     if request_id:
         ctx.backend_request(request_id)
-    check_status(response)
+    await check_status(response, settings.api_key)
     try:
         if response.status_code != 200:
             raise ValueError("Expected synchronous completion")
