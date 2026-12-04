@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: OpenMDW-1.1
 """The shared single-turn chat client and its built-in tool."""
 
+from collections.abc import Callable
+from functools import cached_property
 from typing import Any, Literal
 
 import httpx
@@ -28,6 +30,8 @@ class ChatInput(Empty):
 
 
 class Effective(Empty):
+    """Observed details of a VLM call, including which values the backend did not report."""
+
     frame_count: int | None = None
     fps: float | None = None
     timestamps: list[float] | None = None
@@ -55,7 +59,12 @@ def _backend_error(response: httpx.Response, key: str) -> ToolkitError:
         report = report.get("message") or report.get("detail")
     message = report if isinstance(report, str) else ""
     normalized = (reason + " " + message).lower().replace("_", "").replace(" ", "")
-    capacity = response.status_code in {413, 429, 503} or "outofmemory" in normalized
+    capacity = (
+        response.status_code in {413, 429, 503}
+        or "outofmemory" in normalized
+        or reason.strip().lower() == "oom"
+        or message.strip().lower() == "oom"
+    )
     details: dict[str, Any] = {"status": response.status_code}
     if message:
         details["message"] = (message.replace(key, "[REDACTED]") if key else message)[:512]
@@ -68,17 +77,35 @@ def _backend_error(response: httpx.Response, key: str) -> ToolkitError:
 
 
 class VlmClient:
-    def __init__(self, settings: VlmSettings):
-        self.settings = settings
+    def __init__(self, settings: VlmSettings | Callable[[], VlmSettings]):
+        self._default_settings = settings
 
-    async def chat(self, **inputs: Any) -> ChatOutput:
+    @cached_property
+    def settings(self) -> VlmSettings:
+        """Resolve the context defaults only when a call needs them."""
+        defaults = self._default_settings
+        return defaults() if callable(defaults) else defaults
+
+    async def chat(
+        self,
+        *,
+        prompt: str | None = None,
+        messages: list[dict] | None = None,
+        settings: VlmSettings | None = None,
+        **inputs: Any,
+    ) -> ChatOutput:
         try:
-            turn = ChatInput.model_validate(inputs)
+            turn = ChatInput(
+                prompt=prompt, messages=messages if messages is not None else [], **inputs
+            )
         except ValidationError:
             raise ToolkitError("invalid_input", "Invalid chat input", 2) from None
         if turn.fps is not None and turn.video is None:
             raise ToolkitError("invalid_input", "Sampling FPS requires a video", 2)
-        settings = self.settings
+        if not (turn.messages or turn.prompt or turn.image or turn.video):
+            raise ToolkitError("invalid_input", "Supply a prompt, media or chat messages", 2)
+        if settings is None:
+            settings = self.settings
         content = []
         if turn.image:
             content.append(
@@ -94,8 +121,6 @@ class VlmClient:
         history = list(turn.messages)
         if content:
             history.append({"role": "user", "content": content})
-        if not history:
-            raise ToolkitError("invalid_input", "Supply a prompt, media or chat messages", 2)
         body = {"model": settings.model, "messages": history}
         if turn.fps and settings.backend != "openai":
             body["media_io_kwargs"] = {"video": {"fps": turn.fps}}
@@ -157,7 +182,7 @@ class Vlm(Tool):
     Settings = VlmSettings
 
     async def execute(self, ctx: Context, inputs: ChatInput, settings: VlmSettings) -> ChatOutput:
-        return await VlmClient(settings).chat(**inputs.model_dump())
+        return await ctx.vlm.chat(**inputs.model_dump(), settings=settings)
 
 
 VLM_TOOL = Vlm()

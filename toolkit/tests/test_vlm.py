@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: OpenMDW-1.1
 import asyncio
 import json
+from unittest.mock import PropertyMock, patch
 
 import httpx
 import pytest
@@ -11,15 +12,22 @@ from cosmos_toolkit.runtime import Config, PluginState
 
 
 @pytest.fixture
-def backend(monkeypatch):
+def read_timeouts():
+    return []
+
+
+@pytest.fixture
+def backend(monkeypatch, read_timeouts):
     monkeypatch.delenv("COSMOS_VLM_BACKEND", raising=False)
     monkeypatch.setenv("COSMOS_VLM_ENDPOINT", "https://unit.test/chat")
     monkeypatch.setenv("COSMOS_VLM_MODEL", "configured")
     monkeypatch.setenv("COSMOS_VLM_API_KEY", "test-secret")
+    monkeypatch.setenv("COSMOS_VLM_TIMEOUT", "45")
     requests = []
 
     def respond(request):
         assert request.headers["Authorization"] == "Bearer test-secret"
+        read_timeouts.append(request.extensions["timeout"]["read"])
         data = json.loads(request.content)
         requests.append(data)
         if data["model"] == "reject":
@@ -35,13 +43,17 @@ def backend(monkeypatch):
     return requests
 
 
-def test_direct_and_context_chat_share_core_client(backend, invoke, runtime):
+def test_direct_and_context_chat_share_core_client(backend, read_timeouts, invoke, runtime):
     runtime.save(Config(plugins={"vlm": PluginState(disabled=True)}))
     history = [{"role": "user", "content": "hello"}]
-    result = invoke("vlm", "--messages", json.dumps(history), "--model", "override")
-    assert result.exit_code == 0 and json.loads(result.stdout)["result"]["answer"] == "one"
     ctx = Context(runtime)
     assert ctx.vlm is ctx.vlm
+    with patch.object(Context, "vlm", new_callable=PropertyMock, return_value=ctx.vlm) as service:
+        result = invoke(
+            "vlm", "--messages", json.dumps(history), "--timeout", "300", "--model", "override"
+        )
+        assert result.exit_code == 0 and json.loads(result.stdout)["result"]["answer"] == "one"
+        service.assert_called_once_with()
     reply = asyncio.run(ctx.vlm.chat(messages=history))
     assert reply.answer == "one" and reply.effective.finish_reason == "stop"
     assert reply.effective.not_reported == [
@@ -52,11 +64,14 @@ def test_direct_and_context_chat_share_core_client(backend, invoke, runtime):
         "output_tokens",
     ]
     assert backend == [{"model": m, "messages": history} for m in ("override", "configured")]
+    assert read_timeouts == [300, 45]
 
 
-def test_cli_error_details_and_discovery(backend, invoke):
+def test_cli_error_details_and_discovery(backend, invoke, monkeypatch):
     tools = json.loads(invoke("--describe").stdout)["result"]["tools"]
     assert [t["plugin"] for t in tools if t["name"] == "vlm"] == [None]
+    assert invoke("vlm").exit_code == 2
+    monkeypatch.delenv("COSMOS_VLM_MODEL")
     response = invoke("vlm", "--prompt", "hi", "--model", "reject")
     assert response.exit_code == 6
     assert json.loads(response.stdout)["error"]["details"] == {
@@ -64,7 +79,6 @@ def test_cli_error_details_and_discovery(backend, invoke):
         "message": "reduce the prompt [REDACTED]",
     }
     assert "test-secret" not in response.output
-    assert invoke("vlm").exit_code == 2
 
 
 def test_external_tool_can_call_vlm(backend, invoke, disk):
@@ -84,13 +98,13 @@ def test_external_tool_can_call_vlm(backend, invoke, disk):
 
 @pytest.mark.parametrize("profile", ["openai", "vllm", "cosmos_reason_nim"])
 @pytest.mark.parametrize("local", [True, False])
-def test_video_inputs(backend, invoke, tmp_path, local, profile):
+def test_video_inputs(backend, read_timeouts, invoke, tmp_path, local, profile):
     url = "https://media.example/clip.mp4?version=1"
     clip = tmp_path / "clip.mp4"
     clip.write_bytes(b"abc")
-    result = invoke(
-        "vlm", "--video", str(clip) if local else url, "--backend", profile, "--fps", "4"
-    )
+    source = str(clip) if local else url
+    settings = ["--backend", profile, "--timeout", "300", "--model", "video-model"]
+    result = invoke("vlm", "--video", source, "--fps", "4", *settings)
     assert result.exit_code == 0, result.output
     reply = json.loads(result.stdout)["result"]
     assert reply["requested_fps"] == 4 and reply["effective"]["fps"] is None
@@ -104,6 +118,7 @@ def test_video_inputs(backend, invoke, tmp_path, local, profile):
     else:
         assert backend[0]["media_io_kwargs"] == {"video": {"fps": 4}}
     assert backend[0]["messages"] == [{"role": "user", "content": [block]}]
+    assert backend[0]["model"] == "video-model" and read_timeouts == [300]
 
 
 def test_context_media_limits(backend, invoke, tmp_path, monkeypatch, runtime):
