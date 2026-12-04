@@ -140,13 +140,10 @@ The `openai` profile uses the endpoint's default sampling rate. The `vllm` and
 from the backend's `effective` object. Omitted values are null and named in
 `effective.not_reported`.
 
-Pass OpenAI Chat Completions function definitions in `--tools` on each turn that can request a tool.
-Each `tool_calls` entry gives the caller an ID, name and JSON arguments. Tool-only replies have `answer: null`.
-Append the assistant message and matching tool results to `--messages`. Repeat the backend and sampling flags.
-In the history, Cosmos reads local paths only from `image_url.url` and `video_url.url` in user messages.
-Media URIs in those fields pass through to the backend, including HTTP(S), `data:`, `file://` and `s3://`.
-The backend determines which schemes it accepts. The `--image` and `--video` flags reject `file://`
-and `s3://` with exit 2.
+Pass OpenAI function definitions with `--tools` on every turn that can request tools. Tool-only replies return `answer: null` and calls with an ID, name and JSON arguments.
+Append the assistant turn and matching tool results to `--messages`; repeat the backend and sampling flags.
+Only user `image_url.url` and `video_url.url` fields resolve local paths. URI support in history (including HTTP(S), `data:`, `file://`, `s3://`) depends on the backend.
+The `--image` and `--video` flags reject `file://` and `s3://` with exit 2.
 
 ## Agent guide
 

@@ -42,6 +42,23 @@ class ChatInput(Empty):
     messages: list[dict[str, Any]] = Field(default_factory=list)
     tools: list[FunctionTool] = Field(default_factory=list)
 
+    def history(self):
+        history = [deepcopy(message) for message in self.messages]
+        content = []
+        for kind, source in (("image", self.image), ("video", self.video)):
+            if source:
+                if media.scheme(source) not in ("", "http", "https", "data"):
+                    raise ToolkitError("invalid_input", "Expected a local path or HTTP(S) URL", 2)
+                tag = f"{kind}_url"
+                content.append({"type": tag, tag: {"url": source}})
+        if self.prompt:
+            content.append({"type": "text", "text": self.prompt})
+        if content:
+            history.append({"role": "user", "content": content})
+        if not history:
+            raise ToolkitError("invalid_input", "Supply a prompt, media or chat messages", 2)
+        return history
+
 
 class Effective(Empty):
     """Observed details of a VLM call, including which values the backend did not report."""
@@ -107,7 +124,7 @@ def _backend_error(response: httpx.Response, key: str) -> ToolkitError:
     )
 
 
-def _user_media(history, budget):
+def user_media(history, budget):
     for message in history:
         content = message.get("content")
         if not isinstance(content, list):
@@ -148,24 +165,10 @@ class VlmClient:
             )
         except ValidationError:
             raise ToolkitError("invalid_input", "Invalid chat input", 2) from None
-        history = [deepcopy(message) for message in turn.messages]
-        content = []
-        for kind, source in (("image", turn.image), ("video", turn.video)):
-            if source:
-                if media.scheme(source) not in ("", "http", "https", "data"):
-                    raise ToolkitError("invalid_input", "Expected a local path or HTTP(S) URL", 2)
-                tag = f"{kind}_url"
-                content.append({"type": tag, tag: {"url": source}})
-        if turn.prompt:
-            content.append({"type": "text", "text": turn.prompt})
-        if content:
-            history.append({"role": "user", "content": content})
-        if not history:
-            raise ToolkitError("invalid_input", "Supply a prompt, media or chat messages", 2)
+        history = turn.history()
         budget = media.InlineBudget()
-        parts = list(_user_media(history, budget))
-        videos = [url for _, _, tag, url in parts if tag == "video_url"]
-        if turn.fps is not None and not videos:
+        parts = list(user_media(history, budget))
+        if turn.fps is not None and not any(tag == "video_url" for _, _, tag, _ in parts):
             raise ToolkitError("invalid_input", "Sampling FPS requires a video", 2)
         if settings is None:
             settings = self.settings

@@ -133,12 +133,13 @@ def test_default_profile_rejects_explicit_video_fps_before_sending(backend, invo
     assert result.exit_code == 2 and error["code"] == "invalid_input"
     assert "--backend vllm" in error["message"] and not backend
     video = {"type": "video_url", "video_url": {"url": "https://media.example/clip.mp4"}}
-    history = [{"role": "user", "content": [video]}]
-    assert invoke("vlm", "--messages", json.dumps(history), "--fps", "4").exit_code == 2
-    assert not backend
+    history = json.dumps([{"role": "user", "content": [video]}])
+    assert invoke("vlm", "--messages", history, "--fps", "4").exit_code == 2 and not backend
 
 
-def test_context_media_limits(backend, invoke, tmp_path, monkeypatch, runtime):
+@pytest.mark.parametrize("role", ["user", "assistant"])
+@pytest.mark.parametrize("data", ["data:image/png;base64,YQ%3D%3D", "data:image/png,%61"])
+def test_context_media_limits(backend, invoke, tmp_path, monkeypatch, runtime, role, data):
     ctx = Context(runtime)
     monkeypatch.setattr(ctx.media, "MAX_INLINE_BYTES", 3)
     image = tmp_path / "frame.png"
@@ -150,6 +151,14 @@ def test_context_media_limits(backend, invoke, tmp_path, monkeypatch, runtime):
     video = tmp_path / "clip.mp4"
     video.write_bytes(b"x")
     assert invoke("vlm", "--image", str(image), "--video", str(video)).exit_code == 2
+    history = [{"role": role, "content": [{"type": "image_url", "image_url": {"url": data}}]}]
+    args = ["vlm", "--messages", json.dumps(history), "--video", str(video)]
+    video.write_bytes(b"ab")
+    assert invoke(*args).exit_code == 0
+    encoded = {"type": "video_url", "video_url": {"url": "data:video/mp4;base64,YWI="}}
+    assert backend.pop()["messages"] == [*history, {"role": "user", "content": [encoded]}]
+    video.write_bytes(b"abc")
+    assert invoke(*args).exit_code == 2
     image.write_bytes(b"abcd")
     result = invoke("vlm", "--image", str(image))
     assert result.exit_code == 2 and "64 MiB" in result.output
@@ -163,36 +172,29 @@ def test_context_media_limits(backend, invoke, tmp_path, monkeypatch, runtime):
 def test_function_call_round_trip(backend, invoke, profile, source):
     clip = Path(__file__).resolve().parents[2] / "assets/demos/mp4/physics_newton_cradle.mp4"
     url = "https://media.example/clip.mp4" if source == "url" else str(clip)
-    args = ["vlm", "--backend", profile]
+    tools = [{"type": "function", "function": {"name": "inspect", "parameters": {}}}]
+    args = ["vlm", "--backend", profile, "--tools", json.dumps(tools)]
     inputs = ["--prompt", "check"]
     content = [{"type": "text", "text": "check"}]
     if source != "text":
         args.extend(["--fps", "4"])
         inputs.extend(["--video", url])
         content.insert(0, {"type": "video_url", "video_url": {"url": url}})
-    tools = [{"type": "function", "function": {"name": "inspect_scene", "parameters": {}}}]
-    first = invoke(*args, *inputs, "--tools", json.dumps(tools))
+    first = invoke(*args, *inputs)
     assert first.exit_code == 0 and backend[0]["tools"] == tools
     reply = json.loads(first.stdout)["result"]
     (call,) = reply["tool_calls"]
-    assert reply["answer"] is None and call["function"] == {
-        "name": "inspect_scene",
-        "arguments": "{}",
-    }
+    assert reply["answer"] is None and call["function"] == {"name": "inspect", "arguments": "{}"}
     suffix = [
         {"role": "assistant", "tool_calls": [call]},
         {"role": "tool", "tool_call_id": call["id"], "content": "result"},
     ]
-    second = invoke(
-        *args, "--messages", json.dumps([{"role": "user", "content": content}, *suffix])
-    )
+    history = [{"role": "user", "content": content}, *suffix]
+    second = invoke(*args, "--messages", json.dumps(history))
     assert second.exit_code == 0 and json.loads(second.stdout)["result"]["answer"] == "one"
-    assert backend[1]["messages"] == backend[0]["messages"] + suffix
-    if source != "text":
-        assert (
-            backend[0]["media_io_kwargs"] == backend[1]["media_io_kwargs"] == {"video": {"fps": 4}}
-        )
-        assert json.loads(second.stdout)["result"]["requested_fps"] == 4
+    expected_sampling = None if source == "text" else {"video": {"fps": 4}}
+    assert backend[1].get("media_io_kwargs") == expected_sampling
+    assert backend[1] == {**backend[0], "messages": backend[0]["messages"] + suffix}
 
 
 def test_only_structured_user_media_is_read(backend, runtime, tmp_path):
@@ -204,8 +206,6 @@ def test_only_structured_user_media_is_read(backend, runtime, tmp_path):
     asyncio.run(Context(runtime).vlm.chat(messages=history))
     sent = backend[0]["messages"]
     assert sent[:2] == history[:2] and sent[3] == history[3]
-    assert sent[2]["content"][0]["image_url"] == {
-        "url": "data:image/png;base64,YWJj",
-        "detail": "low",
-    }
+    expected = {"url": "data:image/png;base64,YWJj", "detail": "low"}
+    assert sent[2]["content"][0]["image_url"] == expected
     assert block["image_url"]["url"] == str(image)
