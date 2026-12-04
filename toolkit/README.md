@@ -141,6 +141,11 @@ effective frame count, FPS and timestamps are null and listed in
 `effective.not_reported`. An endpoint may explicitly provide those values in
 a top-level `effective` extension.
 
+Use `--tools` to supply an array of OpenAI-style function definitions. The result
+includes `tool_calls` with the call ID, function name and JSON argument string.
+The caller decides which functions to run and can pass their results back in
+`--messages`. A turn that only requests a tool has `answer: null`.
+
 ## Agent guide
 
 The `guide` plugin replaces the echo demo with an offline guide for agents. Install

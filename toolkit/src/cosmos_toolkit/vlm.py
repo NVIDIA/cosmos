@@ -5,7 +5,7 @@
 from typing import Any, Literal
 
 import httpx
-from pydantic import Field, HttpUrl, PositiveInt, SecretStr, ValidationError
+from pydantic import BaseModel, Field, HttpUrl, PositiveInt, SecretStr, ValidationError
 
 from . import media
 from .contracts import Context, Empty, Tool, ToolkitError
@@ -19,12 +19,25 @@ class VlmSettings(Empty):
     timeout: float = Field(120, gt=0, allow_inf_nan=False, description="HTTP timeout in seconds")
 
 
+class FunctionSpec(Empty):
+    name: str = Field(min_length=1)
+    description: str | None = None
+    parameters: dict[str, Any] | None = None
+    strict: bool | None = None
+
+
+class FunctionTool(Empty):
+    type: Literal["function"] = "function"
+    function: FunctionSpec
+
+
 class ChatInput(Empty):
     prompt: str | None = Field(None, min_length=1)
     image: str | None = Field(None, min_length=1, description="Local image path or HTTP(S) URL")
     video: str | None = Field(None, min_length=1, description="Local video path or HTTP(S) URL")
     fps: PositiveInt | None = Field(None, description="Requested video sampling rate in frames/s")
     messages: list[dict[str, Any]] = Field(default_factory=list)
+    tools: list[FunctionTool] = Field(default_factory=list)
 
 
 class Effective(Empty):
@@ -37,8 +50,25 @@ class Effective(Empty):
     not_reported: list[str] = Field(default_factory=list)
 
 
+class FunctionCall(BaseModel):
+    name: str
+    arguments: str
+
+
+class ToolCall(BaseModel):
+    id: str
+    type: Literal["function"]
+    function: FunctionCall
+
+
+class Reply(BaseModel):
+    content: str | None = None
+    tool_calls: list[ToolCall] | None = None
+
+
 class ChatOutput(Empty):
-    answer: str
+    answer: str | None
+    tool_calls: list[ToolCall] = Field(default_factory=list)
     requested_fps: int | None = None
     effective: Effective
 
@@ -97,6 +127,8 @@ class VlmClient:
         if not history:
             raise ToolkitError("invalid_input", "Supply a prompt, media or chat messages", 2)
         body = {"model": settings.model, "messages": history}
+        if turn.tools:
+            body["tools"] = [tool.model_dump(exclude_none=True) for tool in turn.tools]
         if turn.fps and settings.backend != "openai":
             body["media_io_kwargs"] = {"video": {"fps": turn.fps}}
         key = settings.api_key.get_secret_value() if settings.api_key else ""
@@ -123,6 +155,9 @@ class VlmClient:
         try:
             data = response.json()
             choice = data["choices"][0]
+            message = Reply.model_validate(choice["message"])
+            if message.content is None and not message.tool_calls:
+                raise ValueError("Empty reply")
             usage = data.get("usage") or {}
             sampling = data.get("effective") or {}
             observed = {
@@ -134,7 +169,8 @@ class VlmClient:
                 "finish_reason": choice.get("finish_reason"),
             }
             return ChatOutput(
-                answer=choice["message"]["content"],
+                answer=message.content,
+                tool_calls=message.tool_calls or [],
                 requested_fps=turn.fps,
                 effective=Effective(
                     **observed, not_reported=[k for k, v in observed.items() if v is None]

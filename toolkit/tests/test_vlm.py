@@ -121,3 +121,46 @@ def test_context_media_limits(backend, invoke, tmp_path, monkeypatch, runtime):
     assert invoke("vlm", "--video", "s3://bucket/file.mp4").exit_code == 2
     assert invoke("vlm", "--fps", "4", "--prompt", "hello").exit_code == 2
     assert len(backend) == 1
+
+
+def test_function_call_round_trip(invoke, monkeypatch):
+    monkeypatch.setenv("COSMOS_VLM_ENDPOINT", "https://unit.test/chat")
+    monkeypatch.setenv("COSMOS_VLM_MODEL", "test")
+    tools = [
+        {
+            "type": "function",
+            "function": {"name": "inspect_scene", "parameters": {"type": "object"}},
+        }
+    ]
+    call = {
+        "type": "function",
+        "id": "one",
+        "function": {"name": "inspect_scene", "arguments": "{}"},
+    }
+    requests = []
+
+    def respond(request):
+        requests.append(json.loads(request.content))
+        message = (
+            {"tool_calls": [call], "content": None}
+            if len(requests) == 1
+            else {"content": "finished"}
+        )
+        return httpx.Response(200, json={"choices": [{"message": message}]})
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(respond), **kw)
+    )
+    first = invoke("vlm", "--prompt", "check", "--tools", json.dumps(tools))
+    assert first.exit_code == 0 and requests[0]["tools"] == tools
+    reply = json.loads(first.stdout)["result"]
+    assert reply["answer"] is None and reply["tool_calls"] == [call]
+    history = [
+        *requests[0]["messages"],
+        {"role": "assistant", "tool_calls": reply["tool_calls"]},
+        {"role": "tool", "tool_call_id": "one", "content": "result"},
+    ]
+    second = invoke("vlm", "--messages", json.dumps(history))
+    assert second.exit_code == 0 and requests[1]["messages"] == history
+    assert json.loads(second.stdout)["result"]["answer"] == "finished"
