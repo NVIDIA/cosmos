@@ -28,6 +28,7 @@ from pydantic import (
 )
 
 from . import __version__
+from .builtins import builtin_tools
 from .contracts import API_VERSION, Tool, ToolkitError
 from .runtime import Runtime
 
@@ -252,13 +253,6 @@ def load_plugin_tool(plugin: Plugin, name: str) -> Tool:
         raise ToolkitError(
             "plugin_load", f"Cannot load tool {name!r} ({type(exc).__name__})", 3
         ) from exc
-
-
-def builtin_tools() -> dict[str, Tool]:
-    from .generate import GENERATE_TOOL
-    from .management import PLUGIN_TOOL
-
-    return {tool.name: tool for tool in (PLUGIN_TOOL, GENERATE_TOOL)}
 
 
 def resolve(runtime: Runtime, name: str) -> Tool:
