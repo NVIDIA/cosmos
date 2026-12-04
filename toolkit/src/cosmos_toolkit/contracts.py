@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from pydantic import BaseModel, ConfigDict
 
 if TYPE_CHECKING:
+    from types import ModuleType
+
     from .execution import Execution
     from .runtime import Runtime
 
@@ -34,6 +36,12 @@ class Empty(BaseModel):
 class Context:
     runtime: Runtime
     execution: Execution | None = None
+
+    @property
+    def media(self) -> ModuleType:
+        from . import media
+
+        return media
 
     @property
     def job_id(self) -> str | None:

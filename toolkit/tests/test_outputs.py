@@ -87,3 +87,10 @@ def test_fetched_media_uses_job_folder(runtime, monkeypatch, kind, mime):
     assert path.read_bytes() == content
     assert path.suffix in ({".jpg", ".jpeg"} if kind == "image" else {".mp4"})
     assert asyncio.run(source_file(ctx, str(path), kind)) == path
+
+
+def test_url_rejected_by_http_client_is_an_input_error(runtime):
+    url = "https://media.example/" + "x" * 70_000
+    with pytest.raises(ToolkitError) as exc:
+        asyncio.run(source_file(Context(runtime), url, "video"))
+    assert (exc.value.code, exc.value.exit_code) == ("invalid_input", 2)
