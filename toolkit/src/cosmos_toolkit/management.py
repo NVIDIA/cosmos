@@ -153,7 +153,7 @@ async def schema(ctx: Context, inputs: Schema, settings: Empty) -> ToolDescripti
 def _check_enable(snapshot: discovery.Snapshot, name: str) -> discovery.Plugin:
     plugin = snapshot.plugin(name)
     for tool_name in plugin.tools:
-        if tool_name == "plugin" or len(snapshot.owners(tool_name)) != 1:
+        if tool_name in discovery.builtin_tools() or len(snapshot.owners(tool_name)) != 1:
             raise ToolkitError(
                 "conflict", f"Tool name {tool_name!r} is already registered or reserved", 3
             )
@@ -187,8 +187,9 @@ async def disable(ctx: Context, inputs: Named, settings: Empty) -> StateResult:
 def _install(ctx: Context, inputs: Install) -> InstallResult:
     view = catalog.read(ctx.runtime)
     entry = view.find(inputs.name)
-    if "plugin" in entry.tools:
-        raise ToolkitError("conflict", "The tool name 'plugin' is reserved", 3)
+    for tool_name in entry.tools:
+        if tool_name in discovery.builtin_tools():
+            raise ToolkitError("conflict", f"The tool name {tool_name!r} is reserved", 3)
     config = ctx.runtime.config()
     previous = config.plugins.get(inputs.name)
     snapshot = discovery.discover()

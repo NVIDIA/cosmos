@@ -15,7 +15,7 @@ from pydantic import BaseModel
 
 from . import __version__
 from .contracts import Action, Tool, ToolkitError
-from .discovery import discover, resolve
+from .discovery import builtin_tools, discover, resolve
 from .dispatch import execute, secret_type
 from .job_commands import commands as job_commands
 from .onboarding import setup_command
@@ -215,8 +215,11 @@ def command(runtime: Runtime, tool: Tool, name: str, action: Action) -> click.Co
 def tools() -> list[dict[str, Any]]:
     """A metadata-only capability list remains available even with broken plugin imports/config."""
     snapshot = discover()
-    result = [{"name": "plugin", "summary": "Manage plugins", "plugin": None}]
-    for name in sorted({name for p in snapshot.plugins for name in p.tools} - {"plugin"}):
+    builtins = builtin_tools()
+    result = [
+        {"name": tool.name, "summary": tool.summary, "plugin": None} for tool in builtins.values()
+    ]
+    for name in sorted({name for p in snapshot.plugins for name in p.tools} - builtins.keys()):
         owners = snapshot.owners(name)
         result.append(
             {

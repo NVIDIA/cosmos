@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: OpenMDW-1.1
 """Generate media through a configured Cosmos backend."""
 
-import mimetypes
 import os
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -12,7 +11,7 @@ import httpx
 from pydantic import Field, HttpUrl, PositiveInt, model_validator
 
 from .contracts import Action, Context, Empty, Tool, ToolkitError
-from .outputs import MediaOutput, fetch_media, save_media
+from .outputs import MediaOutput, save_media, source_file
 
 
 class Settings(Empty):
@@ -64,21 +63,6 @@ async def mp4_chunks(response: httpx.Response) -> AsyncIterator[bytes]:
         yield chunk
 
 
-async def source_file(ctx: Context, source: str, kind: str) -> Path:
-    """Reference local input in place; keep fetched input with the current job."""
-    url = httpx.URL(source)
-    if not url.scheme:
-        path = Path(source).expanduser()
-        if not path.is_file() or not (mimetypes.guess_type(path.name)[0] or "").startswith(
-            kind + "/"
-        ):
-            raise ToolkitError("invalid_input", f"Expected a local {kind} file", 2)
-        return path
-    if url.scheme not in {"http", "https"} or not url.host:
-        raise ToolkitError("invalid_input", "Expected a local file or HTTP(S) URL", 2)
-    return await fetch_media(ctx, source, kind)
-
-
 async def image2video(ctx: Context, inputs: ImageToVideo, settings: Settings) -> Generated:
     fields = inputs.model_dump(exclude={"image", "output"}, exclude_none=True)
     fields["model"] = settings.model
@@ -86,15 +70,15 @@ async def image2video(ctx: Context, inputs: ImageToVideo, settings: Settings) ->
     if key := os.getenv("COSMOS_GENERATE_API_KEY"):
         headers["Authorization"] = f"Bearer {key}"
     try:
-        async with httpx.AsyncClient(timeout=None) as client:
+        async with httpx.AsyncClient(timeout=None, headers=headers) as client:
             path = await source_file(ctx, inputs.image, "image")
             if inputs.output and inputs.output.expanduser().resolve() == path.resolve():
                 raise ToolkitError("invalid_input", "Input and output must be different files", 2)
             with path.open("rb") as stream:
-                files = {"input_reference": (path.name, stream, mimetypes.guess_type(path.name)[0])}
                 ctx.backend_request()
+                files = {"input_reference": stream}
                 async with client.stream(
-                    "POST", str(settings.endpoint), headers=headers, data=fields, files=files
+                    "POST", str(settings.endpoint), data=fields, files=files
                 ) as response:
                     request_id = response.headers.get("x-request-id")
                     if request_id:
@@ -102,13 +86,9 @@ async def image2video(ctx: Context, inputs: ImageToVideo, settings: Settings) ->
                     status = response.status_code
                     if status in {413, 429, 503}:
                         raise ToolkitError("capacity", f"Generator returned HTTP {status}", 7)
-                    if (
-                        status != 200
-                        or response.headers.get("content-type", "").partition(";")[0] != "video/mp4"
-                    ):
-                        raise ToolkitError(
-                            "backend_error", f"Expected MP4 from generator (HTTP {status})", 6
-                        )
+                    mime = response.headers.get("content-type", "").split(";")[0].strip().lower()
+                    if status != 200 or mime != "video/mp4":
+                        raise ToolkitError("backend_error", f"Expected MP4 (HTTP {status})", 6)
                     media = await save_media(
                         ctx,
                         mp4_chunks(response),
@@ -131,3 +111,6 @@ class Generate(Tool):
     Settings = Settings
     default_timeout = 1200
     actions = {"image2video": Action(ImageToVideo, Generated, image2video, "Animate a still image")}
+
+
+GENERATE_TOOL = Generate()
