@@ -179,8 +179,9 @@ GUIDES: dict[str, GuideContent] = {
         title="Recover from command failures",
         steps=[
             "Read error.code from the JSON response. Exit statuses: 1 execution/installer, "
-            "2 invalid input, 3 configuration/contract/conflict, 4 unreachable service or "
-            "executable, 5 missing plugin/action, 6 invalid catalog, 130 cancellation.",
+            "2 invalid input, 3 configuration/contract/conflict/invalid catalog, "
+            "4 unreachable service or executable, 5 missing plugin/action, "
+            "130 cancellation.",
             "For invalid_input, inspect the schema, correct field names/types and required "
             "values, then retry. Do not mix --json with input flags or pass secret overrides.",
             "For not_found, run --describe and plugin list. Search the catalog if the needed "
