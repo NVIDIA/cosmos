@@ -1,13 +1,19 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: OpenMDW-1.1
+import base64
+import json
 import subprocess
 import wave
 from pathlib import Path
+from unittest.mock import AsyncMock
 
+import httpx
 import pytest
+from click.testing import CliRunner
 from cosmos_video import sample_frames
 
 from cosmos_toolkit import ToolkitError
+from cosmos_toolkit.cli import cli
 
 
 @pytest.mark.parametrize("program", ["ffmpeg", "ffprobe"])
@@ -40,12 +46,64 @@ def test_invalid_media(tmp_path):
     assert error.value.exit_code == 2
 
 
-def test_rotated_variable_rate_video(tmp_path):
-    frames = list(sample_frames(Path(__file__).with_name("rotated-vfr.mp4"), 4))
-    assert [(i, t) for i, t, _ in frames] == [(0, 0), (2, 0.6)]
-    fields = ["-show_entries", "stream=width,height", "-of", "csv=p=0"]
-    probe = ["ffprobe", "-v", "error", "-f", "image2", *fields]
-    image = tmp_path / "frame.jpg"
-    for _, _, jpeg in frames:
-        image.write_bytes(jpeg)
-        assert subprocess.check_output([*probe, image]).strip() == b"64,96"
+@pytest.fixture
+def video_chat(monkeypatch, tmp_path):
+    monkeypatch.setenv("COSMOS_HOME", str(tmp_path / "home"))
+    monkeypatch.delenv("COSMOS_PLUGIN_PATH", raising=False)
+    monkeypatch.setenv("COSMOS_VLM_MODEL", "test")
+    monkeypatch.setenv("COSMOS_VLM_ENDPOINT", "https://example.test/chat")
+    response = httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
+    post = AsyncMock(return_value=response)
+    monkeypatch.setattr(httpx.AsyncClient, "post", post)
+
+    def invoke(*args):
+        return CliRunner().invoke(cli, ["video", "chat", *args])
+
+    return invoke, post
+
+
+def test_chat_sends_rotated_frames_then_local_image(video_chat, tmp_path):
+    invoke, post = video_chat
+    image = tmp_path / "still.png"
+    image.write_bytes(b"abc")
+    clip = Path(__file__).with_name("rotated-vfr.mp4")
+    content = [
+        {"type": "video_url", "video_url": {"url": str(clip)}},
+        {"type": "image_url", "image_url": {"url": str(image)}},
+    ]
+    history = [{"role": "user", "content": content}]
+    result = invoke("--messages", json.dumps(history), "--fps", "4")
+    assert result.exit_code == 0, result.output
+    post.assert_awaited_once()
+    request = post.await_args.kwargs["json"]
+    assert "media_io_kwargs" not in request
+    first, jpeg0, second, jpeg2, still = request["messages"][0]["content"]
+    assert first == {"type": "text", "text": "Frame 0 at 0.000000 s"}
+    assert second == {"type": "text", "text": "Frame 2 at 0.600000 s"}
+    probe = ["ffprobe", "-v", "error", "-f", "image2", "-show_entries", "stream=width,height"]
+    jpeg = tmp_path / "frame.jpg"
+    for frame in (jpeg0, jpeg2):
+        mime, payload = frame["image_url"]["url"].split(",", 1)
+        assert frame["type"] == "image_url" and mime == "data:image/jpeg;base64"
+        jpeg.write_bytes(base64.b64decode(payload, validate=True))
+        assert subprocess.check_output([*probe, "-of", "csv=p=0", jpeg]).strip() == b"64,96"
+    assert still == {"type": "image_url", "image_url": {"url": "data:image/png;base64,YWJj"}}
+    effective = json.loads(result.stdout)["result"]["effective"]
+    assert effective["sent_frame_indices"] == [0, 2] and effective["sent_timestamps"] == [0, 0.6]
+
+
+@pytest.mark.parametrize(
+    "extra,error",
+    [
+        ([], "Invalid input fields: fps"),
+        (["--fps", "4", "--video", "local.mp4"], "Supply exactly one video and use a local path"),
+    ],
+)
+def test_chat_rejects_invalid_request_before_calling_model(video_chat, extra, error):
+    invoke, post = video_chat
+    url = "https://example.test/clip.mp4" if extra else "local.mp4"
+    history = [{"role": "user", "content": [{"type": "video_url", "video_url": {"url": url}}]}]
+    result = invoke("--messages", json.dumps(history), *extra)
+    assert result.exit_code == 2
+    assert json.loads(result.stdout)["error"] == {"code": "invalid_input", "message": error}
+    post.assert_not_awaited()

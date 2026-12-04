@@ -147,7 +147,10 @@ The `--image` and `--video` flags reject `file://` and `s3://` with exit 2.
 
 For local frame sampling, install system FFmpeg 4.4+ (both `ffmpeg` and `ffprobe` on `PATH`), then run
 `cosmos plugin install --name video` and `cosmos video chat --video clip.mp4 --fps 4 --prompt "What moves?"`.
-One local video (also accepted in `--messages`) becomes labeled JPEGs. The reply records `effective.sent_frame_indices` and `effective.sent_timestamps` in seconds.
+The plugin replaces one local video in place, preserving the order of the other message blocks.
+Each JPEG follows a text block `Frame <index> at <seconds> s`. The source frame index starts at zero.
+Seconds are relative to the first video frame and have six decimal places. The reply records both
+values in `effective.sent_frame_indices` and `effective.sent_timestamps`.
 
 ## Agent guide
 
@@ -361,6 +364,13 @@ uv run --project toolkit ruff check toolkit
 uv run --project toolkit ruff format --check toolkit
 uv run --project toolkit pytest -q toolkit/tests
 (cd toolkit && uv build)
+```
+
+To check the video plugin with system `ffmpeg` and `ffprobe` 4.4+ on `PATH`, run
+
+```bash
+uv pip install --python toolkit/.venv/bin/python ./toolkit/plugins/video
+toolkit/.venv/bin/python -m pytest -q toolkit/plugins/video/tests
 ```
 
 Tests exercise the unified dispatcher, generated flags, JSON input and output,
