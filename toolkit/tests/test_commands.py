@@ -384,3 +384,33 @@ def test_config_secret_references(runtime, tmp_path, monkeypatch, kind, binary):
         expected = {"file": "file-value", "env": "env-value", "overridden": "override-value"}[kind]
         value = runtime.settings(Credentials(), {}).key.get_secret_value()
         assert value == (expected.encode() if binary else expected)
+
+
+@pytest.mark.parametrize("filename", ["null", "1", "true"])
+def test_cli_preserves_literal_path_flags(disk, invoke, filename):
+    module = disk / "__init__.py"
+    source = module.read_text().replace(
+        "class Input(Empty):",
+        """from pathlib import Path
+class Input(Empty):
+    output: Path | None = None
+    output_dir: Path
+    files: list[Path]""",
+    )
+    source = source.replace(
+        "settings.prefix + inputs.text * inputs.count",
+        'f"{inputs.output}/{inputs.output_dir}/{inputs.files[0]}"',
+    )
+    module.write_text(source)
+    result = invoke(
+        "echo",
+        "--text",
+        "ok",
+        "--output",
+        filename,
+        "--output-dir",
+        filename,
+        "--files",
+        '["part1"]',
+    )
+    assert body(result)["text"] == f"{filename}/{filename}/part1"
