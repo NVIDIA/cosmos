@@ -14,8 +14,9 @@ import click
 from pydantic import BaseModel
 
 from . import __version__
+from .builtins import builtin_tools
 from .contracts import Action, Tool, ToolkitError
-from .discovery import builtin_tools, discover, resolve
+from .discovery import discover, resolve
 from .dispatch import execute, secret_type
 from .job_commands import commands as job_commands
 from .onboarding import setup_command
