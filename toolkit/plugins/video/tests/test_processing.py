@@ -46,7 +46,7 @@ def decoded_colors(path):
     return "".join(colors)
 
 
-def test_probe_and_clip_on_rotated_video(invoke, tmp_path):
+def test_local_actions_keep_frame_order_and_partial_chunk(invoke, tmp_path):
     original = VIDEO.read_bytes()
     info = invoke("video", "probe", "--video", VIDEO)
     assert info == {
@@ -62,9 +62,19 @@ def test_probe_and_clip_on_rotated_video(invoke, tmp_path):
     )
     assert result == {"path": str(dest)}
     assert decoded_colors(dest) == "G"
-    sample = tmp_path / "file-created-with-current-umask"
+    # Exercise an existing empty path whose parent contains an FFmpeg pattern character.
+    folder = tmp_path / "100% video" / "parts"
+    folder.mkdir(parents=True)
+    folder.chmod(0o750)
+    before = folder.stat()
+    result = invoke("video", "chunk", "--video", VIDEO, "--seconds", ".4", "--output-dir", folder)
+    files = [folder / "chunk-00000000.mp4", folder / "chunk-00000001.mp4"]
+    assert result["paths"] == list(map(str, files))
+    assert [decoded_colors(path) for path in files] == ["RG", "B"]
+    assert (folder.stat().st_ino, folder.stat().st_mode) == (before.st_ino, before.st_mode)
+    sample = folder / "file-created-with-current-umask"
     sample.touch()
-    assert dest.stat().st_mode == sample.stat().st_mode
+    assert all(path.stat().st_mode == sample.stat().st_mode for path in [dest, *files])
     assert VIDEO.read_bytes() == original
 
 
@@ -92,6 +102,23 @@ def video_frames_with_audio(path):
     return int(video["nb_read_frames"])
 
 
+@pytest.mark.parametrize(
+    "seconds,counts", [(2 / 3, [20, 20, 20, 20, 10]), (0.1, [3] * 30), (1, [30] * 3)]
+)
+def test_chunk_cuts_on_video_frame_clock(invoke, tmp_path, seconds, counts):
+    result = invoke(
+        "video",
+        "chunk",
+        "--video",
+        AUDIO_LEAD,
+        "--seconds",
+        seconds,
+        "--output-dir",
+        tmp_path / "cuts",
+    )
+    assert [video_frames_with_audio(p) for p in result["paths"]] == counts
+
+
 def test_clip_uses_first_video_frame_and_accepts_literal_paths(invoke, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     Path("null").write_bytes(AUDIO_LEAD.read_bytes())
@@ -100,6 +127,38 @@ def test_clip_uses_first_video_frame_and_accepts_literal_paths(invoke, tmp_path,
     )
     assert result["path"] == str(tmp_path / "1")
     assert video_frames_with_audio(result["path"]) == 6
+
+
+def test_batched_cuts_match_single_pass(invoke, tmp_path, monkeypatch):
+    monkeypatch.setattr(processing, "_CUTS_PER_BATCH", 2)
+    result = invoke(
+        "video",
+        "chunk",
+        "--video",
+        AUDIO_LEAD,
+        "--seconds",
+        2 / 3,
+        "--output-dir",
+        tmp_path / "parts",
+    )
+    assert [video_frames_with_audio(p) for p in result["paths"]] == [20, 20, 20, 20, 10]
+
+
+def test_failed_publication_preserves_an_existing_directory(tmp_path, monkeypatch):
+    folder = tmp_path / "parts"
+    folder.mkdir()
+    actual_link = os.link
+
+    def conflict_on_second_part(source, dest):
+        if dest.name == "chunk-00000001.mp4":
+            dest.write_bytes(b"another writer")
+        actual_link(source, dest)
+
+    monkeypatch.setattr(os, "link", conflict_on_second_part)
+    with pytest.raises(ToolkitError, match="Could not publish"):
+        asyncio.run(processing.chunk(VIDEO, 0.4, folder))
+    assert [p.name for p in folder.iterdir()] == ["chunk-00000001.mp4"]
+    assert next(folder.iterdir()).read_bytes() == b"another writer"
 
 
 def test_failures_leave_existing_outputs_intact(tmp_path):
@@ -112,12 +171,47 @@ def test_failures_leave_existing_outputs_intact(tmp_path):
         assert dest.read_bytes() == b"keep"
     with pytest.raises(ToolkitError, match="different from the input"):
         asyncio.run(processing.clip(VIDEO, 0, 1, VIDEO))
+    with pytest.raises(ToolkitError, match="new or empty"):
+        asyncio.run(processing.chunk(VIDEO, 1, tmp_path))
+    with pytest.raises(ToolkitError, match="duration"):
+        asyncio.run(processing.chunk(VIDEO, 0, tmp_path / "parts"))
     with pytest.raises(ToolkitError, match="local video"):
         asyncio.run(processing.probe_async("https://example.test/clip.mp4"))
     assert list(tmp_path.iterdir()) == [dest]
 
 
-@pytest.mark.parametrize("action", ["probe", "clip"])
+def test_cancel_chunk_reaps_encoder_and_discards_incomplete_parts(tmp_path, monkeypatch):
+    # Stand in for a long encode after FFmpeg has opened the first segment.
+    binary = tmp_path / "ffmpeg"
+    binary.write_text(
+        '#!/bin/sh\nif [ "$1" = "-version" ]; then echo "ffmpeg version 4.4"; exit; fi\n'
+        "echo $$ > chunk-00000000.mp4\nexec /bin/sleep 30\n"
+    )
+    binary.chmod(0o755)
+
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    output = tmp_path / "chunks"
+
+    async def cancel_after_first_write():
+        task = asyncio.create_task(processing.chunk(VIDEO, 1, output))
+        async with asyncio.timeout(5):
+            while not list(output.glob(".cosmos-*/*.mp4")):
+                if task.done():
+                    await task
+                await asyncio.sleep(0.01)
+            segment = next(output.glob(".cosmos-*/*.mp4"))
+            pid = int(segment.read_text())
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            with pytest.raises(ProcessLookupError):
+                os.kill(pid, 0)
+
+    asyncio.run(cancel_after_first_write())
+    assert list(tmp_path.iterdir()) == [binary]
+
+
+@pytest.mark.parametrize("action", ["probe", "clip", "chunk"])
 def test_local_video_timeout_has_no_remote_outcome(action, tmp_path, monkeypatch):
     from click.testing import CliRunner
 
@@ -137,6 +231,7 @@ def test_local_video_timeout_has_no_remote_outcome(action, tmp_path, monkeypatch
     flags = {
         "probe": [],
         "clip": ["--start", "0", "--end", "1", "--output", str(tmp_path / "out.mp4")],
+        "chunk": ["--seconds", "1", "--output-dir", str(tmp_path / "parts")],
     }
     result = CliRunner().invoke(
         cli, ["video", action, "--video", str(VIDEO), *flags[action], "--timeout", "0.5"]
