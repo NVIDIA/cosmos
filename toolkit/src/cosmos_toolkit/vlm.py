@@ -115,9 +115,8 @@ class VlmClient:
             if turn.fps is not None and settings.backend == "openai":
                 raise ToolkitError(
                     "invalid_input",
-                    "The openai profile has no verified --fps mapping. For Cosmos3 Super Reasoner "
-                    "on Inference Hub, use --backend vllm. For Cosmos Reason NIM, use "
-                    "--backend cosmos_reason_nim.",
+                    "The openai profile uses the endpoint's default sampling rate. To set --fps, "
+                    "select --backend vllm or --backend cosmos_reason_nim for your deployment.",
                     2,
                 )
             content.append(
