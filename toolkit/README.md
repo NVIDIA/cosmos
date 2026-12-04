@@ -116,7 +116,8 @@ cosmos vlm --messages '[{"role":"user","content":"Describe a Newton’s cradle."
 ```
 
 Tools can call `reply = await ctx.vlm.chat(prompt="Describe a Newton’s cradle.")` and
-read `reply.answer`. Both entry points use the same client. `COSMOS_VLM_TIMEOUT`
+read `reply.answer`. The CLI calls `ctx.vlm.chat` with the settings resolved for
+that invocation, including any `--model` and `--timeout` overrides. `COSMOS_VLM_TIMEOUT`
 sets the HTTP timeout in seconds (default 120). When a backend rejects a request,
 the JSON error includes the HTTP status and up to 512 characters of its message
 when available.
@@ -133,13 +134,17 @@ request. The inline limit is 64 MiB per file. HTTP(S) URLs pass through to the
 backend, which must be able to retrieve them. `--image` accepts the same input forms.
 Tools can call `await ctx.vlm.chat(video=path_or_url, prompt=question)`.
 
-Set `--backend vllm` or `--backend cosmos_reason_nim` for the corresponding
-deployment. Optional `--fps` goes in `media_io_kwargs.video.fps` for both. The
-default `openai` profile puts it on the video content block. `requested_fps`
-records the request. The standard chat response has no sampling report. Its
-effective frame count, FPS and timestamps are null and listed in
-`effective.not_reported`. An endpoint may explicitly provide those values in
-a top-level `effective` extension.
+The default `openai` profile uses the endpoint's sampling defaults. To request a
+rate, use `--backend vllm` or `--backend cosmos_reason_nim` for the corresponding
+deployment. Both send `media_io_kwargs.video.fps`.
+
+```bash
+cosmos vlm --backend vllm --fps 4 --video assets/demos/mp4/physics_newton_cradle.mp4 --prompt "Which ball moves first?"
+```
+
+`requested_fps` records the request. The backend can report actual frame count,
+FPS and timestamps in a top-level `effective` object. Omitted values are null
+and listed in `effective.not_reported`.
 
 Use `--tools` to supply an array of OpenAI-style function definitions. The result
 includes `tool_calls` with the call ID, function name and JSON argument string.
