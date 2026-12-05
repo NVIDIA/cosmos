@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from pydantic import BaseModel, ConfigDict
 
 if TYPE_CHECKING:
+    from types import ModuleType
+
     from .execution import Execution
     from .runtime import Runtime
 
@@ -59,6 +61,12 @@ class Context:
         """Only call after the backend confirms it stopped the request."""
         if self.execution:
             self.execution.confirm_cancel()
+
+    @property
+    def media(self) -> ModuleType:
+        from . import media
+
+        return media
 
 
 @dataclass(frozen=True)
