@@ -14,6 +14,7 @@ from pydantic import Field, HttpUrl, PositiveInt, SecretStr, model_validator
 from .async_video import open_video
 from .contracts import Action, Context, Empty, Tool, ToolkitError
 from .generate_http import check_status, endpoint_headers
+from .image_edits import EditImage, edit_response
 from .outputs import MediaOutput, save_media, source_file
 
 
@@ -21,7 +22,7 @@ class Settings(Empty):
     endpoint: HttpUrl
     api_key: SecretStr | None = None
     model: str = Field(min_length=1)
-    backend: Literal["openai.video.sync", "openai.video.async"] = "openai.video.sync"
+    backend: Literal["openai.video.sync", "openai.video.async", "openai.images.edits"] | None = None
     video_url_mode: Literal["upload", "reference"] = "upload"
 
 
@@ -120,6 +121,8 @@ async def video_request(ctx, inputs, settings):
 async def generate_video(
     ctx: Context, inputs: ImageToVideo | Predict | Transfer, settings: Settings
 ) -> Generated:
+    if settings.backend == "openai.images.edits":
+        raise ToolkitError("invalid_input", "Video actions require a video backend", 2)
     headers = endpoint_headers("video/mp4", settings.api_key)
     try:
         async with httpx.AsyncClient(timeout=None, headers=headers) as client:
@@ -148,12 +151,42 @@ async def generate_video(
     return Generated(**media.model_dump(), effective=effective)
 
 
+async def image_edit(ctx: Context, inputs: EditImage, settings: Settings) -> Generated:
+    if settings.backend not in {None, "openai.images.edits"}:
+        raise ToolkitError("invalid_input", "Image editing requires an image edits backend", 2)
+    try:
+        path = await source_file(ctx, inputs.image, "image")
+        if inputs.output and inputs.output.expanduser().resolve() == path.resolve():
+            raise ToolkitError("invalid_input", "Input and output must be different files", 2)
+        headers = endpoint_headers("application/json", settings.api_key)
+        async with httpx.AsyncClient(timeout=None, headers=headers) as client:
+            chunks, mime, model, request_id, observed = await edit_response(
+                ctx, client, settings, path, inputs
+            )
+            effective = Effective.model_validate(observed)
+            media = await save_media(
+                ctx,
+                chunks,
+                name="image." + mime.split("/")[1],
+                mime=mime,
+                model=model,
+                request_id=request_id,
+                output=inputs.output,
+            )
+    except httpx.ConnectError as exc:
+        raise ToolkitError("unreachable", "Could not connect to the endpoint", 4) from exc
+    except httpx.RequestError as exc:
+        raise ToolkitError("backend_error", "Image edit transport failed", 6) from exc
+    return Generated(**media.model_dump(), effective=effective)
+
+
 class Generate(Tool):
     name = "generate"
     summary = "Generate media using the configured model endpoint"
     Settings = Settings
     default_timeout = 1200
     actions = {
+        "image-edit": Action(EditImage, Generated, image_edit, "Edit an image using a prompt"),
         "image2video": Action(ImageToVideo, Generated, generate_video, "Animate a still image"),
         "predict": Action(Predict, Generated, generate_video, "Generate or continue a video"),
         "transfer": Action(Transfer, Generated, generate_video, "Apply a video control"),
