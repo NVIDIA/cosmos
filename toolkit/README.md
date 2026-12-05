@@ -142,7 +142,9 @@ The `openai` profile uses the endpoint's default sampling rate. The `vllm` and
 `cosmos_reason_nim` profiles send explicit `--fps` as `media_io_kwargs.video.fps`.
 `requested_fps` records the request. Actual frame count, FPS and timestamps come
 from the backend's `effective` object. Omitted values are null and named in
-`effective.not_reported`.
+`effective.not_reported`. In live tests with both local and HTTPS video, neither vLLM nor
+Cosmos Reasoner NIM returned these observations. On those deployments, `effective.frame_count`,
+`effective.fps`, and `effective.timestamps` were all `null`.
 
 ## Agent guide
 
