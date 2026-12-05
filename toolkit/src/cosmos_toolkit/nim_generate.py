@@ -35,13 +35,17 @@ async def media_ref(ctx, source, kind, output, *, reference=False, limit=None):
     if output and output.expanduser().resolve() == path.resolve():
         raise ToolkitError("invalid_input", "Input and output must be different files", 2)
     path, mime = ctx.media.local_file(str(path), kind)
+    return inline_file(path, mime, limit)
+
+
+def inline_file(path, mime, limit=None):
     try:
         with path.open("rb") as stream:
             data = stream.read(limit + 1) if limit is not None else stream.read()
     except OSError as exc:
-        raise ToolkitError("invalid_input", f"Could not read the input {kind}", 2) from exc
+        raise ToolkitError("invalid_input", "Could not read the input media", 2) from exc
     if limit is not None and len(data) > limit:
-        raise ToolkitError("invalid_input", f"Input {kind} exceeds the NIM media limit", 2)
+        raise ToolkitError("invalid_input", "Input exceeds the NIM media limit", 2)
     return f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"
 
 

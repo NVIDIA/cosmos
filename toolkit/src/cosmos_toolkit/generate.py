@@ -20,7 +20,7 @@ from pydantic import (
     model_validator,
 )
 
-from . import nim_generate
+from . import nim_generate, nim_image_edit
 from .async_video import open_video
 from .contracts import Action, Context, Empty, Tool, ToolkitError
 from .generate_http import check_status, endpoint_headers
@@ -191,7 +191,7 @@ async def generate_video(
 
 
 async def image_edit(ctx: Context, inputs: EditImage, settings: Settings) -> Generated:
-    if settings.backend not in {None, "openai.images.edits"}:
+    if settings.backend not in {None, "openai.images.edits", "nim"}:
         raise ToolkitError("invalid_input", "Image editing requires an image edits backend", 2)
     try:
         path = await source_file(ctx, inputs.image, "image")
@@ -199,7 +199,8 @@ async def image_edit(ctx: Context, inputs: EditImage, settings: Settings) -> Gen
             raise ToolkitError("invalid_input", "Input and output must be different files", 2)
         headers = endpoint_headers("application/json", settings.api_key)
         async with httpx.AsyncClient(timeout=None, headers=headers) as client:
-            chunks, mime, model, request_id, observed = await edit_response(
+            edit = nim_image_edit.edit_response if settings.backend == "nim" else edit_response
+            chunks, mime, model, request_id, observed = await edit(
                 ctx, client, settings, path, inputs
             )
             effective = Effective.model_validate(observed)

@@ -88,6 +88,16 @@ the deployment allows URL inputs. Unreported settings remain null in `effective`
 
 [Cosmos3 Generator API](https://docs.nvidia.com/nim/cosmos/latest/api-reference.html)
 
+For image editing, select the Qwen-Image-Edit NIM's native endpoint. The model is selected
+by the deployment. The native response reports the artifact seed when available.
+
+```bash
+cosmos generate image-edit --backend nim --endpoint "$QWEN_NIM_INFER_URL" \
+  --image input.png --prompt "Change the background to blue." --output edited.jpg
+```
+
+[Qwen-Image-Edit API](https://docs.nvidia.com/nim/visual-genai/latest/api/qwen-image-edit.html)
+
 ## Harness skill
 
 [`skills/cosmos/SKILL.md`](skills/cosmos/SKILL.md) is the minimal agent entry point.
