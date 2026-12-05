@@ -6,7 +6,7 @@ import base64
 import mimetypes
 from pathlib import Path
 from typing import Literal
-from urllib.parse import urlsplit
+from urllib.parse import unquote_to_bytes, urlsplit
 
 from .contracts import ToolkitError
 
@@ -52,6 +52,14 @@ class InlineBudget:
         if size > self.remaining:
             raise ToolkitError("invalid_input", "Inline media exceeds 64 MiB per request", 2)
         self.remaining -= size
+
+    def count_data_url(self, url: str) -> None:
+        header, _, payload = url.partition(",")
+        data = unquote_to_bytes(payload)
+        if header.lower().endswith(";base64"):
+            self.consume(len(b"".join(data.split()).rstrip(b"=")) * 3 // 4)
+        else:
+            self.consume(len(data))
 
 
 def resolve(
