@@ -156,6 +156,10 @@ Each JPEG follows a text block `Frame <index> at <seconds> s`. The source frame 
 Seconds are relative to the first video frame and have six decimal places. The reply records both
 values in `effective.sent_frame_indices` and `effective.sent_timestamps`.
 
+`cosmos video --check` checks the installed FFmpeg tools. With both executables available,
+local actions are ready even if the VLM is unconfigured. Before using `video chat`, check
+`capabilities.chat`. A VLM settings error is reported in `capabilities.chat_reason`.
+
 The same optional plugin provides local operations without a model endpoint:
 
 ```bash
