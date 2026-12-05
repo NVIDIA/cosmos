@@ -21,10 +21,11 @@ def test_registration_idempotent_packaged_and_preserves_settings(runtime, tmp_pa
     second = register(runtime, ["codex", "claude-code"], home)
     assert first == second
     assert len(list((home / ".agents" / "skills").iterdir())) == 1
+    checkout_skill = Path(__file__).resolve().parents[1] / "skills/cosmos/SKILL.md"
     for result in first:
         skill = Path(result["skill"])
         assert skill.is_symlink()
-        assert (skill / "SKILL.md").is_file()
+        assert (skill / "SKILL.md").read_bytes() == checkout_skill.read_bytes()
         assert (
             "site-packages" in result["source"] or "src/cosmos_toolkit/assets" in result["source"]
         )
