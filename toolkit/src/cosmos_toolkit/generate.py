@@ -131,14 +131,7 @@ async def generate_video(
                     mime = response.headers.get("content-type", "").split(";")[0].strip().lower()
                     if status != 200 or mime != "video/mp4":
                         raise ToolkitError("backend_error", f"Expected MP4 (HTTP {status})", 6)
-                    try:
-                        effective = Effective.model_validate(observed)
-                        if model is not None and not isinstance(model, str):
-                            raise ValueError("Invalid model")
-                    except ValueError as exc:
-                        raise ToolkitError(
-                            "backend_error", "Invalid video job metadata", 6
-                        ) from exc
+                    effective = Effective.model_validate(observed)
                     media = await save_media(
                         ctx,
                         mp4_chunks(response),
