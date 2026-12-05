@@ -51,6 +51,17 @@ Repeated polling errors of the same kind are recorded once. A completed video is
 if an optional sampling field has the wrong type. That field is null and listed in
 `effective.not_reported`.
 
+```bash
+cosmos generate predict --prompt "A ball rolls across a table." --output scene.mp4
+cosmos generate predict --video scene.mp4 --prompt "The ball continues rolling."
+cosmos generate transfer --video scene.mp4 --control edge --resolution 256 --prompt "Change the table to marble."
+```
+
+For edge or blur, the model derives the control from the source. For WSM, add `--control-video map.mp4` to `--control wsm`.
+
+Set `COSMOS_GENERATE_VIDEO_URL_MODE=reference` to pass HTTPS source URLs to vLLM-Omni via `video_reference`.
+Use `--video-url-mode upload` (default) for client-only URLs. Local files and WSM control clips always upload.
+
 ## Harness skill
 
 [`skills/cosmos/SKILL.md`](skills/cosmos/SKILL.md) is the minimal agent entry point.
