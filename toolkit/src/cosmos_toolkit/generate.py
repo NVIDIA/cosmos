@@ -136,15 +136,23 @@ async def generate_video(
         raise ToolkitError("invalid_input", "Video actions require a video backend", 2)
     headers = endpoint_headers("video/mp4", settings.api_key)
     try:
-        async with httpx.AsyncClient(timeout=None) as client:
+        async with httpx.AsyncClient(timeout=None, headers=headers) as client:
             async with video_request(ctx, inputs, settings) as (fields, files):
-                async with open_video(ctx, client, settings, fields, files, headers) as video:
+                async with open_video(ctx, client, settings, fields, files) as video:
                     response, request_id, model, observed = video
                     status = response.status_code
                     await check_status(response, settings.api_key)
                     mime = response.headers.get("content-type", "").split(";")[0].strip().lower()
                     if status != 200 or mime != "video/mp4":
                         raise ToolkitError("backend_error", f"Expected MP4 (HTTP {status})", 6)
+                    try:
+                        effective = Effective.model_validate(observed)
+                        if model is not None and not isinstance(model, str):
+                            raise ValueError("Invalid model")
+                    except ValueError as exc:
+                        raise ToolkitError(
+                            "backend_error", "Invalid video job metadata", 6
+                        ) from exc
                     media = await save_media(
                         ctx,
                         mp4_chunks(response),
@@ -158,7 +166,7 @@ async def generate_video(
         raise ToolkitError("unreachable", "Could not connect to the endpoint", 4) from exc
     except httpx.RequestError as exc:
         raise ToolkitError("backend_error", "Generation transport failed", 6) from exc
-    return Generated(**media.model_dump(), effective=Effective.model_validate(observed))
+    return Generated(**media.model_dump(), effective=effective)
 
 
 async def image_edit(ctx: Context, inputs: EditImage, settings: Settings) -> Generated:
