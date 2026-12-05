@@ -163,12 +163,12 @@ def test_video_check_probes_both_programs_without_creating_job(video_chat, monke
     assert (
         report["ready"] and report["versions"]["ffmpeg"] == report["versions"]["ffprobe"] == "5.1.2"
     )
+    assert report["capabilities"]["chat"] is True
     (tmp_path / "ffprobe").unlink()
     result = invoke("--check")
-    assert (
-        result.exit_code == 3
-        and "ffprobe" in json.loads(result.stdout)["result"]["blockers"][0]["message"]
-    )
+    report = json.loads(result.stdout)["result"]
+    assert result.exit_code == 3 and "ffprobe" in report["blockers"][0]["message"]
+    assert report["capabilities"]["chat"] is False
     post.assert_not_awaited()
     assert not Runtime().jobstore.list()
 
@@ -228,7 +228,20 @@ def test_missing_path_and_vlm_fail_before_sampling(video_chat, tmp_path, monkeyp
     monkeypatch.delenv("COSMOS_VLM_ENDPOINT")
     result = invoke("--video", str(path), "--fps", "1")
     assert result.exit_code == 3 and "Invalid settings fields" in result.output
-    result = invoke("--check")
-    blockers = json.loads(result.stdout)["result"]["blockers"]
-    assert result.exit_code == 3 and any("video chat" in b["next_action"] for b in blockers)
     post.assert_not_awaited()
+
+
+def test_tool_check_without_vlm_keeps_local_actions_ready(invoke, monkeypatch, tmp_path):
+    for name in ("ffmpeg", "ffprobe"):
+        binary = tmp_path / name
+        binary.write_text(f"#!/bin/sh\necho '{name} version 6.1.1'\n")
+        binary.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.delenv("COSMOS_VLM_ENDPOINT", raising=False)
+    monkeypatch.delenv("COSMOS_VLM_MODEL", raising=False)
+    result = invoke("video", "--check")
+    assert result.exit_code == 0, result.output
+    report = json.loads(result.stdout)["result"]
+    assert report["ready"] and report["blockers"] == []
+    assert report["capabilities"]["chat"] is False
+    assert report["capabilities"]["chat_reason"] == "Invalid settings fields: endpoint, model"
