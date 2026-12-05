@@ -4,9 +4,11 @@
 
 import asyncio
 import json
+import math
 import re
 import subprocess
-from contextlib import contextmanager, suppress
+from contextlib import suppress
+from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
 
@@ -33,22 +35,24 @@ async def capture(*command):
     return data
 
 
+@dataclass(frozen=True)
+class ProgramVersion:
+    label: str
+    supports_fps_mode: bool
+
+
 def parse_version(program, output):
-    lines = output.decode(errors="replace").splitlines()
-    line = lines[0] if lines else "unavailable"
-    match = re.search(r"version n?(\d+\.\d+(?:\.\d+)*)", line)
-    version = tuple(map(int, match.group(1).split("."))) if match else ()
-    if version < (4, 4):
-        raise ToolkitError("configuration", f"{program} requires 4.4 or later; found {line}", 3)
-    return version
-
-
-def check_version(program):
-    try:
-        output = subprocess.check_output([program, "-version"], stderr=subprocess.DEVNULL)
-    except (OSError, subprocess.CalledProcessError):
-        output = b""
-    return parse_version(program, output)
+    text = output.decode(errors="replace")
+    line = text.splitlines()[0] if text else "unavailable"
+    if release := re.search(r"version n?(\d+\.\d+(?:\.\d+)*)", line):
+        version = tuple(map(int, release[1].split(".")))
+        if version >= (4, 4):
+            return ProgramVersion(release[1], version >= (5, 1))
+    elif library := re.search(r"(?m)^libavformat\s+(\d+)\.\s*(\d+)\.\s*(\d+)", text):
+        abi = tuple(map(int, library.groups()))
+        if abi >= (58, 76):
+            return ProgramVersion(line, abi >= (59, 27))
+    raise ToolkitError("configuration", f"{program} requires 4.4 or later; found {line}", 3)
 
 
 async def version_async(program):
@@ -89,13 +93,13 @@ def frame_commands(source, fps, probe):
             continue
         last_interval = interval
         # Seek near the frame, then select its original PTS, including on VFR input.
-        seek = max(0, float(pts * tick - start) - 1)
+        seek_us = max(0, math.floor((pts * tick - start - 1) * 1_000_000))
         command = local_command(
             "ffmpeg",
             "-nostdin",
             "-copyts",
             "-ss",
-            str(seek),
+            f"{seek_us}us",
             "-i",
             source,
             "-map",
@@ -113,10 +117,17 @@ def frame_commands(source, fps, probe):
         yield index, float(seconds), command
 
 
-@contextmanager
-def decode_errors():
+async def sample_frames_async(source, fps):
+    path = str(Path(source).expanduser().resolve())
+    probe = probe_command(path, fps)
+    for program in ("ffmpeg", "ffprobe"):
+        await version_async(program)
     try:
-        yield
+        for index, seconds, command in frame_commands(path, fps, await capture(*probe)):
+            jpeg = await capture(*command)
+            if not jpeg:
+                raise ValueError("Missing frame")
+            yield index, seconds, jpeg
     except (
         subprocess.CalledProcessError,
         ValueError,
@@ -126,34 +137,3 @@ def decode_errors():
         ZeroDivisionError,
     ) as exc:
         raise ToolkitError("invalid_input", "Could not decode video or timestamps", 2) from exc
-
-
-def frame_data(data):
-    if not data:
-        raise ValueError("Missing frame")
-    return data
-
-
-def sample_frames(source, fps):
-    path = str(Path(source).expanduser().resolve())
-    probe = probe_command(path, fps)
-    for program in ("ffmpeg", "ffprobe"):
-        check_version(program)
-    with decode_errors():
-        metadata = subprocess.check_output(probe, stderr=subprocess.DEVNULL)
-        for index, seconds, command in frame_commands(path, fps, metadata):
-            yield (
-                index,
-                seconds,
-                frame_data(subprocess.check_output(command, stderr=subprocess.DEVNULL)),
-            )
-
-
-async def sample_frames_async(source, fps):
-    path = str(Path(source).expanduser().resolve())
-    probe = probe_command(path, fps)
-    for program in ("ffmpeg", "ffprobe"):
-        await version_async(program)
-    with decode_errors():
-        for index, seconds, command in frame_commands(path, fps, await capture(*probe)):
-            yield index, seconds, frame_data(await capture(*command))

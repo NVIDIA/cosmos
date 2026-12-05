@@ -24,7 +24,7 @@ dev = ["pytest>=8,<10", "ruff>=0.9,<1"]
 packages = ["src/cosmos_toolkit"]
 
 [tool.hatch.build.targets.sdist]
-include = ["/src", "/tests", "/examples", "/skills", "/docs", "/catalog.json", "/README.md", "/LICENSE"]
+include = ["/src", "/tests", "/plugins", "/examples", "/skills", "/docs", "/catalog.json", "/README.md", "/LICENSE"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

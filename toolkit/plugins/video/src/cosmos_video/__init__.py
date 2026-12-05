@@ -1,21 +1,21 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: OpenMDW-1.1
-from pydantic import PositiveInt
+from pydantic import Field, PositiveInt
 
 from cosmos_toolkit import Action, Tool, ToolkitError, __version__
 from cosmos_toolkit.vlm import ChatInput, ChatOutput, Effective, user_media
 
-from .sampling import sample_frames as sample_frames
 from .sampling import sample_frames_async, version_async
 
 
 class SampleInput(ChatInput):
-    fps: PositiveInt
+    video: str | None = Field(None, min_length=1, description="Local video path")
+    fps: PositiveInt = Field(description="Local sampling rate in frames/s")
 
 
 class SentFrames(Effective):
-    sent_frame_indices: list[int]
-    sent_timestamps: list[float]
+    sent_frame_indices: list[int] = Field(description="Zero-based source frame indices")
+    sent_timestamps: list[float] = Field(description="Seconds from the first video frame")
 
 
 class SampleOutput(ChatOutput):
@@ -29,8 +29,10 @@ async def chat(ctx, inputs, settings):
     if len(videos) != 1 or ctx.media.scheme(videos[0][3]):
         raise ToolkitError("invalid_input", "Supply exactly one video and use a local path", 2)
     content, position, _, source = videos[0]
+    path, _ = ctx.media.local_file(source, "video")
+    vlm_settings = ctx.vlm.settings
     blocks, indices, timestamps = [], [], []
-    async for index, seconds, jpeg in sample_frames_async(source, inputs.fps):
+    async for index, seconds, jpeg in sample_frames_async(path, inputs.fps):
         budget.consume(len(jpeg))
         indices.append(index)
         timestamps.append(seconds)
@@ -38,7 +40,7 @@ async def chat(ctx, inputs, settings):
         url = ctx.media.data_url("image/jpeg", jpeg)
         blocks.append({"type": "image_url", "image_url": {"url": url}})
     content[position : position + 1] = blocks
-    reply = await ctx.vlm.chat(messages=history, tools=inputs.tools)
+    reply = await ctx.vlm.chat(messages=history, tools=inputs.tools, settings=vlm_settings)
     result = reply.model_dump()
     result["effective"].update(sent_frame_indices=indices, sent_timestamps=timestamps)
     return SampleOutput.model_validate({**result, "requested_fps": inputs.fps})
@@ -55,7 +57,7 @@ class Video(Tool):
         blockers = []
         for program in ("ffmpeg", "ffprobe"):
             try:
-                versions[program] = ".".join(map(str, await version_async(program)))
+                versions[program] = (await version_async(program)).label
             except ToolkitError as exc:
                 blockers.append(
                     {
@@ -64,4 +66,14 @@ class Video(Tool):
                         "next_action": f"Install {program} 4.4 or later on PATH",
                     }
                 )
+        try:
+            _ = ctx.vlm.settings
+        except ToolkitError as exc:
+            blockers.append(
+                {
+                    "code": exc.code,
+                    "message": str(exc),
+                    "next_action": "Configure the VLM endpoint and model for video chat",
+                }
+            )
         return {"versions": versions, "blockers": blockers}
