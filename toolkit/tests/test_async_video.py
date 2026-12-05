@@ -238,3 +238,60 @@ def test_completed_video_preserves_artifact_with_invalid_metadata(video_cli):
     assert effective["seed"] is None and effective["resolution"] is None
     assert effective["fps"] is None
     assert {"seed", "resolution", "fps"} <= set(effective["not_reported"])
+
+
+@pytest.mark.parametrize(
+    ("reply_status", "body", "status"),
+    [
+        (200, {"status": "cancelled", "id": "j"}, "failed"),
+        (200, {"status": "canceled"}, "failed"),
+        (200, {"status": "cancelled", "id": "other"}, "unknown"),
+        (200, {"id": "j", "object": "video.deleted", "deleted": True}, "failed"),
+        (200, {"id": "other", "deleted": True}, "unknown"),
+        (200, {"deleted": True}, "unknown"),
+        (200, {"id": "j", "deleted": 1}, "unknown"),
+        (409, {"id": "j", "status": "cancelled"}, "unknown"),
+        (None, None, "unknown"),
+    ],
+)
+def test_deadline_confirms_only_the_accepted_job(
+    video_cli, monkeypatch, expire_deadline, reply_status, body, status
+):
+    monkeypatch.setattr(async_video, "sleep", expire_deadline)
+    methods = []
+
+    def serve(request):
+        methods.append(request.method)
+        if request.method == "POST":
+            return httpx.Response(201, json={"id": "j", "status": "queued"})
+        assert request.method == "DELETE" and request.url.path == "/v1/videos/j"
+        if reply_status is None:
+            raise httpx.ConnectError("connection lost", request=request)
+        return httpx.Response(reply_status, json=body)
+
+    reply = video_cli(serve, "--timeout", "60")
+    assert reply.exit_code == 9, reply.output
+    assert json.loads(reply.stdout)["job"]["status"] == status
+    assert methods == ["POST", "DELETE"]
+
+
+def test_jobs_cancel_during_poll(video_cli, runtime, invoke, monkeypatch):
+    calls = []
+
+    async def request_cancel(_):
+        job = runtime.jobstore.list()[0]
+        assert invoke("jobs", "cancel", job.job_id).exit_code == 0
+        await asyncio.Future()
+
+    monkeypatch.setattr(async_video, "sleep", request_cancel)
+
+    def serve(request):
+        calls.append((request.method, request.url.path))
+        if request.method == "POST":
+            return httpx.Response(201, json={"id": "j", "status": "queued"})
+        return httpx.Response(200, json={"id": "j", "deleted": True, "object": "video.deleted"})
+
+    reply = video_cli(serve, "--timeout", "60")
+    assert reply.exit_code == 130, reply.output
+    assert json.loads(reply.stdout)["job"]["status"] == "cancelled"
+    assert calls == [("POST", "/v1/videos"), ("DELETE", "/v1/videos/j")]
