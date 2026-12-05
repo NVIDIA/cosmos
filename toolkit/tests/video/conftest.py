@@ -17,3 +17,10 @@ def video_plugin(isolated, monkeypatch):
 def system_ffmpeg():
     if not all(shutil.which(name) for name in ("ffmpeg", "ffprobe")):
         pytest.skip("Requires system ffmpeg and ffprobe")
+
+
+@pytest.fixture
+def processing(video_plugin):
+    from cosmos_video import processing
+
+    return processing

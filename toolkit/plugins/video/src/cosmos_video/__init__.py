@@ -4,9 +4,10 @@ from pathlib import Path
 
 from pydantic import Field, PositiveInt
 
-from cosmos_toolkit import Action, Tool, ToolkitError, __version__
+from cosmos_toolkit import Action, Empty, Tool, ToolkitError, __version__
 from cosmos_toolkit.vlm import ChatInput, ChatOutput, Effective, user_media
 
+from . import processing
 from .sampling import sample_frames_async, version_async
 
 
@@ -53,18 +54,57 @@ async def chat(ctx, inputs, settings):
     return SampleOutput.model_validate({**result, "requested_fps": inputs.fps})
 
 
+class Source(Empty):
+    video: Path
+
+
+class ClipInput(Source):
+    start: float = Field(
+        ge=0,
+        allow_inf_nan=False,
+        description="Inclusive start in seconds from the first video frame",
+    )
+    end: float = Field(
+        gt=0, allow_inf_nan=False, description="Exclusive end in seconds from the first video frame"
+    )
+    output: Path
+
+
+class ClipOutput(Empty):
+    path: Path
+
+
+async def probe_video(ctx, inputs, settings):
+    return await processing.probe_async(inputs.video)
+
+
+async def clip_video(ctx, inputs, settings):
+    return ClipOutput(
+        path=await processing.clip(inputs.video, inputs.start, inputs.end, inputs.output)
+    )
+
+
 class Video(Tool):
     reports_backend_requests = True
     name = "video"
-    summary = "Sample a local video with system FFmpeg and send the frames to the configured VLM"
-    actions = {"chat": Action(SampleInput, SampleOutput, chat, summary)}
+    summary = "Inspect, clip and sample local video with system FFmpeg"
+    actions = {
+        "probe": Action(Source, processing.VideoInfo, probe_video, "Read local video metadata"),
+        "clip": Action(ClipInput, ClipOutput, clip_video, "Save a time range as an MP4"),
+        "chat": Action(
+            SampleInput,
+            SampleOutput,
+            chat,
+            "Sample a local video and send its frames to the configured VLM",
+        ),
+    }
 
     async def check(self, ctx, settings):
         versions = {"toolkit": __version__}
         blockers = []
         for program in ("ffmpeg", "ffprobe"):
             try:
-                versions[program] = await version_async(program)
+                versions[program] = (await version_async(program)).label
             except ToolkitError as exc:
                 blockers.append(
                     {
@@ -73,14 +113,16 @@ class Video(Tool):
                         "next_action": f"Install {program} 4.4 or later on PATH",
                     }
                 )
+        capabilities = {"chat": not blockers}
         try:
             _ = ctx.vlm.settings
         except ToolkitError as exc:
-            blockers.append(
-                {
+            capabilities.update(
+                chat=False,
+                chat_reason={
                     "code": exc.code,
                     "message": str(exc),
                     "next_action": "Configure the VLM endpoint and model for video chat",
-                }
+                },
             )
-        return {"versions": versions, "blockers": blockers}
+        return {"versions": versions, "capabilities": capabilities, "blockers": blockers}

@@ -7,7 +7,7 @@ build-backend = "hatchling.build"
 [project]
 name = "cosmos-video"
 version = "0.1.0"
-description = "Chat with locally sampled video frames"
+description = "Inspect, clip and sample local video with system FFmpeg"
 requires-python = ">=3.11"
 license = "LicenseRef-OpenMDW-1.1"
 dependencies = ["cosmos-toolkit>=0.1,<0.2"]

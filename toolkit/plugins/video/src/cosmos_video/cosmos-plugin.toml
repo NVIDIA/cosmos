@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: OpenMDW-1.1
 name = "video"
-summary = "Chat with locally sampled video frames"
+summary = "Inspect, clip and sample local video with system FFmpeg"
 distribution = "cosmos-video"
 requires_toolkit = ">=0.1,<0.2"
 

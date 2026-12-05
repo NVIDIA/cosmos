@@ -156,6 +156,27 @@ Each JPEG follows a text block `Frame <index> at <seconds> s`. The source frame 
 Seconds are relative to the first video frame and have six decimal places. The reply records both
 values in `effective.sent_frame_indices` and `effective.sent_timestamps`.
 
+`cosmos video --check` checks the installed FFmpeg tools. With both executables available,
+local actions are ready even if the VLM is unconfigured. Before using `video chat`, check
+`capabilities.chat`. If VLM settings are invalid, `capabilities.chat_reason` gives the error
+`code`, `message` and `next_action`.
+
+The same optional plugin provides local operations without a model endpoint:
+
+```bash
+cosmos video probe --video input.mp4
+cosmos video clip --video input.mp4 --start 1.5 --end 4 --output clip.mp4
+```
+
+`probe` reports the first video stream's codec, encoded dimensions, counterclockwise display
+rotation in degrees, average FPS and duration in seconds. At 90° or 270° the displayed width
+and height are swapped. `clip` writes only the MPEG-4 video track, from the start time up to,
+but excluding, the end time. Times are measured in seconds from the first video frame.
+Choose a new output filename. An existing output returns `invalid_input` (exit 2).
+On filesystems without hard links, `clip` checks the name again before an atomic rename.
+Another writer creating that name between the check and the rename can have its file replaced.
+Output files use the caller’s umask.
+
 ## Agent guide
 
 The `guide` plugin replaces the echo demo with an offline guide for agents. Install
