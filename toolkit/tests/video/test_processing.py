@@ -5,6 +5,7 @@ import errno
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -53,6 +54,7 @@ def test_local_actions_keep_frame_order_and_partial_chunk(invoke, tmp_path):
         "width": 96,
         "height": 64,
         "codec": "mpeg4",
+        "rotation": 90,
         "duration": pytest.approx(0.85),
         "fps": pytest.approx(60 / 17),
     }
@@ -62,6 +64,8 @@ def test_local_actions_keep_frame_order_and_partial_chunk(invoke, tmp_path):
     )
     assert result == {"path": str(dest)}
     assert decoded_colors(dest) == "G"
+    clipped = invoke("video", "probe", "--video", dest)
+    assert (clipped["width"], clipped["height"], clipped["rotation"]) == (64, 96, 0)
     # Exercise an existing empty path whose parent contains an FFmpeg pattern character.
     folder = tmp_path / "100% video" / "parts"
     folder.mkdir(parents=True)
@@ -83,7 +87,7 @@ def test_local_actions_keep_frame_order_and_partial_chunk(invoke, tmp_path):
 AUDIO_LEAD = Path(__file__).with_name("audio-lead-30fps.mp4")
 
 
-def video_frames_with_audio(path):
+def video_only_frame_count(path):
     report = subprocess.check_output(
         [
             "ffprobe",
@@ -91,15 +95,14 @@ def video_frames_with_audio(path):
             "error",
             "-count_frames",
             "-show_entries",
-            "stream=codec_name,nb_read_frames",
+            "stream=codec_type,codec_name,nb_read_frames",
             "-of",
             "json",
             path,
         ]
     )
-    video, audio = json.loads(report)["streams"]
-    assert video["codec_name"] == "mpeg4"
-    assert audio["codec_name"] == "aac" and int(audio["nb_read_frames"]) > 0
+    (video,) = json.loads(report)["streams"]
+    assert (video["codec_type"], video["codec_name"]) == ("video", "mpeg4")
     return int(video["nb_read_frames"])
 
 
@@ -118,7 +121,7 @@ def test_chunk_cuts_on_video_frame_clock(invoke, tmp_path, seconds, counts):
         "--output-dir",
         tmp_path / "cuts",
     )
-    assert [video_frames_with_audio(p) for p in result["paths"]] == counts
+    assert [video_only_frame_count(p) for p in result["paths"]] == counts
     assert result["start_timestamps"] == pytest.approx(
         [sum(counts[:i]) / 30 for i in range(len(counts))]
     )
@@ -197,7 +200,7 @@ def test_clip_uses_first_video_frame_and_accepts_literal_paths(
         "video", "clip", "--video", "null", "--start", start, "--end", end, "--output", "1"
     )
     assert result["path"] == str(tmp_path / "1")
-    assert video_frames_with_audio(result["path"]) == count
+    assert video_only_frame_count(result["path"]) == count
 
 
 @pytest.mark.usefixtures("system_ffmpeg")
@@ -213,7 +216,7 @@ def test_batched_cuts_match_single_pass(invoke, tmp_path, monkeypatch, processin
         "--output-dir",
         tmp_path / "parts",
     )
-    assert [video_frames_with_audio(p) for p in result["paths"]] == [20, 20, 20, 20, 10]
+    assert [video_only_frame_count(p) for p in result["paths"]] == [20, 20, 20, 20, 10]
 
 
 @pytest.mark.usefixtures("system_ffmpeg")
@@ -234,9 +237,8 @@ def test_failed_publication_preserves_an_existing_directory(processing, tmp_path
     assert next(folder.iterdir()).read_bytes() == b"another writer"
 
 
-def test_failures_leave_existing_outputs_intact(tmp_path, processing, system_ffmpeg):
-    dest = tmp_path / "clip.mp4"
-    dest.write_bytes(b"keep")
+def test_invalid_inputs_leave_no_output(tmp_path, processing, system_ffmpeg):
+    dest = tmp_path / "unused.mp4"
     for start, end, message in [
         (1, 0, "Expected finite times"),
         (2, 3, "No video frames in the requested range"),
@@ -244,16 +246,79 @@ def test_failures_leave_existing_outputs_intact(tmp_path, processing, system_ffm
         with pytest.raises(ToolkitError, match=message) as error:
             asyncio.run(processing.clip(VIDEO, start, end, dest))
         assert error.value.exit_code == 2
-        assert dest.read_bytes() == b"keep"
     with pytest.raises(ToolkitError, match="different from the input"):
         asyncio.run(processing.clip(VIDEO, 0, 1, VIDEO))
+    marker = tmp_path / "unrelated.mp4"
+    marker.write_bytes(b"keep")
     with pytest.raises(ToolkitError, match="new or empty"):
         asyncio.run(processing.chunk(VIDEO, 1, tmp_path))
     with pytest.raises(ToolkitError, match="duration"):
         asyncio.run(processing.chunk(VIDEO, 0, tmp_path / "parts"))
     with pytest.raises(ToolkitError, match="local video"):
         asyncio.run(processing.probe_async("https://example.test/clip.mp4"))
-    assert list(tmp_path.iterdir()) == [dest]
+    assert list(tmp_path.iterdir()) == [marker]
+    assert marker.read_bytes() == b"keep"
+
+
+@pytest.mark.parametrize("kind", ["existing", "dangling", "created_during_encode"])
+def test_clip_refuses_existing_output(tmp_path, monkeypatch, processing, system_ffmpeg, kind):
+    monkeypatch.setenv("COSMOS_HOME", str(tmp_path / "cosmos"))
+    folder = tmp_path / "output"
+    folder.mkdir()
+    dest = folder / "clip.mp4"
+    if kind == "existing":
+        dest.write_bytes(b"keep")
+    elif kind == "dangling":
+        dest.symlink_to("missing")
+    else:
+        encode = processing._encode
+
+        async def concurrent_writer(*args, **kwargs):
+            await encode(*args, **kwargs)
+            dest.write_bytes(b"keep")
+
+        monkeypatch.setattr(processing, "_encode", concurrent_writer)
+    reply = CliRunner().invoke(
+        cli,
+        [
+            "video",
+            "clip",
+            "--video",
+            str(VIDEO),
+            "--start",
+            "0",
+            "--end",
+            ".6",
+            "--output",
+            str(dest),
+        ],
+    )
+    assert reply.exit_code == 2, reply.output
+    error = json.loads(reply.stdout)["error"]
+    assert error["code"] == "invalid_input"
+    assert error["message"] == "Choose a new output file: found 'clip.mp4'"
+    if kind == "dangling":
+        assert dest.is_symlink() and os.readlink(dest) == "missing"
+    else:
+        assert dest.read_bytes() == b"keep"
+    assert list(folder.iterdir()) == [dest]
+
+
+@pytest.mark.skipif(
+    sys.platform not in {"linux", "darwin", "win32"}, reason="Native exclusive rename"
+)
+def test_publish_clip_without_hard_links(processing, tmp_path, monkeypatch):
+    def unsupported(*args):
+        raise OSError(errno.EOPNOTSUPP, "Hard links unavailable")
+
+    monkeypatch.setattr(os, "link", unsupported)
+    staged, dest = tmp_path / "staged.mp4", tmp_path / "clip.mp4"
+    staged.write_bytes(b"first")
+    processing._publish_clip(staged, dest)
+    staged.write_bytes(b"second")
+    with pytest.raises(FileExistsError):
+        processing._publish_clip(staged, dest)
+    assert dest.read_bytes() == b"first"
 
 
 @pytest.mark.usefixtures("system_ffmpeg")
