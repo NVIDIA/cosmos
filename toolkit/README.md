@@ -86,11 +86,7 @@ For transfer, select the matching tier with `--resolution` (256, 480 or 720). So
 data URLs by default. `--video-url-mode reference` passes an HTTPS source video to NIM when
 the deployment allows URL inputs. Unreported settings remain null in `effective`.
 
-For `generate image-edit --backend nim`, select a dedicated Visual GenAI image editing NIM
-such as Qwen-Image-Edit. Its JSON contract accepts an input image and returns an image artifact.
-Cosmos3 Generator's image output mode accepts text only.
-[Cosmos3 Generator API](https://docs.nvidia.com/nim/cosmos/latest/api-reference.html) ·
-[Qwen-Image-Edit API](https://docs.nvidia.com/nim/visual-genai/latest/api/qwen-image-edit.html)
+[Cosmos3 Generator API](https://docs.nvidia.com/nim/cosmos/latest/api-reference.html)
 
 ## Harness skill
 

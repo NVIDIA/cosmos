@@ -21,10 +21,6 @@ class MediaOutput(Empty):
     request_id: str | None
 
 
-async def media_bytes(data: bytes):
-    yield data
-
-
 async def save_media(
     ctx: Context,
     chunks: AsyncIterable[bytes],

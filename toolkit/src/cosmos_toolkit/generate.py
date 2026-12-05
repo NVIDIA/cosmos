@@ -9,30 +9,51 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import httpx
-from pydantic import Field, HttpUrl, PositiveInt, SecretStr, model_validator
+from pydantic import (
+    ConfigDict,
+    Field,
+    HttpUrl,
+    PositiveInt,
+    SecretStr,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 from . import nim_generate
 from .async_video import open_video
 from .contracts import Action, Context, Empty, Tool, ToolkitError
 from .generate_http import check_status, endpoint_headers
 from .image_edits import EditImage, edit_response
-from .outputs import MediaOutput, media_bytes, save_media, source_file
+from .outputs import MediaOutput, save_media, source_file
 
 
 class Settings(Empty):
     endpoint: HttpUrl
     api_key: SecretStr | None = None
-    model: str | None = Field(None, min_length=1)
     backend: (
         Literal["openai.video.sync", "openai.video.async", "openai.images.edits", "nim"] | None
     ) = None
+    model: str | None = Field(
+        None,
+        min_length=1,
+        validate_default=True,
+        description="Required for OpenAI-compatible endpoints",
+    )
+    model_config = ConfigDict(
+        json_schema_extra={
+            "if": {"properties": {"backend": {"const": "nim"}}, "required": ["backend"]},
+            "else": {"properties": {"model": {"type": "string"}}, "required": ["model"]},
+        }
+    )
     video_url_mode: Literal["upload", "reference"] = "upload"
 
-    @model_validator(mode="after")
-    def require_openai_model(self):
-        if self.backend != "nim" and self.model is None:
+    @field_validator("model")
+    @classmethod
+    def require_openai_model(cls, value, info: ValidationInfo):
+        if info.data.get("backend") != "nim" and value is None:
             raise ValueError("OpenAI generation endpoints require a model")
-        return self
+        return value
 
 
 class VideoInput(Empty):
@@ -170,8 +191,6 @@ async def generate_video(
 
 
 async def image_edit(ctx: Context, inputs: EditImage, settings: Settings) -> Generated:
-    if settings.backend == "nim":
-        return await generate_nim(ctx, inputs, settings)
     if settings.backend not in {None, "openai.images.edits"}:
         raise ToolkitError("invalid_input", "Image editing requires an image edits backend", 2)
     try:
@@ -244,25 +263,17 @@ async def nim_video_payload(ctx, inputs, settings):
 
 
 async def generate_nim(ctx, inputs, settings):
-    image = isinstance(inputs, EditImage)
     try:
-        if image:
-            body = await nim_generate.edit_payload(ctx, inputs)
-        else:
-            body = await nim_video_payload(ctx, inputs, settings)
+        body = await nim_video_payload(ctx, inputs, settings)
         async with httpx.AsyncClient(timeout=None) as client:
-            data, mime, model, request_id, observed = await nim_generate.infer(
-                ctx,
-                client,
-                settings,
-                body,
-                image=image,
+            result, model, request_id = await nim_generate.request_result(
+                ctx, client, settings, body
             )
         media = await save_media(
             ctx,
-            media_bytes(data),
-            name=("image." if image else "video.") + mime.split("/")[1],
-            mime=mime,
+            nim_generate.video_bytes(result),
+            name="video.mp4",
+            mime="video/mp4",
             model=model,
             request_id=request_id,
             output=inputs.output,
@@ -271,7 +282,7 @@ async def generate_nim(ctx, inputs, settings):
         raise ToolkitError("unreachable", "Could not connect to the endpoint", 4) from exc
     except httpx.RequestError as exc:
         raise ToolkitError("backend_error", "Generation transport failed", 6) from exc
-    return Generated(**media.model_dump(), effective=Effective.model_validate(observed))
+    return Generated(**media.model_dump(), effective=Effective())
 
 
 class Generate(Tool):

@@ -10,7 +10,6 @@ from pydantic import Field, PositiveInt
 
 from .contracts import Empty, ToolkitError
 from .generate_http import check_status
-from .outputs import media_bytes
 
 
 class EditImage(Empty):
@@ -30,6 +29,10 @@ def image_type(data: bytes) -> str:
     if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
         return "image/webp"
     raise ToolkitError("backend_error", "Expected a PNG, JPEG or WebP image", 6)
+
+
+async def edited_bytes(data):
+    yield data
 
 
 async def edit_response(ctx, client, settings, path, inputs):
@@ -74,4 +77,4 @@ async def edit_response(ctx, client, settings, path, inputs):
             6,
         ) from exc
     observed = {"expanded_prompt": revised}
-    return media_bytes(data), image_type(data), model, request_id, observed
+    return edited_bytes(data), image_type(data), model, request_id, observed
