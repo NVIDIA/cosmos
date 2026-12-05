@@ -7,6 +7,7 @@ from asyncio import sleep
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
+from sys import float_info
 from urllib.parse import quote
 
 import httpx
@@ -14,6 +15,10 @@ import httpx
 from .backend_errors import backend_error
 from .contracts import ToolkitError
 from .generate_http import check_status
+
+# vLLM-Omni can wait for engine abort (2 s by default), then task cleanup
+# (abort + 2 s). Allow for both waits and the HTTP round trip after cancellation.
+_CANCEL_TIMEOUT_SECONDS = 10
 
 
 def job_data(response):
@@ -45,7 +50,7 @@ def retry_after(response):
         return 0
 
 
-async def poll_job(client, url, job_id, settings, job):
+async def poll_job(ctx, client, url, job_id, settings, job):
     delay = interval = 1
     while job.get("status") not in ("completed", "succeeded", "success"):
         await sleep(delay)
@@ -54,17 +59,44 @@ async def poll_job(client, url, job_id, settings, job):
         try:
             response = await client.get(url, headers={"Accept": "application/json"})
         except httpx.TransportError:
+            ctx.observe("poll_error", {"reason": "transport"}, "poll:transport")
             continue
         delay = max(interval, retry_after(response))
         # Once accepted, only a status for this job can establish its outcome.
         if response.status_code != 200:
+            ctx.observe(
+                "poll_error", {"status": response.status_code}, f"poll:{response.status_code}"
+            )
             continue
         polled = job_data(response)
-        if polled.get("id", job_id) != job_id or not isinstance(polled.get("status"), str):
+        if polled.get("id", job_id) != job_id:
+            ctx.observe("poll_error", {"status": 200, "reason": "wrong_job"}, "poll:wrong_job")
+            continue
+        if not isinstance(polled.get("status"), str):
+            ctx.observe(
+                "poll_error", {"status": 200, "reason": "invalid_status"}, "poll:invalid_status"
+            )
             continue
         check_job(response, polled, settings.api_key)
         job = polled
     return job
+
+
+async def cancel_job(ctx, client, url, job_id):
+    try:
+        async with asyncio.timeout(_CANCEL_TIMEOUT_SECONDS):
+            reply = await client.delete(url, headers={"Accept": "application/json"})
+            if not reply.is_success:
+                return
+            data = job_data(reply)
+            cancelled = (
+                data.get("status") in ("cancelled", "canceled") and data.get("id", job_id) == job_id
+            )
+            deleted = data.get("deleted") is True and data.get("id") == job_id
+            if cancelled or deleted:
+                ctx.cancellation_confirmed()
+    except (TimeoutError, httpx.HTTPError):
+        pass
 
 
 @asynccontextmanager
@@ -100,27 +132,22 @@ async def open_video(ctx, client, settings, fields, files):
     query = b"?" + prefix.query if prefix.query else b""
     url = prefix.copy_with(raw_path=path + query)
     try:
-        job = await poll_job(client, url, job_id, settings, job)
+        job = await poll_job(ctx, client, url, job_id, settings, job)
     except asyncio.CancelledError:
-        # Sending DELETE is not proof that this particular job stopped.
-        try:
-            async with asyncio.timeout(3):
-                reply = await client.delete(url, headers={"Accept": "application/json"})
-                data = job_data(reply)
-                if (
-                    reply.is_success
-                    and data.get("id", job_id) == job_id
-                    and data.get("status") in ("cancelled", "canceled")
-                ):
-                    ctx.cancellation_confirmed()
-        except (TimeoutError, httpx.HTTPError):
-            pass
+        await cancel_job(ctx, client, url, job_id)
         raise
+
+    # A completed artifact is usable even when the provider's optional metadata is malformed.
+    def reported(key, *types):
+        value = job.get(key)
+        return value if type(value) in types else None
+
+    fps = reported("fps", float, int)
     observed = {
-        "fps": job.get("fps"),
-        "frames": job.get("num_frames"),
-        "seed": job.get("seed"),
-        "resolution": job.get("size"),
+        "fps": fps if fps is not None and 0 < fps <= float_info.max else None,
+        "frames": reported("num_frames", int),
+        "seed": reported("seed", int),
+        "resolution": reported("size", str),
     }
     async with client.stream("GET", url.copy_with(raw_path=path + b"/content" + query)) as content:
-        yield content, job_id, job.get("model"), observed
+        yield content, job_id, reported("model", str), observed

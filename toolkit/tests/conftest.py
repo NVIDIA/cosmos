@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: OpenMDW-1.1
 from __future__ import annotations
 
+import asyncio
 import sys
 from pathlib import Path
 
@@ -25,6 +26,19 @@ def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     for name in list(sys.modules):
         if name.startswith("unit_echo"):
             del sys.modules[name]
+
+
+@pytest.fixture
+def expire_deadline(monkeypatch):
+    """Advance the running loop past the job deadline only after reaching the intended await."""
+
+    async def expire(_):
+        loop = asyncio.get_running_loop()
+        clock = loop.time
+        monkeypatch.setattr(loop, "time", lambda: clock() + 3600)
+        await asyncio.Future()
+
+    return expire
 
 
 @pytest.fixture
