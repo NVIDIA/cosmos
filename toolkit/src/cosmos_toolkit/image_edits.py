@@ -49,6 +49,10 @@ async def edit_response(ctx, client, settings, path, inputs):
     try:
         body = response.json()
         item = body["data"][0]
+        model = body.get("model")
+        revised = item.get("revised_prompt")
+        if not all(value is None or isinstance(value, str) for value in (model, revised)):
+            raise ValueError("Invalid image response metadata")
         if item.get("b64_json"):
             data = base64.b64decode(item["b64_json"], validate=True)
         else:
@@ -72,5 +76,5 @@ async def edit_response(ctx, client, settings, path, inputs):
             "Expected an image-edit response from the configured editing endpoint",
             6,
         ) from exc
-    observed = {"expanded_prompt": item.get("revised_prompt")}
-    return edited_bytes(data), image_type(data), body.get("model"), request_id, observed
+    observed = {"expanded_prompt": revised}
+    return edited_bytes(data), image_type(data), model, request_id, observed
