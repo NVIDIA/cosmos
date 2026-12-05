@@ -52,6 +52,36 @@ def test_invalid_media(tmp_path, system_ffmpeg):
     assert error.value.exit_code == 2
 
 
+@pytest.mark.parametrize("filename", ["clip.ts", "without-extension"])
+def test_chat_decodes_mpeg_ts(video_chat, tmp_path, system_ffmpeg, filename):
+    invoke, post = video_chat
+    source = Path(__file__).with_name("rotated-vfr.mp4")
+    clip = tmp_path / filename
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-i",
+            source,
+            "-c:v",
+            "mpeg2video",
+            "-r",
+            "10",
+            "-f",
+            "mpegts",
+            clip,
+        ],
+        check=True,
+    )
+    reply = invoke("--video", str(clip), "--fps", "1")
+    assert reply.exit_code == 0, reply.output
+    assert json.loads(reply.stdout)["result"]["effective"]["sent_frame_indices"] == [0]
+    post.assert_awaited_once()
+    blocks = post.await_args.kwargs["json"]["messages"][0]["content"]
+    assert blocks[1]["image_url"]["url"].startswith("data:image/jpeg;base64,")
+
+
 @pytest.fixture
 def video_chat(monkeypatch, tmp_path):
     monkeypatch.setenv("COSMOS_HOME", str(tmp_path / "home"))
