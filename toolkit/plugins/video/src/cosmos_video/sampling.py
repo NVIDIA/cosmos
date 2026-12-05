@@ -8,7 +8,6 @@ import math
 import re
 import subprocess
 from contextlib import suppress
-from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
 
@@ -35,23 +34,17 @@ async def capture(*command):
     return data
 
 
-@dataclass(frozen=True)
-class ProgramVersion:
-    label: str
-    supports_fps_mode: bool
-
-
 def parse_version(program, output):
     text = output.decode(errors="replace")
     line = text.splitlines()[0] if text else "unavailable"
     if release := re.search(r"version n?(\d+\.\d+(?:\.\d+)*)", line):
         version = tuple(map(int, release[1].split(".")))
         if version >= (4, 4):
-            return ProgramVersion(release[1], version >= (5, 1))
+            return release[1]
     elif library := re.search(r"(?m)^libavformat\s+(\d+)\.\s*(\d+)\.\s*(\d+)", text):
         abi = tuple(map(int, library.groups()))
         if abi >= (58, 76):
-            return ProgramVersion(line, abi >= (59, 27))
+            return line
     raise ToolkitError("configuration", f"{program} requires 4.4 or later; found {line}", 3)
 
 

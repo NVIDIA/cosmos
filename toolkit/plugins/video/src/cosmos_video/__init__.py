@@ -1,5 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: OpenMDW-1.1
+from pathlib import Path
+
 from pydantic import Field, PositiveInt
 
 from cosmos_toolkit import Action, Tool, ToolkitError, __version__
@@ -29,7 +31,12 @@ async def chat(ctx, inputs, settings):
     if len(videos) != 1 or ctx.media.scheme(videos[0][3]):
         raise ToolkitError("invalid_input", "Supply exactly one video and use a local path", 2)
     content, position, _, source = videos[0]
-    path, _ = ctx.media.local_file(source, "video")
+    try:
+        path = Path(source).expanduser()
+        if not path.is_file():
+            raise ToolkitError("invalid_input", "Expected a local video file", 2)
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise ToolkitError("invalid_input", "Could not read the local video", 2) from exc
     vlm_settings = ctx.vlm.settings
     blocks, indices, timestamps = [], [], []
     async for index, seconds, jpeg in sample_frames_async(path, inputs.fps):
@@ -57,7 +64,7 @@ class Video(Tool):
         blockers = []
         for program in ("ffmpeg", "ffprobe"):
             try:
-                versions[program] = (await version_async(program)).label
+                versions[program] = await version_async(program)
             except ToolkitError as exc:
                 blockers.append(
                     {
