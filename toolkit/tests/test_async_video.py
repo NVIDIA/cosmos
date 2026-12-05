@@ -168,3 +168,28 @@ def test_poll_404_until_deadline_is_unknown(video_cli, monkeypatch, runtime):
     job = json.loads(reply.stdout)["job"]
     assert job["status"] == runtime.jobstore.get(job["job_id"]).status == "unknown"
     assert calls.count("POST") == 1 and "GET" in calls
+
+
+@pytest.mark.parametrize(
+    ("cancellation", "status"),
+    [
+        ({"status": "cancelled", "id": "j"}, "failed"),
+        ({"status": "canceled"}, "failed"),
+        ({"status": "cancelled", "id": "other"}, "unknown"),
+        ({"deleted": True}, "unknown"),
+    ],
+)
+def test_deadline_confirms_only_the_accepted_job(video_cli, cancellation, status):
+    methods = []
+
+    def serve(request):
+        methods.append(request.method)
+        if request.method == "POST":
+            return httpx.Response(201, json={"id": "j", "status": "queued"})
+        assert request.method == "DELETE" and request.url.path == "/v1/videos/j"
+        return httpx.Response(200, json=cancellation)
+
+    reply = video_cli(serve, "--timeout", "0.15")
+    assert reply.exit_code == 9, reply.output
+    assert json.loads(reply.stdout)["job"]["status"] == status
+    assert methods == ["POST", "DELETE"]

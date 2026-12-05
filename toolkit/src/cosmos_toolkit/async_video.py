@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: OpenMDW-1.1
 """Submit an OpenAI video job once, then poll and download within the Cosmos job deadline."""
 
+import asyncio
 from asyncio import sleep
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -98,7 +99,23 @@ async def open_video(ctx, client, settings, fields, files):
     path = prefix.raw_path.split(b"?")[0].rstrip(b"/") + b"/" + quote(job_id, safe="").encode()
     query = b"?" + prefix.query if prefix.query else b""
     url = prefix.copy_with(raw_path=path + query)
-    job = await poll_job(client, url, job_id, settings, job)
+    try:
+        job = await poll_job(client, url, job_id, settings, job)
+    except asyncio.CancelledError:
+        # Sending DELETE is not proof that this particular job stopped.
+        try:
+            async with asyncio.timeout(3):
+                reply = await client.delete(url, headers={"Accept": "application/json"})
+                data = job_data(reply)
+                if (
+                    reply.is_success
+                    and data.get("id", job_id) == job_id
+                    and data.get("status") in ("cancelled", "canceled")
+                ):
+                    ctx.cancellation_confirmed()
+        except (TimeoutError, httpx.HTTPError):
+            pass
+        raise
     observed = {
         "fps": job.get("fps"),
         "frames": job.get("num_frames"),
