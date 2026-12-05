@@ -1,0 +1,86 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: OpenMDW-1.1
+from pathlib import Path
+
+from pydantic import Field, PositiveInt
+
+from cosmos_toolkit import Action, Tool, ToolkitError, __version__
+from cosmos_toolkit.vlm import ChatInput, ChatOutput, Effective, user_media
+
+from .sampling import sample_frames_async, version_async
+
+
+class SampleInput(ChatInput):
+    video: str | None = Field(None, min_length=1, description="Local video path")
+    fps: PositiveInt = Field(description="Local sampling rate in frames/s")
+
+
+class SentFrames(Effective):
+    sent_frame_indices: list[int] = Field(description="Zero-based source frame indices")
+    sent_timestamps: list[float] = Field(description="Seconds from the first video frame")
+
+
+class SampleOutput(ChatOutput):
+    effective: SentFrames
+
+
+async def chat(ctx, inputs, settings):
+    history = inputs.history()
+    budget = ctx.media.InlineBudget()
+    videos = [p for p in user_media(history, budget) if p[2] == "video_url"]
+    if len(videos) != 1 or ctx.media.scheme(videos[0][3]):
+        raise ToolkitError("invalid_input", "Supply exactly one video and use a local path", 2)
+    content, position, _, source = videos[0]
+    try:
+        path = Path(source).expanduser()
+        if not path.is_file():
+            raise ToolkitError("invalid_input", "Expected a local video file", 2)
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise ToolkitError("invalid_input", "Could not read the local video", 2) from exc
+    vlm_settings = ctx.vlm.settings
+    blocks, indices, timestamps = [], [], []
+    async for index, seconds, jpeg in sample_frames_async(path, inputs.fps):
+        budget.consume(len(jpeg))
+        indices.append(index)
+        timestamps.append(seconds)
+        blocks.append({"type": "text", "text": f"Frame {index} at {seconds:.6f} s"})
+        url = ctx.media.data_url("image/jpeg", jpeg)
+        blocks.append({"type": "image_url", "image_url": {"url": url}})
+    content[position : position + 1] = blocks
+    reply = await ctx.vlm.chat(messages=history, tools=inputs.tools, settings=vlm_settings)
+    result = reply.model_dump()
+    result["effective"].update(sent_frame_indices=indices, sent_timestamps=timestamps)
+    return SampleOutput.model_validate({**result, "requested_fps": inputs.fps})
+
+
+class Video(Tool):
+    reports_backend_requests = True
+    name = "video"
+    summary = "Sample a local video with system FFmpeg and send the frames to the configured VLM"
+    actions = {"chat": Action(SampleInput, SampleOutput, chat, summary)}
+
+    async def check(self, ctx, settings):
+        versions = {"toolkit": __version__}
+        blockers = []
+        for program in ("ffmpeg", "ffprobe"):
+            try:
+                versions[program] = await version_async(program)
+            except ToolkitError as exc:
+                blockers.append(
+                    {
+                        "code": exc.code,
+                        "message": str(exc),
+                        "next_action": f"Install {program} 4.4 or later on PATH",
+                    }
+                )
+        try:
+            _ = ctx.vlm.settings
+        except ToolkitError as exc:
+            blockers.append(
+                {
+                    "code": exc.code,
+                    "message": str(exc),
+                    "next_action": "Configure the VLM endpoint and model for video chat",
+                }
+            )
+        return {"versions": versions, "blockers": blockers}

@@ -149,6 +149,13 @@ Append the assistant turn and matching tool results to `--messages`; repeat the 
 Only user `image_url.url` and `video_url.url` fields resolve local paths. URI support in history (including HTTP(S), `data:`, `file://`, `s3://`) depends on the backend.
 The `--image` and `--video` flags reject `file://` and `s3://` with exit 2.
 
+For local frame sampling, install system FFmpeg 4.4+ (both `ffmpeg` and `ffprobe` on `PATH`), then run
+`cosmos plugin install --name video` and `cosmos video chat --video clip.mp4 --fps 4 --prompt "What moves?"`.
+The plugin replaces one local video in place, preserving the order of the other message blocks.
+Each JPEG follows a text block `Frame <index> at <seconds> s`. The source frame index starts at zero.
+Seconds are relative to the first video frame and have six decimal places. The reply records both
+values in `effective.sent_frame_indices` and `effective.sent_timestamps`.
+
 ## Agent guide
 
 The `guide` plugin replaces the echo demo with an offline guide for agents. Install
@@ -363,6 +370,9 @@ uv run --project toolkit ruff format --check toolkit
 uv run --project toolkit pytest -q toolkit/tests
 (cd toolkit && uv build)
 ```
+
+The standard test command discovers the first-party video plugin from its source tree.
+Install system `ffmpeg` and `ffprobe` 4.4+ on `PATH` to run the media integration tests.
 
 Tests exercise the unified dispatcher, generated flags, JSON input and output,
 settings precedence, broken-plugin recovery, duplicate ownership, compatibility,
