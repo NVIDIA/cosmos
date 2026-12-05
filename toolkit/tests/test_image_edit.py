@@ -71,7 +71,11 @@ def test_input_guards(edit_cli):
 )
 def test_edit_image(edit_cli, kind):
     call, _, output = edit_cli
-    png = b"\x89PNG\r\n\x1a\n" + bytes(16)
+    # A complete 1x1 grayscale PNG.
+    png = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNo"
+        "AAAAggCBd81ytgAAAABJRU5ErkJggg=="
+    )
     calls = []
 
     def serve(request):
@@ -123,12 +127,15 @@ def test_edit_image(edit_cli, kind):
 
     reply = call(serve)
     assert calls == (["POST", "GET"] if kind in {"url", "missing", "redirect"} else ["POST"])
-    if kind in {"inline", "url"}:
+    if kind in {"inline", "url", "bad-model", "bad-prompt"}:
         assert reply.exit_code == 0, reply.output
         media = json.loads(reply.stdout)["result"]
-        assert media["request_id"] == "r" and media["model"] == "actual"
+        assert media["request_id"] == "r"
+        assert media["model"] == (None if kind == "bad-model" else "actual")
         assert media["mime"] == "image/png" and output.read_bytes() == png
-        assert media["effective"]["expanded_prompt"] == "brighter"
+        effective = media["effective"]
+        assert effective["expanded_prompt"] == (None if kind == "bad-prompt" else "brighter")
+        assert ("expanded_prompt" in effective["not_reported"]) == (kind == "bad-prompt")
     else:
         assert reply.exit_code == 6, reply.output
         result = json.loads(reply.stdout)

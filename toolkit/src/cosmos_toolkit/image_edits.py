@@ -51,8 +51,8 @@ async def edit_response(ctx, client, settings, path, inputs):
         item = body["data"][0]
         model = body.get("model")
         revised = item.get("revised_prompt")
-        if not all(value is None or isinstance(value, str) for value in (model, revised)):
-            raise ValueError("Invalid image response metadata")
+        model = model if isinstance(model, str) else None
+        revised = revised if isinstance(revised, str) else None
         if item.get("b64_json"):
             data = base64.b64decode(item["b64_json"], validate=True)
         else:
