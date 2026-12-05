@@ -8,6 +8,7 @@ from cosmos_toolkit import Action, Empty, Tool, ToolkitError, __version__
 from cosmos_toolkit.vlm import ChatInput, ChatOutput, Effective, user_media
 
 from . import processing
+from .processing import ChunkOutput
 from .sampling import sample_frames as sample_frames
 from .sampling import sample_frames_async, version_async
 
@@ -76,10 +77,6 @@ class ClipOutput(Empty):
     path: Path
 
 
-class ChunkOutput(Empty):
-    paths: list[Path]
-
-
 async def probe_video(ctx, inputs, settings):
     return await processing.probe_async(inputs.video)
 
@@ -91,9 +88,7 @@ async def clip_video(ctx, inputs, settings):
 
 
 async def chunk_video(ctx, inputs, settings):
-    return ChunkOutput(
-        paths=await processing.chunk(inputs.video, inputs.seconds, inputs.output_dir)
-    )
+    return await processing.chunk_with_timestamps(inputs.video, inputs.seconds, inputs.output_dir)
 
 
 class Video(Tool):

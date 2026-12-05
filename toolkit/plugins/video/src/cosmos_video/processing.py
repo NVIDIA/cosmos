@@ -12,6 +12,8 @@ from fractions import Fraction
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from pydantic import Field
+
 from cosmos_toolkit import Empty, ToolkitError
 
 from .sampling import capture, communicate, local_command, version_async
@@ -23,6 +25,13 @@ class VideoInfo(Empty):
     height: int
     fps: float | None
     duration: float | None
+
+
+class ChunkOutput(Empty):
+    paths: list[Path]
+    start_timestamps: list[float] = Field(
+        description="Seconds from the first source video frame to each part, in the order of paths"
+    )
 
 
 def _source(source: str | Path) -> Path:
@@ -166,7 +175,7 @@ async def clip(source: str | Path, start: float, end: float, output: str | Path)
 _CUTS_PER_BATCH = 2048
 
 
-async def _encode_chunks(path: Path, seconds: float, staging: Path) -> list[Path]:
+async def _encode_chunks(path: Path, seconds: float, staging: Path) -> ChunkOutput:
     times = await _timeline(path)
     period = Fraction(str(seconds))
     origin = times[0]
@@ -210,11 +219,53 @@ async def _encode_chunks(path: Path, seconds: float, staging: Path) -> list[Path
             "mp4",
         ]
         await _encode(path, seek, options, staging / "chunk-%08d.mp4")
-    return [staging / f"chunk-{i:08d}.mp4" for i in range(len(starts))]
+    files = [staging / f"chunk-{i:08d}.mp4" for i in range(len(starts))]
+    await _verify_chunks(staging, files, starts, len(times))
+    return ChunkOutput(paths=files, start_timestamps=[float(times[i] - origin) for i in starts])
+
+
+async def _verify_chunks(staging: Path, files: list[Path], starts: list[int], frames: int) -> None:
+    mismatch = "Encoded chunks do not match the input timestamps"
+    actual = sorted(staging.glob("chunk-*.mp4"))
+    if actual != files:
+        raise ToolkitError(
+            "invalid_input", f"{mismatch}: expected {len(files)} parts, found {len(actual)}", 2
+        )
+    for file, first, end in zip(files, starts, [*starts[1:], frames], strict=True):
+        command = local_command(
+            "ffprobe",
+            "-select_streams",
+            "V:0",
+            "-count_frames",
+            "-show_entries",
+            "stream=nb_read_frames",
+            "-of",
+            "csv=p=0",
+            str(file),
+        )
+        try:
+            count = int(await capture(*command))
+        except (ValueError, subprocess.CalledProcessError) as exc:
+            raise ToolkitError(
+                "invalid_input", f"{mismatch}: could not count frames in {file.name}", 2
+            ) from exc
+        if count != end - first:
+            raise ToolkitError(
+                "invalid_input",
+                f"{mismatch}: {file.name} frame count is {count}, expected {end - first}",
+                2,
+            )
 
 
 async def chunk(source: str | Path, seconds: float, output_dir: str | Path) -> list[Path]:
     """Write consecutive, independently decodable MP4s into a new or empty directory."""
+    return (await chunk_with_timestamps(source, seconds, output_dir)).paths
+
+
+async def chunk_with_timestamps(
+    source: str | Path, seconds: float, output_dir: str | Path
+) -> ChunkOutput:
+    """Publish verified chunks and report where each starts on the source video clock."""
     path = _source(source)
     if not math.isfinite(seconds) or seconds < 0.000001:
         raise ToolkitError("invalid_input", "Chunk duration must be at least one microsecond", 2)
@@ -226,17 +277,33 @@ async def chunk(source: str | Path, seconds: float, output_dir: str | Path) -> l
             dest.mkdir(parents=True)
             created = True
         except FileExistsError:
-            if dest.is_symlink() or not dest.is_dir() or any(dest.iterdir()):
+            if dest.is_symlink() or not dest.is_dir():
                 raise ToolkitError(
                     "invalid_input", "Choose a new or empty output directory", 2
                 ) from None
+            entry = next(dest.iterdir(), None)
+            if entry is not None:
+                raise ToolkitError(
+                    "invalid_input",
+                    f"Choose a new or empty output directory: found {entry.name!r}",
+                    2,
+                ) from None
         with TemporaryDirectory(dir=dest, prefix=".cosmos-") as staging:
-            files = await _encode_chunks(path, seconds, Path(staging))
-            for file in files:
+            stage = Path(staging)
+            marker = stage / "link-test"
+            marker.touch()
+            try:
+                os.link(marker, stage / "link-test-copy")
+            except OSError as exc:
+                raise ToolkitError(
+                    "output_write", "Could not create a hard link in the chunk output directory", 1
+                ) from exc
+            chunks = await _encode_chunks(path, seconds, stage)
+            for file in chunks.paths:
                 output = dest / file.name
                 os.link(file, output)
                 published.append(output)
-        return published
+        return ChunkOutput(paths=published, start_timestamps=chunks.start_timestamps)
     except BaseException as exc:
         for output in published:
             output.unlink(missing_ok=True)

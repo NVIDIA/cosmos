@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: OpenMDW-1.1
 import asyncio
+import errno
 import json
 import os
 import subprocess
@@ -67,9 +68,10 @@ def test_local_actions_keep_frame_order_and_partial_chunk(invoke, tmp_path):
     folder.mkdir(parents=True)
     folder.chmod(0o750)
     before = folder.stat()
-    result = invoke("video", "chunk", "--video", VIDEO, "--seconds", ".4", "--output-dir", folder)
+    result = invoke("video", "chunk", "--video", VIDEO, "--seconds", ".2", "--output-dir", folder)
     files = [folder / "chunk-00000000.mp4", folder / "chunk-00000001.mp4"]
     assert result["paths"] == list(map(str, files))
+    assert result["start_timestamps"] == [0.0, 0.6]
     assert [decoded_colors(path) for path in files] == ["RG", "B"]
     assert (folder.stat().st_ino, folder.stat().st_mode) == (before.st_ino, before.st_mode)
     sample = folder / "file-created-with-current-umask"
@@ -117,6 +119,63 @@ def test_chunk_cuts_on_video_frame_clock(invoke, tmp_path, seconds, counts):
         tmp_path / "cuts",
     )
     assert [video_frames_with_audio(p) for p in result["paths"]] == counts
+    assert result["start_timestamps"] == pytest.approx(
+        [sum(counts[:i]) / 30 for i in range(len(counts))]
+    )
+
+
+@pytest.mark.parametrize("seconds,counts", [(1, [25, 25]), (0.5, [13, 12, 13, 12])])
+def test_timestamp_jump_preserves_all_frames_or_rejects_before_publication(
+    tmp_path, monkeypatch, seconds, counts
+):
+    # 50 MPEG-TS frames at 25 FPS, with an 11-second PTS jump after frame 25.
+    source = Path(__file__).with_name("timestamp-jump.ts")
+    monkeypatch.setenv("COSMOS_HOME", str(tmp_path / "home"))
+    folder = tmp_path / "parts"
+    folder.mkdir()
+    result = CliRunner().invoke(
+        cli,
+        [
+            "video",
+            "chunk",
+            "--video",
+            str(source),
+            "--seconds",
+            str(seconds),
+            "--output-dir",
+            str(folder),
+        ],
+    )
+    if result.exit_code == 0:
+        paths = json.loads(result.stdout)["result"]["paths"]
+        probe = ["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_frames"]
+        fields = ["-show_entries", "stream=nb_read_frames", "-of", "csv=p=0"]
+        assert [int(subprocess.check_output([*probe, *fields, path])) for path in paths] == counts
+    else:
+        assert result.exit_code == 2, result.output
+        error = json.loads(result.stdout)["error"]
+        assert error["code"] == "invalid_input" and "input timestamps" in error["message"]
+        assert list(folder.iterdir()) == []
+
+
+def test_unsupported_hard_links_fail_before_encoding(tmp_path, monkeypatch):
+    def unsupported(*args):
+        raise OSError(errno.EOPNOTSUPP, "Operation not supported")
+
+    monkeypatch.setattr(os, "link", unsupported)
+    monkeypatch.setattr(processing, "_encode_chunks", lambda *args: pytest.fail("started encode"))
+    folder = tmp_path / "parts"
+    with pytest.raises(ToolkitError, match="hard link") as error:
+        asyncio.run(processing.chunk(VIDEO, 0.2, folder))
+    assert error.value.code == "output_write" and not folder.exists()
+
+
+def test_nonempty_output_names_hidden_entry(tmp_path):
+    leftover = tmp_path / ".cosmos-interrupted"
+    leftover.mkdir()
+    with pytest.raises(ToolkitError, match=leftover.name) as error:
+        asyncio.run(processing.chunk(VIDEO, 0.2, tmp_path))
+    assert error.value.exit_code == 2 and list(tmp_path.iterdir()) == [leftover]
 
 
 def test_clip_uses_first_video_frame_and_accepts_literal_paths(invoke, tmp_path, monkeypatch):
