@@ -274,4 +274,8 @@ def test_tool_check_without_vlm_keeps_local_actions_ready(invoke, monkeypatch, t
     report = json.loads(result.stdout)["result"]
     assert report["ready"] and report["blockers"] == []
     assert report["capabilities"]["chat"] is False
-    assert report["capabilities"]["chat_reason"] == "Invalid settings fields: endpoint, model"
+    assert report["capabilities"]["chat_reason"] == {
+        "code": "configuration",
+        "message": "Invalid settings fields: endpoint, model",
+        "next_action": "Configure the VLM endpoint and model for video chat",
+    }

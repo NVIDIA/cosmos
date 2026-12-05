@@ -158,7 +158,8 @@ values in `effective.sent_frame_indices` and `effective.sent_timestamps`.
 
 `cosmos video --check` checks the installed FFmpeg tools. With both executables available,
 local actions are ready even if the VLM is unconfigured. Before using `video chat`, check
-`capabilities.chat`. A VLM settings error is reported in `capabilities.chat_reason`.
+`capabilities.chat`. If VLM settings are invalid, `capabilities.chat_reason` gives the error
+`code`, `message` and `next_action`.
 
 The same optional plugin provides local operations without a model endpoint:
 
@@ -167,11 +168,11 @@ cosmos video probe --video input.mp4
 cosmos video clip --video input.mp4 --start 1.5 --end 4 --output clip.mp4
 ```
 
-`probe` reports the first video stream's codec, encoded dimensions, average FPS and duration in
-seconds. `clip` keeps frames from the start time up to, but excluding, the end time.
-Times are measured in seconds from the first video frame, as in `video chat`. The clip
-encodes MPEG-4 video and the first audio track in AAC when present. Audio before the
-first video frame is trimmed. Output files use the caller’s umask.
+`probe` reports the first video stream's codec, encoded dimensions, counterclockwise display
+rotation in degrees, average FPS and duration in seconds. At 90° or 270° the displayed width
+and height are swapped. `clip` writes only the MPEG-4 video track, from the start time up to,
+but excluding, the end time. Times are measured in seconds from the first video frame.
+Choose a new output filename. An existing output returns `invalid_input` (exit 2). Output files use the caller’s umask.
 
 ## Agent guide
 

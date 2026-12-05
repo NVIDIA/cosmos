@@ -117,5 +117,12 @@ class Video(Tool):
         try:
             _ = ctx.vlm.settings
         except ToolkitError as exc:
-            capabilities.update(chat=False, chat_reason=str(exc))
+            capabilities.update(
+                chat=False,
+                chat_reason={
+                    "code": exc.code,
+                    "message": str(exc),
+                    "next_action": "Configure the VLM endpoint and model for video chat",
+                },
+            )
         return {"versions": versions, "capabilities": capabilities, "blockers": blockers}
