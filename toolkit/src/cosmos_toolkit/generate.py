@@ -9,8 +9,18 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import httpx
-from pydantic import Field, HttpUrl, PositiveInt, SecretStr, model_validator
+from pydantic import (
+    ConfigDict,
+    Field,
+    HttpUrl,
+    PositiveInt,
+    SecretStr,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
+from . import nim_generate
 from .async_video import open_video
 from .contracts import Action, Context, Empty, Tool, ToolkitError
 from .generate_http import check_status, endpoint_headers
@@ -21,9 +31,29 @@ from .outputs import MediaOutput, save_media, source_file
 class Settings(Empty):
     endpoint: HttpUrl
     api_key: SecretStr | None = None
-    model: str = Field(min_length=1)
-    backend: Literal["openai.video.sync", "openai.video.async", "openai.images.edits"] | None = None
+    backend: (
+        Literal["openai.video.sync", "openai.video.async", "openai.images.edits", "nim"] | None
+    ) = None
+    model: str | None = Field(
+        None,
+        min_length=1,
+        validate_default=True,
+        description="Required for OpenAI-compatible endpoints",
+    )
+    model_config = ConfigDict(
+        json_schema_extra={
+            "if": {"properties": {"backend": {"const": "nim"}}, "required": ["backend"]},
+            "else": {"properties": {"model": {"type": "string"}}, "required": ["model"]},
+        }
+    )
     video_url_mode: Literal["upload", "reference"] = "upload"
+
+    @field_validator("model")
+    @classmethod
+    def require_openai_model(cls, value, info: ValidationInfo):
+        if info.data.get("backend") != "nim" and value is None:
+            raise ValueError("OpenAI generation endpoints require a model")
+        return value
 
 
 class VideoInput(Empty):
@@ -121,6 +151,8 @@ async def video_request(ctx, inputs, settings):
 async def generate_video(
     ctx: Context, inputs: ImageToVideo | Predict | Transfer, settings: Settings
 ) -> Generated:
+    if settings.backend == "nim":
+        return await generate_nim(ctx, inputs, settings)
     if settings.backend == "openai.images.edits":
         raise ToolkitError("invalid_input", "Video actions require a video backend", 2)
     headers = endpoint_headers("video/mp4", settings.api_key)
@@ -178,6 +210,72 @@ async def image_edit(ctx: Context, inputs: EditImage, settings: Settings) -> Gen
     except httpx.RequestError as exc:
         raise ToolkitError("backend_error", "Image edit transport failed", 6) from exc
     return Generated(**media.model_dump(), effective=effective)
+
+
+async def nim_video_payload(ctx, inputs, settings):
+    body = inputs.model_dump(
+        include={
+            "prompt",
+            "fps",
+            "seed",
+            "num_frames",
+            "num_inference_steps",
+            "negative_prompt",
+        },
+        exclude_none=True,
+    )
+    is_image = isinstance(inputs, ImageToVideo)
+    source = inputs.image if is_image else inputs.video
+    body["model_mode"] = "video2video" if source else "text2video"
+    if is_image:
+        body["model_mode"] = "image2video"
+    if inputs.size:
+        body["resolution"] = nim_generate.video_resolution(inputs.size)
+    if isinstance(inputs, Transfer):
+        if inputs.size and body["resolution"].split("_")[0] != str(inputs.resolution):
+            raise ToolkitError("invalid_input", "Use the same tier for --size and --resolution", 2)
+        body.setdefault("resolution", nim_generate.video_resolution(str(inputs.resolution)))
+        control = True
+        if inputs.control_video:
+            control = {
+                "video": await nim_generate.media_ref(
+                    ctx, inputs.control_video, "video", inputs.output, limit=75_000_000
+                )
+            }
+        body["transfer"] = {inputs.control: control}
+    if source:
+        body["input_reference"] = await nim_generate.media_ref(
+            ctx,
+            source,
+            "image" if is_image else "video",
+            inputs.output,
+            reference=not is_image and settings.video_url_mode == "reference",
+            limit=15_000_000 if is_image else 75_000_000,
+        )
+    return body
+
+
+async def generate_nim(ctx, inputs, settings):
+    try:
+        body = await nim_video_payload(ctx, inputs, settings)
+        async with httpx.AsyncClient(timeout=None) as client:
+            result, model, request_id = await nim_generate.request_result(
+                ctx, client, settings, body
+            )
+        media = await save_media(
+            ctx,
+            nim_generate.video_bytes(result),
+            name="video.mp4",
+            mime="video/mp4",
+            model=model,
+            request_id=request_id,
+            output=inputs.output,
+        )
+    except httpx.ConnectError as exc:
+        raise ToolkitError("unreachable", "Could not connect to the endpoint", 4) from exc
+    except httpx.RequestError as exc:
+        raise ToolkitError("backend_error", "Generation transport failed", 6) from exc
+    return Generated(**media.model_dump(), effective=Effective())
 
 
 class Generate(Tool):
