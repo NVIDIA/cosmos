@@ -16,6 +16,7 @@ import click
 from pydantic import BaseModel
 
 from . import __version__
+from .builtins import builtin_tools
 from .contracts import Action, Tool, ToolkitError
 from .discovery import discover, resolve
 from .dispatch import execute, secret_type
@@ -101,6 +102,8 @@ def _value(raw: str, annotation: Any) -> Any:
 def _options(model: type[BaseModel], *, settings: bool = False) -> list[click.Option]:
     options = []
     for name, field in model.model_fields.items():
+        if settings and name == "timeout":
+            continue
         if secret_type(field.annotation):
             if settings:
                 continue
@@ -160,6 +163,8 @@ def command(runtime: Runtime, tool: Tool, name: str, action: Action) -> click.Co
         raw_settings = values.pop("settings_json", None)
         inputs = _mapping(raw_inputs, "--json")
         overrides = _mapping(raw_settings, "--settings-json")
+        if timeout is not None and "timeout" in tool.Settings.model_fields:
+            values["timeout"] = timeout
         flags = {key: value for key, value in values.items() if value is not None}
         if raw_inputs is not None and flags.keys() & action.Input.model_fields.keys():
             raise ToolkitError("invalid_input", "Use --json or input flags, not both", 2)
@@ -220,8 +225,11 @@ def command(runtime: Runtime, tool: Tool, name: str, action: Action) -> click.Co
 def tools() -> list[dict[str, Any]]:
     """A metadata-only capability list remains available even with broken plugin imports/config."""
     snapshot = discover()
-    result = [{"name": "plugin", "summary": "Manage plugins", "plugin": None}]
-    for name in sorted({name for p in snapshot.plugins for name in p.tools} - {"plugin"}):
+    builtins = builtin_tools()
+    result = [
+        {"name": tool.name, "summary": tool.summary, "plugin": None} for tool in builtins.values()
+    ]
+    for name in sorted({name for p in snapshot.plugins for name in p.tools} - builtins.keys()):
         owners = snapshot.owners(name)
         result.append(
             {

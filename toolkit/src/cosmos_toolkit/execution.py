@@ -103,7 +103,7 @@ async def run_job(
         remaining = job.deadline - time.time() if job.deadline else None
         if remaining is not None and remaining <= 0:
             raise TimeoutError
-        if not tool.local_only:
+        if not tool.local_only and not tool.reports_backend_requests:
             # Existing third-party tools may submit remotely without emitting a request ID.
             # Conservatively persist intent before entering their code.
             execution.dispatch()
