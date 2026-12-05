@@ -6,6 +6,7 @@ from asyncio import sleep
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
+from sys import float_info
 from urllib.parse import quote
 
 import httpx
@@ -44,7 +45,7 @@ def retry_after(response):
         return 0
 
 
-async def poll_job(client, url, job_id, settings, job):
+async def poll_job(ctx, client, url, job_id, settings, job):
     delay = interval = 1
     while job.get("status") not in ("completed", "succeeded", "success"):
         await sleep(delay)
@@ -53,13 +54,23 @@ async def poll_job(client, url, job_id, settings, job):
         try:
             response = await client.get(url, headers={"Accept": "application/json"})
         except httpx.TransportError:
+            ctx.observe("poll_error", {"reason": "transport"}, "poll:transport")
             continue
         delay = max(interval, retry_after(response))
         # Once accepted, only a status for this job can establish its outcome.
         if response.status_code != 200:
+            ctx.observe(
+                "poll_error", {"status": response.status_code}, f"poll:{response.status_code}"
+            )
             continue
         polled = job_data(response)
-        if polled.get("id", job_id) != job_id or not isinstance(polled.get("status"), str):
+        if polled.get("id", job_id) != job_id:
+            ctx.observe("poll_error", {"status": 200, "reason": "wrong_job"}, "poll:wrong_job")
+            continue
+        if not isinstance(polled.get("status"), str):
+            ctx.observe(
+                "poll_error", {"status": 200, "reason": "invalid_status"}, "poll:invalid_status"
+            )
             continue
         check_job(response, polled, settings.api_key)
         job = polled
@@ -98,12 +109,19 @@ async def open_video(ctx, client, settings, fields, files):
     path = prefix.raw_path.split(b"?")[0].rstrip(b"/") + b"/" + quote(job_id, safe="").encode()
     query = b"?" + prefix.query if prefix.query else b""
     url = prefix.copy_with(raw_path=path + query)
-    job = await poll_job(client, url, job_id, settings, job)
+    job = await poll_job(ctx, client, url, job_id, settings, job)
+
+    # A completed artifact is usable even when the provider's optional metadata is malformed.
+    def reported(key, *types):
+        value = job.get(key)
+        return value if type(value) in types else None
+
+    fps = reported("fps", float, int)
     observed = {
-        "fps": job.get("fps"),
-        "frames": job.get("num_frames"),
-        "seed": job.get("seed"),
-        "resolution": job.get("size"),
+        "fps": fps if fps is not None and 0 < fps <= float_info.max else None,
+        "frames": reported("num_frames", int),
+        "seed": reported("seed", int),
+        "resolution": reported("size", str),
     }
     async with client.stream("GET", url.copy_with(raw_path=path + b"/content" + query)) as content:
-        yield content, job_id, job.get("model"), observed
+        yield content, job_id, reported("model", str), observed
