@@ -6,10 +6,11 @@
 A small Python plugin core with one typed command interface for humans and agents.
 The `plugin` manager is itself a `Tool`: built-in and external commands share schema
 validation, settings resolution, async execution, JSON results and errors.
+The built-in `generate` command calls model endpoints through clients in the core package.
+Model deployment and workflow definitions belong in plugins or Cosmos Framework.
 
 Requires Python 3.11+ and Linux or macOS (management writes use POSIX file locks).
 It includes durable SQLite jobs, retained call traces and CLI harness onboarding.
-Model clients, model deployment and workflow definitions remain outside the core.
 See [agent integration](docs/agent-integration.md) for setup, recovery and NeMo Relay.
 
 ## Start from this monorepo
