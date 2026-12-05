@@ -5,7 +5,6 @@ import errno
 import json
 import os
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -175,21 +174,35 @@ def test_clip_refuses_existing_output(tmp_path, monkeypatch, processing, system_
     assert list(folder.iterdir()) == [dest]
 
 
-@pytest.mark.skipif(
-    sys.platform not in {"linux", "darwin", "win32"}, reason="Native exclusive rename"
-)
-def test_publish_clip_without_hard_links(processing, tmp_path, monkeypatch):
+def test_clip_without_hard_links(processing, tmp_path, monkeypatch, system_ffmpeg):
     def unsupported(*args):
-        raise OSError(errno.EOPNOTSUPP, "Hard links unavailable")
+        raise OSError(errno.EPERM, "Hard links unavailable")
 
     monkeypatch.setattr(os, "link", unsupported)
-    staged, dest = tmp_path / "staged.mp4", tmp_path / "clip.mp4"
-    staged.write_bytes(b"first")
-    processing._publish_clip(staged, dest)
-    staged.write_bytes(b"second")
-    with pytest.raises(FileExistsError):
-        processing._publish_clip(staged, dest)
-    assert dest.read_bytes() == b"first"
+    dest = tmp_path / "clip.mp4"
+    assert asyncio.run(processing.clip(VIDEO, 0.09, 0.6, dest)) == dest
+    assert decoded_colors(dest) == "G"
+    assert list(tmp_path.iterdir()) == [dest]
+
+
+@pytest.mark.parametrize("link_error", [errno.EOPNOTSUPP, errno.ENOSPC])
+def test_clip_keeps_concurrent_output_on_link_error(
+    processing, tmp_path, monkeypatch, system_ffmpeg, link_error
+):
+    dest = tmp_path / "clip.mp4"
+
+    def fail_link(*args):
+        dest.write_bytes(b"another writer")
+        raise OSError(link_error, os.strerror(link_error))
+
+    monkeypatch.setattr(os, "link", fail_link)
+    with pytest.raises(ToolkitError) as error:
+        asyncio.run(processing.clip(VIDEO, 0, 0.6, dest))
+    assert error.value.code == (
+        "invalid_input" if link_error == errno.EOPNOTSUPP else "output_write"
+    )
+    assert dest.read_bytes() == b"another writer"
+    assert list(tmp_path.iterdir()) == [dest]
 
 
 @pytest.mark.parametrize("action", ["probe", "clip"])

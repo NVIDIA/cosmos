@@ -172,7 +172,10 @@ cosmos video clip --video input.mp4 --start 1.5 --end 4 --output clip.mp4
 rotation in degrees, average FPS and duration in seconds. At 90° or 270° the displayed width
 and height are swapped. `clip` writes only the MPEG-4 video track, from the start time up to,
 but excluding, the end time. Times are measured in seconds from the first video frame.
-Choose a new output filename. An existing output returns `invalid_input` (exit 2). Output files use the caller’s umask.
+Choose a new output filename. An existing output returns `invalid_input` (exit 2).
+On filesystems without hard links, `clip` checks the name again before an atomic rename.
+Another writer creating that name between the check and the rename can have its file replaced.
+Output files use the caller’s umask.
 
 ## Agent guide
 
