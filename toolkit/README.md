@@ -166,6 +166,7 @@ The same optional plugin provides local operations without a model endpoint:
 ```bash
 cosmos video probe --video input.mp4
 cosmos video clip --video input.mp4 --start 1.5 --end 4 --output clip.mp4
+cosmos video chunk --video input.mp4 --seconds 2 --output-dir parts
 ```
 
 `probe` reports the first video stream's codec, encoded dimensions, counterclockwise display
@@ -176,6 +177,14 @@ Choose a new output filename. An existing output returns `invalid_input` (exit 2
 On filesystems without hard links, `clip` checks the name again before an atomic rename.
 Another writer creating that name between the check and the rename can have its file replaced.
 Output files use the caller’s umask.
+
+`chunk` returns ordered `paths` and matching `start_timestamps` in seconds from the first
+source video frame. Each MP4 contains a single MPEG-4 video track. An interval with no
+frames produces no part. The last partial chunk is included. Choose a new or empty
+directory on a filesystem that supports hard links. Before publishing any files, the
+plugin checks the part count and each decoded frame count against the source. It runs up to
+eight single-threaded frame-count probes concurrently, limited by the CPU count. A mismatch
+returns `invalid_input` (exit 2). An existing empty directory keeps its permissions and ownership.
 
 ## Agent guide
 

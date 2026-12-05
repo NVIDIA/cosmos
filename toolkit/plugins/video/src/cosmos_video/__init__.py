@@ -8,6 +8,7 @@ from cosmos_toolkit import Action, Empty, Tool, ToolkitError, __version__
 from cosmos_toolkit.vlm import ChatInput, ChatOutput, Effective, user_media
 
 from . import processing
+from .processing import ChunkOutput
 from .sampling import sample_frames_async, version_async
 
 
@@ -70,6 +71,15 @@ class ClipInput(Source):
     output: Path
 
 
+class ChunkInput(Source):
+    seconds: float = Field(
+        gt=0,
+        allow_inf_nan=False,
+        description="Chunk duration in seconds, measured from the first video frame",
+    )
+    output_dir: Path
+
+
 class ClipOutput(Empty):
     path: Path
 
@@ -84,13 +94,20 @@ async def clip_video(ctx, inputs, settings):
     )
 
 
+async def chunk_video(ctx, inputs, settings):
+    return await processing.chunk(inputs.video, inputs.seconds, inputs.output_dir)
+
+
 class Video(Tool):
     reports_backend_requests = True
     name = "video"
-    summary = "Inspect, clip and sample local video with system FFmpeg"
+    summary = "Inspect, clip, chunk and sample local video with system FFmpeg"
     actions = {
         "probe": Action(Source, processing.VideoInfo, probe_video, "Read local video metadata"),
         "clip": Action(ClipInput, ClipOutput, clip_video, "Save a time range as an MP4"),
+        "chunk": Action(
+            ChunkInput, ChunkOutput, chunk_video, "Split a video into consecutive MP4 files"
+        ),
         "chat": Action(
             SampleInput,
             SampleOutput,
