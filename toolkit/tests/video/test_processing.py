@@ -9,7 +9,6 @@ from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
-from cosmos_video import processing
 
 from cosmos_toolkit import ToolkitError
 from cosmos_toolkit.cli import cli
@@ -21,7 +20,6 @@ VIDEO = Path(__file__).with_name("rotated-vfr.mp4")
 @pytest.fixture
 def invoke(tmp_path, monkeypatch):
     monkeypatch.setenv("COSMOS_HOME", str(tmp_path / "home"))
-    monkeypatch.delenv("COSMOS_PLUGIN_PATH", raising=False)
 
     def run(*args):
         result = CliRunner().invoke(cli, list(map(str, args)))
@@ -47,6 +45,7 @@ def decoded_colors(path):
     return "".join(colors)
 
 
+@pytest.mark.usefixtures("system_ffmpeg")
 def test_local_actions_keep_frame_order_and_partial_chunk(invoke, tmp_path):
     original = VIDEO.read_bytes()
     info = invoke("video", "probe", "--video", VIDEO)
@@ -59,7 +58,7 @@ def test_local_actions_keep_frame_order_and_partial_chunk(invoke, tmp_path):
     }
     dest = tmp_path / "one.mp4"
     result = invoke(
-        "video", "clip", "--video", VIDEO, "--start", ".1", "--end", ".6", "--output", dest
+        "video", "clip", "--video", VIDEO, "--start", ".09", "--end", ".6", "--output", dest
     )
     assert result == {"path": str(dest)}
     assert decoded_colors(dest) == "G"
@@ -104,6 +103,7 @@ def video_frames_with_audio(path):
     return int(video["nb_read_frames"])
 
 
+@pytest.mark.usefixtures("system_ffmpeg")
 @pytest.mark.parametrize(
     "seconds,counts", [(2 / 3, [20, 20, 20, 20, 10]), (0.1, [3] * 30), (1, [30] * 3)]
 )
@@ -124,6 +124,7 @@ def test_chunk_cuts_on_video_frame_clock(invoke, tmp_path, seconds, counts):
     )
 
 
+@pytest.mark.usefixtures("system_ffmpeg")
 @pytest.mark.parametrize("seconds,counts", [(1, [25, 25]), (0.5, [13, 12, 13, 12])])
 def test_timestamp_jump_preserves_all_frames_or_rejects_before_publication(
     tmp_path, monkeypatch, seconds, counts
@@ -158,7 +159,7 @@ def test_timestamp_jump_preserves_all_frames_or_rejects_before_publication(
         assert list(folder.iterdir()) == []
 
 
-def test_unsupported_hard_links_fail_before_encoding(tmp_path, monkeypatch):
+def test_unsupported_hard_links_fail_before_encoding(processing, tmp_path, monkeypatch):
     def unsupported(*args):
         raise OSError(errno.EOPNOTSUPP, "Operation not supported")
 
@@ -170,7 +171,7 @@ def test_unsupported_hard_links_fail_before_encoding(tmp_path, monkeypatch):
     assert error.value.code == "output_write" and not folder.exists()
 
 
-def test_nonempty_output_names_hidden_entry(tmp_path):
+def test_nonempty_output_names_hidden_entry(processing, tmp_path):
     leftover = tmp_path / ".cosmos-interrupted"
     leftover.mkdir()
     with pytest.raises(ToolkitError, match=leftover.name) as error:
@@ -178,17 +179,29 @@ def test_nonempty_output_names_hidden_entry(tmp_path):
     assert error.value.exit_code == 2 and list(tmp_path.iterdir()) == [leftover]
 
 
-def test_clip_uses_first_video_frame_and_accepts_literal_paths(invoke, tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("start", "end", "count"),
+    [
+        ("0", "0.2", 6),
+        ("0.11", "0.2", 2),
+        ("1.51", "1.6", 2),
+        ("0", "0.100001", 4),
+    ],
+)
+def test_clip_uses_first_video_frame_and_accepts_literal_paths(
+    invoke, tmp_path, monkeypatch, system_ffmpeg, start, end, count
+):
     monkeypatch.chdir(tmp_path)
     Path("null").write_bytes(AUDIO_LEAD.read_bytes())
     result = invoke(
-        "video", "clip", "--video", "null", "--start", "0", "--end", "0.2", "--output", "1"
+        "video", "clip", "--video", "null", "--start", start, "--end", end, "--output", "1"
     )
     assert result["path"] == str(tmp_path / "1")
-    assert video_frames_with_audio(result["path"]) == 6
+    assert video_frames_with_audio(result["path"]) == count
 
 
-def test_batched_cuts_match_single_pass(invoke, tmp_path, monkeypatch):
+@pytest.mark.usefixtures("system_ffmpeg")
+def test_batched_cuts_match_single_pass(invoke, tmp_path, monkeypatch, processing):
     monkeypatch.setattr(processing, "_CUTS_PER_BATCH", 2)
     result = invoke(
         "video",
@@ -203,7 +216,8 @@ def test_batched_cuts_match_single_pass(invoke, tmp_path, monkeypatch):
     assert [video_frames_with_audio(p) for p in result["paths"]] == [20, 20, 20, 20, 10]
 
 
-def test_failed_publication_preserves_an_existing_directory(tmp_path, monkeypatch):
+@pytest.mark.usefixtures("system_ffmpeg")
+def test_failed_publication_preserves_an_existing_directory(processing, tmp_path, monkeypatch):
     folder = tmp_path / "parts"
     folder.mkdir()
     actual_link = os.link
@@ -220,11 +234,14 @@ def test_failed_publication_preserves_an_existing_directory(tmp_path, monkeypatc
     assert next(folder.iterdir()).read_bytes() == b"another writer"
 
 
-def test_failures_leave_existing_outputs_intact(tmp_path):
+def test_failures_leave_existing_outputs_intact(tmp_path, processing, system_ffmpeg):
     dest = tmp_path / "clip.mp4"
     dest.write_bytes(b"keep")
-    for start, end in [(1, 0), (2, 3)]:
-        with pytest.raises(ToolkitError) as error:
+    for start, end, message in [
+        (1, 0, "Expected finite times"),
+        (2, 3, "No video frames in the requested range"),
+    ]:
+        with pytest.raises(ToolkitError, match=message) as error:
             asyncio.run(processing.clip(VIDEO, start, end, dest))
         assert error.value.exit_code == 2
         assert dest.read_bytes() == b"keep"
@@ -239,7 +256,10 @@ def test_failures_leave_existing_outputs_intact(tmp_path):
     assert list(tmp_path.iterdir()) == [dest]
 
 
-def test_cancel_chunk_reaps_encoder_and_discards_incomplete_parts(tmp_path, monkeypatch):
+@pytest.mark.usefixtures("system_ffmpeg")
+def test_cancel_chunk_reaps_encoder_and_discards_incomplete_parts(
+    processing, tmp_path, monkeypatch
+):
     # Stand in for a long encode after FFmpeg has opened the first segment.
     binary = tmp_path / "ffmpeg"
     binary.write_text(

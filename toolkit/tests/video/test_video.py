@@ -1,5 +1,6 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: OpenMDW-1.1
+import asyncio
 import base64
 import json
 import subprocess
@@ -10,10 +11,15 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 from click.testing import CliRunner
-from cosmos_video import sample_frames
 
 from cosmos_toolkit import ToolkitError
 from cosmos_toolkit.cli import cli
+
+
+async def frames(path, fps):
+    from cosmos_video.sampling import sample_frames_async
+
+    return [frame async for frame in sample_frames_async(path, fps)]
 
 
 @pytest.mark.parametrize("program", ["ffmpeg", "ffprobe"])
@@ -28,28 +34,27 @@ def test_dependency(monkeypatch, tmp_path, program, found):
         binary.write_text(f"#!/bin/sh\necho '{name} version {version}'\n")
         binary.chmod(0o755)
     with pytest.raises(ToolkitError, match=rf"{program} requires 4.4.*{found}") as error:
-        list(sample_frames("missing.mp4", 4))
+        asyncio.run(frames("missing.mp4", 4))
     assert error.value.exit_code == 3
 
 
-def test_invalid_media(tmp_path):
+def test_invalid_media(tmp_path, system_ffmpeg):
     path = tmp_path / "clip.wav"
     path.write_bytes(b"invalid")
     with pytest.raises(ToolkitError, match="Could not decode") as error:
-        list(sample_frames(path, 4))
+        asyncio.run(frames(path, 4))
     assert error.value.exit_code == 2
     with wave.open(str(path), "wb") as audio:
         audio.setparams((1, 2, 8000, 0, "NONE", ""))
         audio.writeframes(bytes(800))
     with pytest.raises(ToolkitError, match="no video frames") as error:
-        list(sample_frames(path, 4))
+        asyncio.run(frames(path, 4))
     assert error.value.exit_code == 2
 
 
 @pytest.fixture
 def video_chat(monkeypatch, tmp_path):
     monkeypatch.setenv("COSMOS_HOME", str(tmp_path / "home"))
-    monkeypatch.delenv("COSMOS_PLUGIN_PATH", raising=False)
     monkeypatch.setenv("COSMOS_VLM_MODEL", "test")
     monkeypatch.setenv("COSMOS_VLM_ENDPOINT", "https://example.test/chat")
     response = httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
@@ -62,33 +67,66 @@ def video_chat(monkeypatch, tmp_path):
     return invoke, post
 
 
-def test_chat_sends_rotated_frames_then_local_image(video_chat, tmp_path):
+def test_chat_sends_rotated_frames_then_local_image(video_chat, tmp_path, system_ffmpeg):
     invoke, post = video_chat
     image = tmp_path / "still.png"
     image.write_bytes(b"abc")
     clip = Path(__file__).with_name("rotated-vfr.mp4")
+    text = {"type": "text", "text": "Inspect the colors"}
     content = [
+        text,
         {"type": "video_url", "video_url": {"url": str(clip)}},
         {"type": "image_url", "image_url": {"url": str(image)}},
     ]
-    history = [{"role": "user", "content": content}]
-    result = invoke("--messages", json.dumps(history), "--fps", "4")
+    earlier = [{"role": "user", "content": "Ready?"}, {"role": "assistant", "content": "Yes"}]
+    history = [*earlier, {"role": "user", "content": content}]
+    tool = {"type": "function", "function": {"name": "inspect_scene"}}
+    call = {
+        "id": "call-1",
+        "type": "function",
+        "function": {"name": "inspect_scene", "arguments": "{}"},
+    }
+    post.return_value = httpx.Response(200, json={"choices": [{"message": {"tool_calls": [call]}}]})
+    result = invoke("--messages", json.dumps(history), "--tools", json.dumps([tool]), "--fps", "4")
     assert result.exit_code == 0, result.output
     post.assert_awaited_once()
     request = post.await_args.kwargs["json"]
     assert "media_io_kwargs" not in request
-    first, jpeg0, second, jpeg2, still = request["messages"][0]["content"]
+    assert request["tools"] == [tool] and request["messages"][:-1] == earlier
+    before, first, jpeg0, second, jpeg2, still = request["messages"][-1]["content"]
+    assert before == text
     assert first == {"type": "text", "text": "Frame 0 at 0.000000 s"}
     assert second == {"type": "text", "text": "Frame 2 at 0.600000 s"}
     probe = ["ffprobe", "-v", "error", "-f", "image2", "-show_entries", "stream=width,height"]
     jpeg = tmp_path / "frame.jpg"
-    for frame in (jpeg0, jpeg2):
+    for frame, channel in ((jpeg0, 0), (jpeg2, 2)):
         mime, payload = frame["image_url"]["url"].split(",", 1)
         assert frame["type"] == "image_url" and mime == "data:image/jpeg;base64"
         jpeg.write_bytes(base64.b64decode(payload, validate=True))
         assert subprocess.check_output([*probe, "-of", "csv=p=0", jpeg]).strip() == b"64,96"
+        rgb = subprocess.check_output(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-i",
+                jpeg,
+                "-vf",
+                "scale=1:1",
+                "-pix_fmt",
+                "rgb24",
+                "-c:v",
+                "rawvideo",
+                "-f",
+                "image2pipe",
+                "-",
+            ]
+        )
+        assert len(rgb) == 3 and rgb[channel] > 180 and sum(rgb) - rgb[channel] < 60
     assert still == {"type": "image_url", "image_url": {"url": "data:image/png;base64,YWJj"}}
-    effective = json.loads(result.stdout)["result"]["effective"]
+    output = json.loads(result.stdout)["result"]
+    assert output["answer"] is None and output["tool_calls"] == [call]
+    effective = output["effective"]
     assert effective["sent_frame_indices"] == [0, 2] and effective["sent_timestamps"] == [0, 0.6]
 
 
@@ -96,6 +134,7 @@ def test_chat_sends_rotated_frames_then_local_image(video_chat, tmp_path):
     "extra,error",
     [
         ([], "Invalid input fields: fps"),
+        (["--fps", "4"], "Supply exactly one video and use a local path"),
         (["--fps", "4", "--video", "local.mp4"], "Supply exactly one video and use a local path"),
     ],
 )
@@ -148,6 +187,7 @@ def test_chat_timeout_stops_ffprobe_before_model_dispatch(video_chat, monkeypatc
             f'echo $$ > "{marker}"\nexec /bin/sleep 60\n'
         )
         exe.chmod(0o755)
+    (tmp_path / "clip.mp4").touch()
     result = invoke("--video", str(tmp_path / "clip.mp4"), "--fps", "2", "--timeout", "0.5")
     assert result.exit_code == 9, result.output
     job = json.loads(result.stdout)["job"]
@@ -155,4 +195,40 @@ def test_chat_timeout_stops_ffprobe_before_model_dispatch(video_chat, monkeypatc
     assert not any(o["record_type"] == "dispatch" for o in job["observations"])
     with pytest.raises(ProcessLookupError):
         os.kill(int(marker.read_text()), 0)
+    post.assert_not_awaited()
+
+
+def test_fractional_start_selects_non_keyframe_one_second_later(system_ffmpeg):
+    # 24 FPS, first PTS 1280 at 1/15360 s per tick. Frame 24 is a P frame.
+    path = Path(__file__).with_name("fractional-start.mp4")
+    sampled = asyncio.run(frames(path, 1))
+    assert [(i, t) for i, t, _ in sampled] == [(0, 0.0), (24, 1.0)]
+    assert sampled[0][2] != sampled[1][2]
+
+
+def test_git_versions_use_libavformat():
+    from cosmos_video.sampling import parse_version
+
+    build = b"ffmpeg version N-118000-g123\nlibavformat    "
+    assert parse_version("ffmpeg", build + b"58. 76.100 / 58. 76.100").label.startswith(
+        "ffmpeg version N-"
+    )
+    with pytest.raises(ToolkitError, match="requires 4.4"):
+        parse_version("ffmpeg", build + b"58. 45.100 / 58. 45.100")
+
+
+def test_missing_path_and_vlm_fail_before_sampling(video_chat, tmp_path, monkeypatch):
+    invoke, post = video_chat
+    monkeypatch.setenv("PATH", str(tmp_path))
+    path = tmp_path / "missing.mp4"
+    result = invoke("--video", str(path), "--fps", "1")
+    assert result.exit_code == 2 and "Expected a local video file" in result.output
+    path.touch()
+    monkeypatch.delenv("COSMOS_VLM_MODEL")
+    monkeypatch.delenv("COSMOS_VLM_ENDPOINT")
+    result = invoke("--video", str(path), "--fps", "1")
+    assert result.exit_code == 3 and "Invalid settings fields" in result.output
+    result = invoke("--check")
+    blockers = json.loads(result.stdout)["result"]["blockers"]
+    assert result.exit_code == 3 and any("video chat" in b["next_action"] for b in blockers)
     post.assert_not_awaited()
