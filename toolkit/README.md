@@ -126,6 +126,26 @@ sets the HTTP timeout in seconds (default 120). When a backend rejects a request
 the JSON error includes the HTTP status and up to 512 characters of its message
 when available.
 
+Use `--image` or `--video` with a local path or an HTTP(S) URL. Tools can call
+`await ctx.vlm.chat(video=path_or_url, prompt=question)`. `ctx.media.resolve`
+reads local files in place. The request can inline up to 64 MiB of media.
+HTTP(S) URLs pass through and must be reachable from the backend.
+
+```bash
+cosmos vlm --video assets/demos/mp4/physics_newton_cradle.mp4 --prompt "Which ball moves first?"
+cosmos vlm --video "$VIDEO_URL" --prompt "Which ball moves first?"
+# To request a sampling rate of 4 frames per second on vLLM
+cosmos vlm --backend vllm --fps 4 --video assets/demos/mp4/physics_newton_cradle.mp4 --prompt "Which ball moves first?"
+```
+
+The `openai` profile uses the endpoint's default sampling rate. The `vllm` and
+`cosmos_reason_nim` profiles send explicit `--fps` as `media_io_kwargs.video.fps`.
+`requested_fps` records the request. Actual frame count, FPS and timestamps come
+from the backend's `effective` object. Omitted values are null and named in
+`effective.not_reported`. In live tests with both local and HTTPS video, neither vLLM nor
+Cosmos Reasoner NIM returned these observations. On those deployments, `effective.frame_count`,
+`effective.fps`, and `effective.timestamps` were all `null`.
+
 ## Agent guide
 
 The `guide` plugin replaces the echo demo with an offline guide for agents. Install

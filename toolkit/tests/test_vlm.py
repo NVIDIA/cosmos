@@ -18,6 +18,7 @@ def read_timeouts():
 
 @pytest.fixture
 def backend(monkeypatch, read_timeouts):
+    monkeypatch.delenv("COSMOS_VLM_BACKEND", raising=False)
     monkeypatch.setenv("COSMOS_VLM_ENDPOINT", "https://unit.test/chat")
     monkeypatch.setenv("COSMOS_VLM_MODEL", "configured")
     monkeypatch.setenv("COSMOS_VLM_API_KEY", "test-secret")
@@ -55,7 +56,13 @@ def test_direct_and_context_chat_share_core_client(backend, read_timeouts, invok
         service.assert_called_once_with()
     reply = asyncio.run(ctx.vlm.chat(messages=history))
     assert reply.answer == "one" and reply.effective.finish_reason == "stop"
-    assert reply.effective.not_reported == ["input_tokens", "output_tokens"]
+    assert reply.effective.not_reported == [
+        "frame_count",
+        "fps",
+        "timestamps",
+        "input_tokens",
+        "output_tokens",
+    ]
     assert backend == [{"model": m, "messages": history} for m in ("override", "configured")]
     assert read_timeouts == [300, 45]
 
@@ -87,6 +94,59 @@ def test_external_tool_can_call_vlm(backend, invoke, disk):
     assert backend[0]["messages"] == [
         {"role": "user", "content": [{"type": "text", "text": "hello"}]}
     ]
+
+
+@pytest.mark.parametrize("profile,fps", [("openai", None), ("vllm", 4), ("cosmos_reason_nim", 4)])
+@pytest.mark.parametrize("local", [True, False])
+def test_video_inputs(backend, read_timeouts, invoke, tmp_path, local, profile, fps):
+    url = "https://media.example/clip.mp4?version=1"
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"abc")
+    source = str(clip) if local else url
+    settings = ["--backend", profile, "--timeout", "300", "--model", "video-model"]
+    if fps is not None:
+        settings.extend(["--fps", str(fps)])
+    result = invoke("vlm", "--video", source, *settings)
+    assert result.exit_code == 0, result.output
+    reply = json.loads(result.stdout)["result"]
+    assert reply["requested_fps"] == fps and reply["effective"]["fps"] is None
+    block = {
+        "type": "video_url",
+        "video_url": {"url": "data:video/mp4;base64,YWJj" if local else url},
+    }
+    if fps is None:
+        assert "media_io_kwargs" not in backend[0]
+    else:
+        assert backend[0]["media_io_kwargs"] == {"video": {"fps": 4}}
+    assert backend[0]["messages"] == [{"role": "user", "content": [block]}]
+    assert backend[0]["model"] == "video-model" and read_timeouts == [300]
+
+
+def test_default_profile_rejects_explicit_video_fps_before_sending(backend, invoke):
+    result = invoke("vlm", "--video", "https://media.example/clip.mp4", "--fps", "4")
+    error = json.loads(result.stdout)["error"]
+    assert result.exit_code == 2 and error["code"] == "invalid_input"
+    assert "--backend vllm" in error["message"] and not backend
+
+
+def test_context_media_limits(backend, invoke, tmp_path, monkeypatch, runtime):
+    ctx = Context(runtime)
+    monkeypatch.setattr(ctx.media, "MAX_INLINE_BYTES", 3)
+    image = tmp_path / "frame.png"
+    image.write_bytes(b"abc")
+    asyncio.run(ctx.vlm.chat(image=str(image)))
+    assert backend[0]["messages"][0]["content"] == [
+        {"type": "image_url", "image_url": {"url": "data:image/png;base64,YWJj"}}
+    ]
+    video = tmp_path / "clip.mp4"
+    video.write_bytes(b"x")
+    assert invoke("vlm", "--image", str(image), "--video", str(video)).exit_code == 2
+    image.write_bytes(b"abcd")
+    result = invoke("vlm", "--image", str(image))
+    assert result.exit_code == 2 and "64 MiB" in result.output
+    assert invoke("vlm", "--video", "s3://bucket/file.mp4").exit_code == 2
+    assert invoke("vlm", "--fps", "4", "--prompt", "hello").exit_code == 2
+    assert len(backend) == 1
 
 
 @pytest.mark.parametrize("kind", ["env", "file"])
