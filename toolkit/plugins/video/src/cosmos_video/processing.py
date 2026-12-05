@@ -3,13 +3,11 @@
 """Local video operations backed by the system FFmpeg installation."""
 
 import asyncio
-import ctypes
 import errno
 import json
 import math
 import os
 import subprocess
-import sys
 from contextlib import contextmanager, suppress
 from fractions import Fraction
 from pathlib import Path
@@ -157,30 +155,6 @@ def _microseconds(time: Fraction) -> int:
     return time.numerator * 1_000_000 // time.denominator
 
 
-def _publish_clip(staged: Path, dest: Path) -> None:
-    """Publish the complete MP4 only if the destination is still unused."""
-    if os.name == "nt":
-        os.rename(staged, dest)  # Windows rename refuses an existing destination.
-        return
-    try:
-        os.link(staged, dest)
-    except OSError as exc:
-        if exc.errno not in {errno.EPERM, errno.EOPNOTSUPP, errno.ENOSYS}:
-            raise
-        # On a volume without hard links, use the native exclusive rename if available.
-        libc = ctypes.CDLL(None, use_errno=True)
-        src, dst = os.fsencode(staged), os.fsencode(dest)
-        if sys.platform == "linux" and hasattr(libc, "renameat2"):
-            result = libc.renameat2(-100, src, -100, dst, 1)  # AT_FDCWD, RENAME_NOREPLACE
-        elif sys.platform == "darwin" and hasattr(libc, "renamex_np"):
-            result = libc.renamex_np(src, dst, 4)  # RENAME_EXCL
-        else:
-            raise
-        if result != 0:
-            number = ctypes.get_errno()
-            raise OSError(number, os.strerror(number), dest) from exc
-
-
 async def clip(source: str | Path, start: float, end: float, output: str | Path) -> Path:
     """Write the half-open time range [start, end) in seconds as an MP4."""
     path = _source(source)
@@ -216,9 +190,15 @@ async def clip(source: str | Path, start: float, end: float, output: str | Path)
                     empty_message="No video frames in the requested range",
                 )
             try:
-                _publish_clip(staged, dest)
+                os.link(staged, dest)
             except FileExistsError as exc:
                 raise ToolkitError("invalid_input", exists_message, 2) from exc
+            except OSError as exc:
+                if exc.errno not in {errno.EPERM, errno.ENOSYS, errno.ENOTSUP, errno.EOPNOTSUPP}:
+                    raise
+                if os.path.lexists(dest):
+                    raise ToolkitError("invalid_input", exists_message, 2) from exc
+                os.replace(staged, dest)
     except OSError as exc:
         raise ToolkitError("output_write", "Could not write the video clip", 1) from exc
     return dest
