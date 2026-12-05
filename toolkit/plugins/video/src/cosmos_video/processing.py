@@ -285,40 +285,48 @@ async def _verify_chunks(staging: Path, files: list[Path], starts: list[int], fr
         raise ToolkitError(
             "invalid_input", f"{mismatch}: expected {len(files)} parts, found {len(actual)}", 2
         )
-    for file, first, end in zip(files, starts, [*starts[1:], frames], strict=True):
-        command = local_command(
-            "ffprobe",
-            "-select_streams",
-            "V:0",
-            "-count_frames",
-            "-show_entries",
-            "stream=nb_read_frames",
-            "-of",
-            "csv=p=0",
-            str(file),
-        )
-        try:
-            count = int(await capture(*command))
-        except (ValueError, subprocess.CalledProcessError) as exc:
-            raise ToolkitError(
-                "invalid_input", f"{mismatch}: could not count frames in {file.name}", 2
-            ) from exc
-        if count != end - first:
-            raise ToolkitError(
-                "invalid_input",
-                f"{mismatch}: {file.name} frame count is {count}, expected {end - first}",
-                2,
+    parts = zip(files, starts, [*starts[1:], frames], strict=True)
+
+    async def verify_parts():
+        for file, first, end in parts:
+            command = local_command(
+                "ffprobe",
+                "-select_streams",
+                "V:0",
+                "-threads",
+                "1",
+                "-count_frames",
+                "-show_entries",
+                "stream=nb_read_frames",
+                "-of",
+                "csv=p=0",
+                str(file),
             )
+            try:
+                count = int(await capture(*command))
+            except (ValueError, subprocess.CalledProcessError) as exc:
+                raise ToolkitError(
+                    "invalid_input", f"{mismatch}: could not count frames in {file.name}", 2
+                ) from exc
+            if count != end - first:
+                raise ToolkitError(
+                    "invalid_input",
+                    f"{mismatch}: {file.name} frame count is {count}, expected {end - first}",
+                    2,
+                )
+
+    cpus = getattr(os, "process_cpu_count", os.cpu_count)() or 1
+    # A fixed set of workers consumes the shared iterator, even for thousands of parts.
+    try:
+        async with asyncio.TaskGroup() as group:
+            for _ in range(min(len(files), cpus, 8)):
+                group.create_task(verify_parts())
+    except ExceptionGroup as errors:
+        # TaskGroup has stopped the siblings. Keep the failing part's CLI error and exit code.
+        raise errors.exceptions[0] from None
 
 
-async def chunk(source: str | Path, seconds: float, output_dir: str | Path) -> list[Path]:
-    """Write consecutive, independently decodable MP4s into a new or empty directory."""
-    return (await chunk_with_timestamps(source, seconds, output_dir)).paths
-
-
-async def chunk_with_timestamps(
-    source: str | Path, seconds: float, output_dir: str | Path
-) -> ChunkOutput:
+async def chunk(source: str | Path, seconds: float, output_dir: str | Path) -> ChunkOutput:
     """Publish verified chunks and report where each starts on the source video clock."""
     path = _source(source)
     if not math.isfinite(seconds) or seconds < 0.000001:

@@ -179,7 +179,8 @@ Choose a new output filename. An existing output returns `invalid_input` (exit 2
 source video frame. Each MP4 contains a single MPEG-4 video track. An interval with no
 frames produces no part. The last partial chunk is included. Choose a new or empty
 directory on a filesystem that supports hard links. Before publishing any files, the
-plugin checks the part count and each decoded frame count against the source. A mismatch
+plugin checks the part count and each decoded frame count against the source. It runs up to
+eight single-threaded frame-count probes concurrently, limited by the CPU count. A mismatch
 returns `invalid_input` (exit 2). An existing empty directory keeps its permissions and ownership.
 
 ## Agent guide

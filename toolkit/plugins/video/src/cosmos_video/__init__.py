@@ -95,7 +95,7 @@ async def clip_video(ctx, inputs, settings):
 
 
 async def chunk_video(ctx, inputs, settings):
-    return await processing.chunk_with_timestamps(inputs.video, inputs.seconds, inputs.output_dir)
+    return await processing.chunk(inputs.video, inputs.seconds, inputs.output_dir)
 
 
 class Video(Tool):

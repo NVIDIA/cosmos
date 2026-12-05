@@ -162,6 +162,54 @@ def test_timestamp_jump_preserves_all_frames_or_rejects_before_publication(
         assert list(folder.iterdir()) == []
 
 
+@pytest.mark.parametrize("stop", ["bad_count", "cancel"])
+def test_chunk_verification_stops_all_running_probes(processing, tmp_path, monkeypatch, stop):
+    files = [tmp_path / f"chunk-{i:08d}.mp4" for i in range(5)]
+    for file in files:
+        file.touch()
+    probe = tmp_path / "ffprobe"
+    probe.write_text(
+        f"#!{sys.executable}\n"
+        "import os, sys, time\n"
+        "from pathlib import Path\n"
+        "part = Path(sys.argv[-1])\n"
+        "part.with_suffix('.pid').write_text(str(os.getpid()))\n"
+        "while not part.with_suffix('.release').exists(): time.sleep(0.01)\n"
+        "print(2)\n"
+    )
+    probe.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setattr(os, "process_cpu_count", lambda: 2, raising=False)
+
+    async def verify():
+        task = asyncio.create_task(processing._verify_chunks(tmp_path, files, list(range(5)), 5))
+        try:
+            async with asyncio.timeout(5):
+                while len(list(tmp_path.glob("*.pid"))) < 2:
+                    if task.done():
+                        await task
+                    await asyncio.sleep(0.01)
+                if stop == "bad_count":
+                    files[0].with_suffix(".release").touch()
+                    with pytest.raises(ToolkitError, match="frame count is 2, expected 1") as err:
+                        await task
+                    assert err.value.code == "invalid_input" and err.value.exit_code == 2
+                else:
+                    task.cancel()
+                    with pytest.raises(asyncio.CancelledError):
+                        await task
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    asyncio.run(verify())
+    markers = sorted(tmp_path.glob("*.pid"))
+    assert markers == [p.with_suffix(".pid") for p in files[:2]]
+    for marker in markers:
+        with pytest.raises(ProcessLookupError):
+            os.kill(int(marker.read_text()), 0)
+
+
 def test_unsupported_hard_links_fail_before_encoding(processing, tmp_path, monkeypatch):
     def unsupported(*args):
         raise OSError(errno.EOPNOTSUPP, "Operation not supported")
@@ -204,19 +252,11 @@ def test_clip_uses_first_video_frame_and_accepts_literal_paths(
 
 
 @pytest.mark.usefixtures("system_ffmpeg")
-def test_batched_cuts_match_single_pass(invoke, tmp_path, monkeypatch, processing):
+def test_batched_cuts_match_single_pass(tmp_path, monkeypatch, processing):
     monkeypatch.setattr(processing, "_CUTS_PER_BATCH", 2)
-    result = invoke(
-        "video",
-        "chunk",
-        "--video",
-        AUDIO_LEAD,
-        "--seconds",
-        2 / 3,
-        "--output-dir",
-        tmp_path / "parts",
-    )
-    assert [video_only_frame_count(p) for p in result["paths"]] == [20, 20, 20, 20, 10]
+    result = asyncio.run(processing.chunk(AUDIO_LEAD, 2 / 3, tmp_path / "parts"))
+    assert [video_only_frame_count(p) for p in result.paths] == [20, 20, 20, 20, 10]
+    assert result.start_timestamps == pytest.approx([i * 2 / 3 for i in range(5)])
 
 
 @pytest.mark.usefixtures("system_ffmpeg")
