@@ -189,9 +189,19 @@ def test_async_survives_submitter_exit_and_uses_frozen_settings(disk, runtime, m
 
 
 @pytest.mark.parametrize("remote,status", [(False, "failed"), (True, "unknown")])
-def test_execution_timeout_differs_from_wait(disk, runtime, invoke, remote, status):
+def test_execution_timeout_differs_from_wait(
+    disk, runtime, invoke, remote, status, expire_deadline, monkeypatch
+):
+    import asyncio
+
+    sleep = asyncio.sleep
+
+    async def wait(seconds):
+        await (expire_deadline(seconds) if seconds == 30 else sleep(seconds))
+
+    monkeypatch.setattr(asyncio, "sleep", wait)
     make_slow(disk, remote=remote)
-    response = invoke("echo", "--text", "x", "--timeout", "0.2")
+    response = invoke("echo", "--text", "x", "--timeout", "60")
     assert response.exit_code == 9
     job = runtime.jobstore.list()[0]
     assert job.status == status
