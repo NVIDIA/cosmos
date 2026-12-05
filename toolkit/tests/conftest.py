@@ -36,7 +36,8 @@ def expire_deadline(monkeypatch):
         loop = asyncio.get_running_loop()
         clock = loop.time
         monkeypatch.setattr(loop, "time", lambda: clock() + 3600)
-        await asyncio.Future()
+        await asyncio.sleep(5)
+        raise AssertionError("The job deadline did not cancel the action")
 
     return expire
 

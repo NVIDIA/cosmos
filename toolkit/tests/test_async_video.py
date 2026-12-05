@@ -66,6 +66,7 @@ def test_poll_recovery_and_completed_metadata(video_cli, delays):
     responses = iter(
         [
             httpx.Response(201, json={"id": "j", "status": "queued"}),
+            httpx.ConnectError("poll unavailable"),
             httpx.Response(404),
             httpx.Response(401),
             httpx.Response(200, content=b"invalid"),
@@ -91,7 +92,10 @@ def test_poll_recovery_and_completed_metadata(video_cli, delays):
 
     def serve(request):
         calls.append((request.method, request.url.path))
-        return next(responses)
+        response = next(responses)
+        if isinstance(response, httpx.ConnectError):
+            raise response
+        return response
 
     reply = video_cli(serve, "--seed", "7", "--size", "640x480")
     assert reply.exit_code == 0, reply.output
@@ -109,12 +113,13 @@ def test_poll_recovery_and_completed_metadata(video_cli, delays):
     }
     assert calls == [
         ("POST", "/v1/videos"),
-        *[("GET", "/v1/videos/j")] * 7,
+        *[("GET", "/v1/videos/j")] * 8,
         ("GET", "/v1/videos/j/content"),
     ]
-    assert delays == [1, 2, 3, 4, 5, 6, 60]
+    assert delays == [1, 2, 3, 4, 5, 6, 7, 60]
     observations = json.loads(reply.stdout)["job"]["observations"]
     assert [o["data"] for o in observations if o["record_type"] == "poll_error"] == [
+        {"reason": "transport"},
         {"status": 404},
         {"status": 401},
         {"status": 200, "reason": "invalid_status"},
@@ -215,6 +220,7 @@ def test_completed_video_preserves_artifact_with_invalid_metadata(video_cli):
                     "id": "j",
                     "status": "completed",
                     "seed": "x",
+                    "fps": 0,
                     "size": {},
                     "num_frames": 9,
                     "model": {},
@@ -230,4 +236,5 @@ def test_completed_video_preserves_artifact_with_invalid_metadata(video_cli):
     assert Path(result["path"]).read_bytes() == MP4
     assert result["model"] is None and effective["frames"] == 9
     assert effective["seed"] is None and effective["resolution"] is None
-    assert {"seed", "resolution"} <= set(effective["not_reported"])
+    assert effective["fps"] is None
+    assert {"seed", "resolution", "fps"} <= set(effective["not_reported"])
