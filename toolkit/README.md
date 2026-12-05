@@ -9,7 +9,6 @@ validation, settings resolution, async execution, JSON results and errors.
 
 Requires Python 3.11+ and Linux or macOS (management writes use POSIX file locks).
 It includes durable SQLite jobs, retained call traces and CLI harness onboarding.
-Model clients, model deployment and workflow definitions remain outside the core.
 See [agent integration](docs/agent-integration.md) for setup, recovery and NeMo Relay.
 
 ## Start from this monorepo
