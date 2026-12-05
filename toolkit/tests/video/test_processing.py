@@ -8,7 +8,6 @@ from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
-from cosmos_video import processing
 
 from cosmos_toolkit import ToolkitError
 from cosmos_toolkit.cli import cli
@@ -20,7 +19,6 @@ VIDEO = Path(__file__).with_name("rotated-vfr.mp4")
 @pytest.fixture
 def invoke(tmp_path, monkeypatch):
     monkeypatch.setenv("COSMOS_HOME", str(tmp_path / "home"))
-    monkeypatch.delenv("COSMOS_PLUGIN_PATH", raising=False)
 
     def run(*args):
         result = CliRunner().invoke(cli, list(map(str, args)))
@@ -46,7 +44,7 @@ def decoded_colors(path):
     return "".join(colors)
 
 
-def test_probe_and_clip_on_rotated_video(invoke, tmp_path):
+def test_probe_and_clip_on_rotated_video(invoke, tmp_path, system_ffmpeg):
     original = VIDEO.read_bytes()
     info = invoke("video", "probe", "--video", VIDEO)
     assert info == {
@@ -58,7 +56,7 @@ def test_probe_and_clip_on_rotated_video(invoke, tmp_path):
     }
     dest = tmp_path / "one.mp4"
     result = invoke(
-        "video", "clip", "--video", VIDEO, "--start", ".1", "--end", ".6", "--output", dest
+        "video", "clip", "--video", VIDEO, "--start", ".09", "--end", ".6", "--output", dest
     )
     assert result == {"path": str(dest)}
     assert decoded_colors(dest) == "G"
@@ -92,21 +90,35 @@ def video_frames_with_audio(path):
     return int(video["nb_read_frames"])
 
 
-def test_clip_uses_first_video_frame_and_accepts_literal_paths(invoke, tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("start", "end", "count"),
+    [
+        ("0", "0.2", 6),
+        ("0.11", "0.2", 2),
+        ("1.51", "1.6", 2),
+        ("0", "0.100001", 4),
+    ],
+)
+def test_clip_uses_first_video_frame_and_accepts_literal_paths(
+    invoke, tmp_path, monkeypatch, system_ffmpeg, start, end, count
+):
     monkeypatch.chdir(tmp_path)
     Path("null").write_bytes(AUDIO_LEAD.read_bytes())
     result = invoke(
-        "video", "clip", "--video", "null", "--start", "0", "--end", "0.2", "--output", "1"
+        "video", "clip", "--video", "null", "--start", start, "--end", end, "--output", "1"
     )
     assert result["path"] == str(tmp_path / "1")
-    assert video_frames_with_audio(result["path"]) == 6
+    assert video_frames_with_audio(result["path"]) == count
 
 
-def test_failures_leave_existing_outputs_intact(tmp_path):
+def test_failures_leave_existing_outputs_intact(tmp_path, processing, system_ffmpeg):
     dest = tmp_path / "clip.mp4"
     dest.write_bytes(b"keep")
-    for start, end in [(1, 0), (2, 3)]:
-        with pytest.raises(ToolkitError) as error:
+    for start, end, message in [
+        (1, 0, "Expected finite times"),
+        (2, 3, "No video frames in the requested range"),
+    ]:
+        with pytest.raises(ToolkitError, match=message) as error:
             asyncio.run(processing.clip(VIDEO, start, end, dest))
         assert error.value.exit_code == 2
         assert dest.read_bytes() == b"keep"

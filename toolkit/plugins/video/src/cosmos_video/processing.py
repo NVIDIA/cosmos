@@ -60,10 +60,10 @@ async def probe_async(source: str | Path) -> VideoInfo:
         return _metadata(await capture(*args))
 
 
-def _metadata(output):
+def _metadata(output, *, empty_message="Input has no video stream"):
     data = json.loads(output)
     if not data["streams"]:
-        raise ToolkitError("invalid_input", "Input has no video stream", 2)
+        raise ToolkitError("invalid_input", empty_message, 2)
     video = data["streams"][0]
     rate = video.get("avg_frame_rate", "0/0")
     duration = video.get("duration") or data.get("format", {}).get("duration")
@@ -76,11 +76,15 @@ def _metadata(output):
     )
 
 
-async def _encode(source: Path, start_us: int, options: list[str], target: Path) -> None:
+async def _encode(
+    source: Path, start_us: int, options: list[str], target: Path, *, copy_timestamps: bool = False
+) -> None:
     version = await version_async("ffmpeg")
     # FFmpeg 5.1 introduced -fps_mode. Preserve the intervals between decoded frames.
-    sync = ["-fps_mode:v", "vfr"] if version >= (5, 1) else ["-vsync", "vfr"]
+    sync = ["-fps_mode:v", "vfr"] if version.supports_fps_mode else ["-vsync", "vfr"]
     inputs = ["-protocol_whitelist", "file", "-ss", f"{start_us}us", "-i", str(source)]
+    if copy_timestamps:
+        inputs.insert(0, "-copyts")
     streams = ["-map", "0:V:0", "-map", "0:a:0?"]
     codecs = ["-c:v", "mpeg4", "-q:v", "3", "-enc_time_base:v", "1:60000", "-c:a", "aac"]
     process = await asyncio.create_subprocess_exec(
@@ -113,8 +117,8 @@ async def _encode(source: Path, start_us: int, options: list[str], target: Path)
         raise ToolkitError("invalid_input", "FFmpeg could not encode the requested video", 2)
 
 
-async def _first_video_time(path: Path) -> Fraction:
-    """Read the first frame’s presentation time relative to the container start."""
+async def _first_video_time(path: Path) -> tuple[int, Fraction, Fraction]:
+    """Read the first frame PTS, time base and container start for source-clock trimming."""
     await version_async("ffprobe")
     fields = "stream=time_base:frame=best_effort_timestamp:format=start_time"
     full = ["-select_streams", "V:0", "-show_entries", fields, "-of", "json", str(path)]
@@ -125,7 +129,7 @@ async def _first_video_time(path: Path) -> Fraction:
             if frames := data.get("frames"):
                 scale = Fraction(data["streams"][0]["time_base"])
                 start = Fraction(data["format"].get("start_time", "0"))
-                return frames[0]["best_effort_timestamp"] * scale - start
+                return frames[0]["best_effort_timestamp"], scale, start
     raise ToolkitError("invalid_input", "Input has no video frames", 2)
 
 
@@ -141,20 +145,32 @@ async def clip(source: str | Path, start: float, end: float, output: str | Path)
     dest = Path(output).expanduser().absolute()
     if dest.resolve() == path or dest.is_dir():
         raise ToolkitError("invalid_input", "Choose an output file different from the input", 2)
-    origin = await _first_video_time(path)
+    first_pts, tick, container_start = await _first_video_time(path)
+    begin = first_pts * tick + Fraction(str(start))
+    stop = first_pts * tick + Fraction(str(end))
+    begin_us, stop_us = (math.ceil(t * 1_000_000) for t in (begin, stop))
+    # Trim on the source clock. Shifting both streams by the same offset retains A/V sync.
+    options = [
+        "-vf",
+        f"trim=start_pts={math.ceil(begin / tick)}:end_pts={math.ceil(stop / tick)}",
+        "-af",
+        f"atrim=start={begin_us}us:end={stop_us}us",
+        "-output_ts_offset",
+        f"{-begin_us}us",
+        "-f",
+        "mp4",
+    ]
     try:
         dest.parent.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(dir=dest.parent) as staging:
             staged = Path(staging) / "clip.mp4"
-            await _encode(
-                path,
-                _microseconds(origin + Fraction(str(start))),
-                ["-t", f"{end - start:.6f}", "-f", "mp4"],
-                staged,
-            )
-            await probe_async(
-                staged
-            )  # Empty ranges at EOF can produce a successful, video-less MP4.
+            seek_us = max(0, _microseconds(begin - container_start))
+            await _encode(path, seek_us, options, staged, copy_timestamps=True)
+            with _probe_errors():
+                _metadata(
+                    await capture(*_probe_args(staged)),
+                    empty_message="No video frames in the requested range",
+                )
             os.replace(staged, dest)
     except OSError as exc:
         raise ToolkitError("output_write", "Could not write the video clip", 1) from exc

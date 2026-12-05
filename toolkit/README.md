@@ -384,12 +384,8 @@ uv run --project toolkit pytest -q toolkit/tests
 (cd toolkit && uv build)
 ```
 
-To check the video plugin with system `ffmpeg` and `ffprobe` 4.4+ on `PATH`, run
-
-```bash
-uv pip install --python toolkit/.venv/bin/python ./toolkit/plugins/video
-toolkit/.venv/bin/python -m pytest -q toolkit/plugins/video/tests
-```
+The standard test command discovers the first-party video plugin from its source tree.
+Install system `ffmpeg` and `ffprobe` 4.4+ on `PATH` to run the media integration tests.
 
 Tests exercise the unified dispatcher, generated flags, JSON input and output,
 settings precedence, broken-plugin recovery, duplicate ownership, compatibility,
