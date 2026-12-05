@@ -46,6 +46,10 @@ For an asynchronous video endpoint, set the endpoint to its create URL (for exam
 `/v1/videos`) and select `--backend openai.video.async`. The action polls and downloads
 the finished video within the job timeout. Add `--async` to return the Cosmos job ID
 immediately, then use `cosmos jobs wait JOB_ID` to retrieve the result.
+Use `cosmos jobs get JOB_ID` to inspect `poll_error` observations during or after a job.
+Repeated polling errors of the same kind are recorded once. A completed video is saved even
+if an optional sampling field has the wrong type. That field is null and listed in
+`effective.not_reported`.
 
 ```bash
 cosmos generate predict --prompt "A ball rolls across a table." --output scene.mp4
