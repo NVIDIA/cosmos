@@ -1,1 +1,4 @@
 *.tar filter=lfs diff=lfs merge=lfs -text
+
+# Ship the bundled sample clip as ordinary Git blobs.
+*/0d7766e8-25ed-11ef-8715-00044baf7cbc_1717889548967272_1717889568967272.tar -filter -diff -merge -text
