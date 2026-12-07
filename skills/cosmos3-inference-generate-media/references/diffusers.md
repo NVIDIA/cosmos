@@ -51,6 +51,56 @@ To run **Cosmos3-Edge** instead, load `nvidia/Cosmos3-Edge` and use its
 single-GPU, no-audio settings: `height=480`, `width=832`, `num_frames=121`,
 `num_inference_steps=20`, `guidance_scale=5.0`, and `flow_shift=8.0`.
 
+### Cosmos3-Edge on Intel XPU (skill addition, not in the README)
+
+XPU applies to Cosmos3-Edge only; Nano, Super, and the distilled checkpoints stay on CUDA.
+Install with `--torch-backend=xpu` ([Diffusers setup](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md#diffusers)), then run Edge
+on `xpu`. This block runs with the guardrail **off**; the Edge checkpoint's `model_index.json` already sets
+`enable_safety_checker: false`, and the block passes it explicitly so the setting is visible. Turning it on fails on
+XPU (and on any host without CUDA) with `cosmos_guardrail` 0.3.2: `cosmos_utils.load_model` calls `torch.load` without
+`map_location` on the CUDA-saved face-blur checkpoint. With that load mapped to CPU, the guardrail ran on XPU (text and
+video checks on `xpu:0`); switch to `enable_safety_checker=True`, as `get_pipe` (§ 7) does, once a fixed
+`cosmos_guardrail` is available:
+
+```python
+import json
+import torch
+from diffusers import Cosmos3OmniPipeline
+from diffusers.schedulers.scheduling_unipc_multistep import UniPCMultistepScheduler
+from diffusers.utils import export_to_video
+
+prompt = json.load(open("assets/prompts/text2video/robot_kitchen.json"))
+negative = json.load(open("assets/negative_prompts/text2video/neg_prompt.json"))
+
+pipe = Cosmos3OmniPipeline.from_pretrained(
+    "nvidia/Cosmos3-Edge", torch_dtype=torch.bfloat16, enable_safety_checker=False
+)
+pipe.to("xpu")
+pipe.scheduler = UniPCMultistepScheduler.from_config(pipe.scheduler.config, flow_shift=8.0)
+
+result = pipe(
+    prompt=json.dumps(prompt),
+    negative_prompt=json.dumps(negative),
+    image=None,
+    num_frames=17,
+    height=480,
+    width=832,
+    fps=24,
+    num_inference_steps=20,
+    guidance_scale=5.0,
+    enable_sound=False,
+    add_resolution_template=False,
+    add_duration_template=False,
+    generator=torch.Generator(device="xpu").manual_seed(1234),
+)
+export_to_video(result.video, "/tmp/cosmos3_edge_t2v_xpu.mp4", fps=24)
+```
+
+The block uses `num_frames=17`. On the validated Intel Arc iGPU, VAE decode at 480p with 33 or more frames
+(including Edge's default 121) did not complete within 10 minutes, with or without `vae.enable_tiling()`, so
+longer clips are not supported on XPU yet. Validated package versions and hardware:
+[Diffusers setup](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md#diffusers).
+
 ### Notebook walkthrough
 
 `run_with_diffusers.ipynb` is the full tutorial for
@@ -77,11 +127,11 @@ FP8 checkpoints: set `COSMOS3_DIFFUSERS_PRECISION=fp8` before loading. Nano, Sup
 
 ## 2. Configure Paths and Environment
 
-The defaults are relative to this `cosmos` checkout and use the CUDA 13 or 12.8 Torch backend depending on the CUDA version installed on your system (`cu130` or `cu128`):
+The notebook defaults below use CUDA. Set `COSMOS3_TORCH_BACKEND=cu128` for CUDA 12.8 or `COSMOS3_TORCH_BACKEND=xpu` for Cosmos3-Edge on Intel before running this block.
 
 ```bash
 export COSMOS3_DIFFUSERS_VENV=/path/to/.venv-cosmos3-diffusers
-export COSMOS3_TORCH_BACKEND=cu130
+export COSMOS3_TORCH_BACKEND="${COSMOS3_TORCH_BACKEND:-cu130}"
 export HF_HOME=/path/to/large/huggingface/cache
 export UV_LINK_MODE=copy
 export CUDA_VISIBLE_DEVICES=0
@@ -160,7 +210,7 @@ echo
 echo "Installed dependencies into: $COSMOS3_DIFFUSERS_VENV"
 ```
 
-Skill note (not in the notebook): the `--no-config` on the `uv venv` and `uv pip install` lines above, the `--python "$COSMOS3_DIFFUSERS_VENV"` on the three `uv pip` commands (next-but-one note), and the `&& uv pip uninstall … opencv-python && uv pip install … opencv-python-headless==5.0.0.93` continuation that closes the `uv pip install` command (next note), are skill additions (declared deviations from the notebook, like the `-e` lines in sglang.md § 2) — the notebook's lines carry neither, and every other line of the block is the notebook's verbatim. It is needed because this skill sits inside a cosmos-framework checkout whose `pyproject.toml` pins `[tool.uv] required-version = "==0.11.29"`, and uv applies that pin from any cwd under the checkout: without the flag, any other uv (0.13.0 in the eval image) exits 2 on both commands with `error: Required uv version ==0.11.29 does not match the running version …`. `--no-config` (or `UV_NO_CONFIG=1`, or running both commands from a cwd outside the checkout with an absolute `COSMOS3_DIFFUSERS_VENV`) keeps that pin, and the framework's other `[tool.uv]` settings, away from this standalone venv; `UV_*` environment variables such as the exported `UV_LINK_MODE` still apply. The presence check above (`command -v uv`) does not catch the pin, and the notebook's remedy `uv self update 0.11.29` refuses for a pip/apt/vendored uv (`Self-update is only available for uv binaries installed via the standalone installation scripts`). This standalone venv does not need 0.11.29 at all; SKILL.md Variant 1 carries the same two flags.
+Skill note (not in the notebook): the `--no-config` on the `uv venv` and `uv pip install` lines above, the `--python "$COSMOS3_DIFFUSERS_VENV"` on the three `uv pip` commands (next-but-one note), and the `&& uv pip uninstall … opencv-python && uv pip install … opencv-python-headless==5.0.0.93` continuation that closes the `uv pip install` command (next note), are skill additions (declared deviations from the notebook, like the `-e` lines in sglang.md § 2) — the notebook's lines carry neither, and every other line of the block is the notebook's verbatim. It is needed when running commands from a separate cosmos-framework checkout whose `pyproject.toml` pins `[tool.uv] required-version = "==0.11.29"`, and uv applies that pin from any cwd under the checkout: without the flag, any other uv (0.13.0 in the eval image) exits 2 on both commands with `error: Required uv version ==0.11.29 does not match the running version …`. `--no-config` (or `UV_NO_CONFIG=1`, or running both commands from a cwd outside the checkout with an absolute `COSMOS3_DIFFUSERS_VENV`) keeps that pin, and the framework's other `[tool.uv]` settings, away from this standalone venv; `UV_*` environment variables such as the exported `UV_LINK_MODE` still apply. The presence check above (`command -v uv`) does not catch the pin, and the notebook's remedy `uv self update 0.11.29` refuses for a pip/apt/vendored uv (`Self-update is only available for uv binaries installed via the standalone installation scripts`). This standalone venv does not need 0.11.29 at all; SKILL.md Variant 1 carries the same two flags.
 
 Skill note (not in the notebook): `Cosmos3OmniPipeline` imports `cosmos_guardrail` → `cv2` at import time (diffusers' `pipeline_cosmos3_omni.py` does so at module scope once the package is installed), also with `enable_safety_checker=False`, and `cosmos_guardrail` pulls the GUI `opencv-python` wheel, which needs libxcb/libGL. The setup guide's swap (TensorRT-LLM section) — `uv pip uninstall --no-config opencv-python && uv pip install --no-config opencv-python-headless==5.0.0.93` — is therefore folded into the block's `uv pip install` command above as its closing `&& …` continuation (a declared deviation, same mechanism as the `--no-config` of the previous note), so it cannot be skipped: with the swap as separate lines after the install, an agent that copies this block instead of SKILL.md's can run the import check first and hit the `libxcb.so.1` ImportError (eval run 2026-10-24). Then check `python -c "from diffusers import Cosmos3OmniPipeline; print('pipeline import OK')"` before any checkpoint download. The apt fallback of § 1 / payloads.md § 2.4 (`apt-get update && apt-get install -y libxcb1 libgl1 libglib2.0-0 ffmpeg`) needs root and, on minimal images, the `apt-get update` first.
 
@@ -171,6 +221,8 @@ Skill note (not in the notebook): the `--python "$COSMOS3_DIFFUSERS_VENV"` on th
 Jupyter-only step (the install cell registered a `Cosmos3 Diffusers (Python 3.13)` kernel and the notebook switched to it, then re-ran a restore cell identical to the § 2 configuration cell).
 
 ## 5. Verify GPU and Python Environment
+
+This cell checks CUDA only. On Intel XPU (Cosmos3-Edge only), check `torch.xpu.is_available()` and `torch.xpu.get_device_name(0)` instead.
 
 ```python
 import torch
@@ -200,7 +252,7 @@ Shared definitions, verbatim in payloads.md:
 - `create_payload` (`backend="diffusers"`): § 9.2 (`run_with_diffusers.ipynb` block; differences from the other notebooks' versions are tabulated there).
 - `MODEL_IDS`, `DISTILLED_MODELS`, `resolve_model_id`, `is_distilled_model`: § 5.
 
-The Diffusers runner (verbatim; the kernel/venv guard that preceded the imports is covered by § 4, and the definitions above are pointed to where they sat in the cell):
+The Diffusers runner (verbatim; the kernel/venv guard that preceded the imports is covered by § 4, and the definitions above are pointed to where they sat in the cell). It is CUDA-only (`pipe.to("cuda")`, CUDA generator, `torch.cuda` cleanup in `release_pipe`); for Cosmos3-Edge on Intel XPU use the Quickstart's XPU block or § 8.4:
 
 ```python
 import json
@@ -631,7 +683,8 @@ Text-to-image as the notebook runs it (`get_pipe` + the `text2image` branch of
 `run_diffusers_payload`; `FIXED_SAMPLING`: 35 steps, guidance 6.0, shift 10.0, 720 × 1280,
 seed 1234; `get_pipe` loads with `enable_safety_checker=True` — `False` is the § 1 switch; output path per § 4.2).
 Save the snippet as a file and run it with the venv's interpreter, `"$COSMOS3_DIFFUSERS_VENV/bin/python" <file>.py`,
-from this skill directory (the one with `assets/`) — `python` alone is the venv's only in a shell that activated it:
+from this skill directory (the one with `assets/`) — `python` alone is the venv's only in a shell that activated it.
+Nano runs on CUDA only; on Intel XPU use the Edge snippet of § 8.4:
 
 ```python
 import json, os, torch
@@ -666,7 +719,9 @@ then verify with ffprobe or the venv's `av` (see SKILL.md Verify the output).
 Edge, composed from the README sentence above and the text2image / video branches of
 `run_diffusers_payload` (diffusers.md § 7; the diffusers notebook has no `t2i_edge` /
 `t2v_edge_noaudio` case, payloads.md § 8.2). Run the setup block, then ONE mode block — the one the task asks for — in the
-same Python process; text-to-video needs more GPU time and memory than a single frame:
+same Python process; text-to-video needs more GPU time and memory than a single frame. The `device` line selects Intel XPU
+when available (Edge is the only model with an XPU path) and CUDA otherwise; like the Nano snippet, it disables the guardrail
+for a smoke run, as in the Quickstart's XPU block:
 
 ```python
 # setup — shared by both modes
@@ -676,11 +731,13 @@ from diffusers.schedulers.scheduling_unipc_multistep import UniPCMultistepSchedu
 from diffusers.utils import export_to_video
 
 compact = lambda p: json.dumps(json.load(open(p)), ensure_ascii=True, separators=(",", ":"))   # run from this skill directory (the one with assets/)
+device = "xpu" if hasattr(torch, "xpu") and torch.xpu.is_available() else "cuda"
 pipe = Cosmos3OmniPipeline.from_pretrained("nvidia/Cosmos3-Edge", torch_dtype=torch.bfloat16,
                                            safety_checker=None, enable_safety_checker=False)
 pipe.scheduler = UniPCMultistepScheduler.from_config(pipe.scheduler.config, flow_shift=8.0)
-pipe.to("cuda")
-gen = torch.Generator(device="cuda").manual_seed(1234)   # FIXED_SAMPLING seed, as in the Nano snippet
+pipe.to(device)
+gen = torch.Generator(device=device).manual_seed(1234)   # FIXED_SAMPLING seed, as in the Nano snippet
+num_frames = 17 if device == "xpu" else 121
 ```
 
 ```python
@@ -697,7 +754,7 @@ result.video[0].save("outputs/diffusers/t2i_edge/t2i_edge.png")
 gen.manual_seed(1234)   # fresh seed per run — the notebook's run_diffusers_payload seeds a generator per call
 result = pipe(prompt=compact("assets/prompts/text2video/robot_kitchen.json"),
               negative_prompt=compact("assets/negative_prompts/text2video/neg_prompt.json"),
-              image=None, num_frames=121, height=480, width=832, fps=24,
+              image=None, num_frames=num_frames, height=480, width=832, fps=24,
               num_inference_steps=20, guidance_scale=5.0, enable_sound=False,
               add_resolution_template=False, add_duration_template=False, generator=gen)
 os.makedirs("outputs/diffusers/t2v_edge_noaudio", exist_ok=True)

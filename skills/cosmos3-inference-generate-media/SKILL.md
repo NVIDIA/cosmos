@@ -28,8 +28,9 @@ Before the first command of any variant — including a single-image smoke:
    [`references/skill-notes.md`](references/skill-notes.md) (the cross-variant skill notes).
    The variant sections below only summarise the notebooks; the reference files
    are the notebooks migrated 1:1 (all but the Jupyter preview/viewer cells; Variant 7: the NIM cookbook pages).
-2. Check the GPU with `nvidia-smi`: the CUDA major version picks the torch
-   backend / dependency group, the memory picks the model (table below).
+2. On NVIDIA GPUs, check `nvidia-smi` for the CUDA major version and available memory (table below).
+   For Diffusers on an Intel GPU, select Cosmos3-Edge and `COSMOS3_TORCH_BACKEND=xpu`,
+   then verify `torch.xpu.is_available()` in the installed venv.
 3. uv: the native Framework backend uses a separate checkout whose
    `pyproject.toml` pins `[tool.uv] required-version = "==0.11.29"`, and uv applies
    that pin from any cwd under the checkout. Variant 1 (standalone diffusers venv)
@@ -99,14 +100,15 @@ the first command (Quickstart; § 7 `get_pipe` / `run_diffusers_payload`; use-ca
 
 The notebook's venv, with the torch backend matching the driver's CUDA major
 version (13.x → `cu130`, 12.x → `cu128`; check `nvidia-smi`), plus the setup guide's
-headless OpenCV swap:
+headless OpenCV swap. For Cosmos3-Edge on an Intel GPU, set
+`COSMOS3_TORCH_BACKEND=xpu` (see the [validated Diffusers setup](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md#diffusers)). XPU
+is Edge-only; Nano, Super, and the distilled checkpoints stay on CUDA.
 
 ```bash
 export COSMOS3_DIFFUSERS_VENV="${COSMOS3_DIFFUSERS_VENV:-$PWD/.venv-cosmos3-diffusers}"
-# This skill sits inside the cosmos-framework checkout, whose pyproject.toml pins uv ==0.11.29 for the
-# framework venv; --no-config (or UV_NO_CONFIG=1) keeps that pin, and the framework's other [tool.uv]
-# settings, away from this standalone venv. UV_* environment variables still apply. Running the two
-# commands from a cwd outside the checkout (with an absolute venv path) has the same effect.
+export COSMOS3_TORCH_BACKEND="${COSMOS3_TORCH_BACKEND:-cu130}"
+# --no-config also supports running from a separate Framework checkout, whose
+# pyproject.toml pins uv ==0.11.29 for its own venv. UV_* environment variables still apply.
 uv venv "$COSMOS3_DIFFUSERS_VENV" --python 3.13 --seed --managed-python --allow-existing --no-config
 source "$COSMOS3_DIFFUSERS_VENV/bin/activate"
 # The export and the activation above exist only in the shell that ran them. Run this block as ONE shell call; a line
@@ -119,7 +121,7 @@ source "$COSMOS3_DIFFUSERS_VENV/bin/activate"
 # cosmos_guardrail pulls the GUI opencv-python wheel (needs libxcb/libGL). The headless swap (setup guide,
 # TensorRT-LLM section) is part of this install step — one compound command, so the import check below cannot
 # run before it (eval run 2026-10-24: an agent ran the check before the separate swap lines -> libxcb ImportError).
-uv pip install --no-config --python "$COSMOS3_DIFFUSERS_VENV" --torch-backend=cu130 \
+uv pip install --no-config --python "$COSMOS3_DIFFUSERS_VENV" --torch-backend="$COSMOS3_TORCH_BACKEND" \
   "diffusers @ git+https://github.com/huggingface/diffusers.git" \
   accelerate av cosmos_guardrail huggingface_hub imageio imageio-ffmpeg \
   torch torchvision transformers \
@@ -134,7 +136,7 @@ Notes: `references/diffusers.md` § 8.1 (headless servers — the apt fallback).
 skill directory (the one with `assets/`); do not compose the pipeline call from the prose.
 
 Edge (`t2i_edge`, `t2v_edge_noaudio`): run § 8.4 of `references/diffusers.md` the same way — its setup block plus only the block of the requested mode, verbatim; § 8.3 has the README's
-Edge settings and the video-mode rules (`num_frames=189`, `fps=24`, `export_to_video`).
+Edge settings and the video-mode rules. The Edge video block uses 121 frames on CUDA or 17 on XPU at 24 fps.
 
 FP8: set `COSMOS3_DIFFUSERS_PRECISION=fp8` before `get_pipe`. The loader, cache key, and checkpoint map are in `references/diffusers.md` (Quantized Checkpoints). BF16 remains the default.
 
