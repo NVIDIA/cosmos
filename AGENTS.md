@@ -1,10 +1,10 @@
 # AGENTS.md — Cosmos
 
-This is the landing repository for NVIDIA Cosmos: the README, the [model reference](docs/reference/models.md) and the [Cosmos Cookbook](COOKBOOK.md), an index of agent-runnable recipes. Code, recipes and agent skills live in [Cosmos Framework](https://nvda.ws/4zRE0Md): read its `AGENTS.md` and `.agents/skills/` before running or changing a recipe.
+This is the landing repository for NVIDIA Cosmos: the README, the [model reference](docs/reference/models.md) and the [Cosmos Cookbook](COOKBOOK.md), an index of agent-runnable recipes. For Generate Media, Reasoning, Transfer, NIM, Action, or Simulation inference, start in [skills/](skills/) and open the matching `SKILL.md`. The post-training, quantization, and evaluation entries in the cookbook lead to [Cosmos Framework](https://nvda.ws/4zRE0Md), which also provides the runtime and environment setup.
 
 ## Where things go
 
-- New recipes, skills and code go to Cosmos Framework, not this repository.
+- Find inference skills in `skills/<name>/`. The matching entries under `.agents/skills/` (Codex) and `.claude/skills/` (Claude Code) are relative symlinks to that directory.
 - Model facts (sizes, inputs, outputs, generation settings) belong in `docs/reference/models.md`.
 - The recipe catalog is `COOKBOOK.md`.
 
