@@ -1,13 +1,17 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: OpenMDW-1.1
 
-# Validates links in public NVIDIA Cosmos3 HuggingFace model cards (main & fp8 branches)
-# targeting this repository.
+# Validates links in public NVIDIA Cosmos3/Cosmos4 HuggingFace model cards (including the
+# Cosmos4 collection once public, across main & fp8 branches) targeting this repository.
 # - On pull requests: compares HEAD against the PR base commit (both as Git trees) so any
 #   newly broken link fails before merge, while pre-existing broken links (e.g. awaiting an
-#   upstream HF model-card PR) surface as warnings without blocking unrelated PRs.
-# - On push to main, daily schedule, and manual dispatch: runs in strict mode so any broken
-#   link in a live HuggingFace model card is flagged immediately.
+#   upstream HF model-card PR) surface as warnings without blocking unrelated PRs. Also passes
+#   --warn-on-hf-unavailable so temporary HF outages after retries warn and skip validation
+#   rather than blocking unrelated PRs, while still blocking any confirmed link regressions.
+# - On push to main, daily schedule, and manual dispatch: runs in strict mode (without
+#   --warn-on-hf-unavailable) so both broken links and Hub outages fail immediately.
+# - Private/unreleased collections returning HTTP 401/403 are skipped automatically until
+#   published publicly (no HF_TOKEN is passed on public CI so unreleased names stay private).
 name: Check HuggingFace model card links
 
 on:
@@ -71,15 +75,22 @@ jobs:
             python .github/scripts/check_hf_model_card_links.py \
               --repo NVIDIA/cosmos \
               --head-ref HEAD \
-              --base-ref "$BASE_SHA"
+              --base-ref "$BASE_SHA" \
+              --hf-prefix Cosmos3,Cosmos4 \
+              --hf-collection nvidia/cosmos4-6afd586e691da3dc0d7c2258 \
+              --warn-on-hf-unavailable
           elif [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$DISPATCH_STRICT" = "false" ]; then
             python .github/scripts/check_hf_model_card_links.py \
               --repo NVIDIA/cosmos \
               --head-ref HEAD \
+              --hf-prefix Cosmos3,Cosmos4 \
+              --hf-collection nvidia/cosmos4-6afd586e691da3dc0d7c2258 \
               --warn-only
           else
             python .github/scripts/check_hf_model_card_links.py \
               --repo NVIDIA/cosmos \
               --head-ref HEAD \
+              --hf-prefix Cosmos3,Cosmos4 \
+              --hf-collection nvidia/cosmos4-6afd586e691da3dc0d7c2258 \
               --strict
           fi

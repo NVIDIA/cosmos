@@ -9,9 +9,12 @@ Stdlib-only script (Python 3.12+) designed to run in CI for both
 NVIDIA/cosmos-framework#470).
 
 Capabilities:
-  - Dynamically discovers public HuggingFace models matching an author/prefix
-    (default: ``nvidia`` / ``Cosmos3``) with HTTP Link-header pagination and
-    bounded retries on transient Hub errors (429/5xx/network errors).
+  - Dynamically discovers public HuggingFace models matching an author and one
+    or more prefixes (default: ``nvidia`` / ``Cosmos3``; comma-separated such
+    as ``Cosmos3,Cosmos4``) plus optional HuggingFace collections
+    (``--hf-collection``), with HTTP Link-header pagination and bounded retries
+    on transient Hub errors (429/5xx/network errors). Private/inaccessible
+    collections returning HTTP 401/403 are skipped automatically until public.
   - Fetches ``README.md`` across release branches (default: ``main,fp8``) and
     tracks each card by ``(model_id, branch)``.
   - Extracts GitHub links targeting the specified repository across
@@ -29,22 +32,28 @@ Capabilities:
       * PR regression gate (``--base-ref <sha>``): fails CI (exit 1) if any
         link is newly broken relative to ``base_sha``; pre-existing broken
         links emit warnings + job summary without blocking unrelated PRs.
+        Pair with ``--warn-on-hf-unavailable`` on PRs to warn and skip when
+        HuggingFace Hub remains unavailable after retries while still blocking
+        any confirmed link regressions.
       * Strict mode (``--strict``, default when ``--base-ref`` is omitted):
-        fails CI (exit 1) on any broken link (ideal for ``push`` to ``main``,
-        scheduled runs, and ``workflow_dispatch``).
+        fails CI (exit 1) on any broken link and exits 2 on Hub outages (ideal
+        for ``push`` to ``main``, scheduled runs, and ``workflow_dispatch``).
 """
 
 from __future__ import annotations
 
 import argparse
-import concurrent.futures
 import email.utils
+import http.client
 import json
 import os
 import posixpath
+import queue
 import re
+import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -66,16 +75,11 @@ _LINE_FRAGMENT_RE = re.compile(r"^L\d+(?:C\d+)?(?:-L\d+(?:C\d+)?)?$")
 # Fenced code block delimiter (``` or ~~~).
 _FENCE_RE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})")
 # ATX Markdown heading (# .. ######).
-_ATX_HEADING_RE = re.compile(
-    r"^[ \t]{0,3}(#{1,6})(?:[ \t]+|$)(.*?)(?:[ \t]+#+[ \t]*)?$"
-)
+_ATX_HEADING_RE = re.compile(r"^[ \t]{0,3}(#{1,6})(?:[ \t]+|$)(.*?)(?:[ \t]+#+[ \t]*)?$")
 # Setext Markdown heading underline (=== or ---).
 _SETEXT_UNDERLINE_RE = re.compile(r"^[ \t]{0,3}(=+|-+)[ \t]*$")
 # Explicit HTML anchor ids (<a id="...">, <a name="...">, <h2 id="...">, etc.).
-_HTML_ID_RE = re.compile(
-    r"<(?:a|h[1-6]|div|section|span|p)\b[^>]*\b(?:id|name)=[\"']([^\"']+)[\"']",
-    re.IGNORECASE,
-)
+_HTML_ID_RE = re.compile(r"<(?:a|h[1-6]|div|section|span|p)\b[^>]*\b(?:id|name)=[\"']([^\"']+)[\"']", re.IGNORECASE)
 # HTTP Link header pagination (`<url>; rel="next"`).
 _LINK_NEXT_RE = re.compile(r'<([^>]+)>\s*;\s*rel="next"')
 # Markdown inline image/link / HTML tag / emphasis helpers for GitHub slugify.
@@ -92,8 +96,30 @@ _SETEXT_NON_PARAGRAPH_RE = re.compile(r"^[ \t]{0,3}(?:[-*+][ \t]+|\d+[.)][ \t]+|
 _YAML_KEY_RE = re.compile(r"^[A-Za-z0-9_-]+\s*:")
 
 
+OutageKind = Literal["retries_exhausted", "budget_exhausted", "invalid_response", "unavailable"]
+
+
 class HubFetchError(RuntimeError):
-    """Raised when HuggingFace Hub requests fail after retries."""
+    """Raised when HuggingFace Hub requests fail."""
+
+
+class HubUnavailableError(HubFetchError):
+    """Raised when HuggingFace Hub is unavailable (outage, budget exhaustion, or invalid response)."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        partial_models: list[str] | None = None,
+        outage_kind: OutageKind = "unavailable",
+    ) -> None:
+        super().__init__(message)
+        self.partial_models: list[str] = list(partial_models) if partial_models else []
+        self.outage_kind: OutageKind = outage_kind
+
+    @property
+    def budget_exhausted(self) -> bool:
+        return self.outage_kind == "budget_exhausted"
 
 
 class _SameOriginAuthRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -176,6 +202,129 @@ def _is_hf_same_origin(url: str) -> bool:
     return (parsed.scheme.lower(), parsed.netloc.lower()) == HF_ORIGIN
 
 
+def _set_response_socket_timeout(resp: Any, timeout_s: float) -> None:
+    """Best-effort update of the underlying socket timeout on an HTTPResponse."""
+    fp = getattr(resp, "fp", None)
+    raw = getattr(fp, "raw", None)
+    sock = getattr(raw, "_sock", None)
+    if sock is not None and hasattr(sock, "settimeout"):
+        sock.settimeout(max(0.05, timeout_s))
+
+
+def _read_response_with_deadline(resp: Any, deadline: float | None) -> bytes:
+    """Read an HTTP response body while enforcing *deadline* and checking full body arrival."""
+    if deadline is None or not hasattr(resp, "read1"):
+        if deadline is not None and time.monotonic() >= deadline:
+            raise HubUnavailableError(
+                "HuggingFace Hub time budget exhausted while reading response",
+                outage_kind="budget_exhausted",
+            )
+        return resp.read()
+
+    chunks: list[bytes] = []
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise HubUnavailableError(
+                "HuggingFace Hub time budget exhausted while reading response",
+                outage_kind="budget_exhausted",
+            )
+        _set_response_socket_timeout(resp, remaining)
+        chunk = resp.read1(65536)
+        if not chunk:
+            break
+        chunks.append(chunk)
+        if time.monotonic() >= deadline:
+            raise HubUnavailableError(
+                "HuggingFace Hub time budget exhausted while reading response",
+                outage_kind="budget_exhausted",
+            )
+
+    body = b"".join(chunks)
+    # Unlike HTTPResponse.read(), read1() can return b"" on premature EOF without raising IncompleteRead.
+    remaining_len = getattr(resp, "length", None)
+    if isinstance(remaining_len, int) and remaining_len > 0:
+        raise http.client.IncompleteRead(body, remaining_len)
+    if getattr(resp, "chunked", False) and callable(getattr(resp, "isclosed", None)) and not resp.isclosed():
+        raise http.client.IncompleteRead(body)
+    headers = getattr(resp, "headers", None)
+    if headers is not None and not headers.get("Content-Encoding"):
+        cl_raw = headers.get("Content-Length")
+        if cl_raw is not None:
+            try:
+                expected_len = int(cl_raw.strip())
+            except ValueError:
+                expected_len = -1
+            if expected_len >= 0 and len(body) < expected_len:
+                raise http.client.IncompleteRead(body, expected_len - len(body))
+    return body
+
+
+def _abort_response_nonblocking(resp: Any) -> None:
+    """Wake a blocked HTTP reader without acquiring BufferedReader's lock on the caller thread."""
+    fp = getattr(resp, "fp", None)
+    raw = getattr(fp, "raw", None)
+    sock = getattr(raw, "_sock", None)
+    if sock is not None and hasattr(sock, "shutdown"):
+        try:
+            sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+    if sock is not None and hasattr(sock, "close"):
+        try:
+            sock.close()
+        except OSError:
+            pass
+
+
+def _open_and_read_once(
+    req: urllib.request.Request,
+    *,
+    req_timeout: float,
+    deadline: float | None,
+) -> tuple[bytes, dict[str, str]]:
+    """Execute one HTTP GET + body read, strictly bounded by *deadline* even during slow headers."""
+    if deadline is None:
+        with _HTTP_OPENER.open(req, timeout=req_timeout) as resp:
+            body = resp.read()
+            resp_headers = {k.lower(): v for k, v in resp.headers.items()}
+            return body, resp_headers
+
+    result_box: list[tuple[bytes, dict[str, str]]] = []
+    error_box: list[BaseException] = []
+    resp_box: list[Any] = []
+
+    def _run() -> None:
+        try:
+            with _HTTP_OPENER.open(req, timeout=req_timeout) as resp:
+                resp_box.append(resp)
+                body = _read_response_with_deadline(resp, deadline)
+                resp_headers = {k.lower(): v for k, v in resp.headers.items()}
+                result_box.append((body, resp_headers))
+        except BaseException as exc:  # noqa: BLE001
+            error_box.append(exc)
+
+    worker = threading.Thread(target=_run, daemon=True)
+    worker.start()
+    remaining = max(0.0, deadline - time.monotonic())
+    worker.join(timeout=remaining)
+    if worker.is_alive():
+        if resp_box:
+            _abort_response_nonblocking(resp_box[0])
+        raise HubUnavailableError(
+            f"GET {req.full_url} aborted: HuggingFace Hub time budget exhausted",
+            outage_kind="budget_exhausted",
+        )
+    if error_box:
+        raise error_box[0]
+    if not result_box:
+        raise HubUnavailableError(
+            f"GET {req.full_url} terminated without response",
+            outage_kind="unavailable",
+        )
+    return result_box[0]
+
+
 def _http_get(
     url: str,
     *,
@@ -183,8 +332,9 @@ def _http_get(
     timeout: float = 20.0,
     retries: int = 3,
     backoff_base: float = 1.0,
+    deadline: float | None = None,
 ) -> tuple[bytes, dict[str, str]]:
-    """GET *url* with bounded retries on transient 429/5xx/network errors."""
+    """GET *url* with bounded retries on transient 429/5xx/transport errors."""
     headers = {"User-Agent": DEFAULT_USER_AGENT}
     if token and _is_hf_same_origin(url):
         headers["Authorization"] = f"Bearer {token}"
@@ -192,33 +342,83 @@ def _http_get(
     last_err: Exception | None = None
     attempts = max(1, retries)
     for attempt in range(attempts):
+        req_timeout = timeout
+        if deadline is not None:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                suffix = f" (last error: {last_err})" if last_err else ""
+                raise HubUnavailableError(
+                    f"GET {url} skipped: HuggingFace Hub time budget exhausted{suffix}",
+                    outage_kind="budget_exhausted",
+                )
+            req_timeout = min(timeout, max(0.05, remaining))
+
         req = urllib.request.Request(url, headers=headers)
         try:
-            with _HTTP_OPENER.open(req, timeout=timeout) as resp:
-                body = resp.read()
-                resp_headers = {k.lower(): v for k, v in resp.headers.items()}
-                return body, resp_headers
+            return _open_and_read_once(req, req_timeout=req_timeout, deadline=deadline)
+        except HubUnavailableError:
+            raise
         except urllib.error.HTTPError as exc:
-            # Propagate 4xx (except 429) immediately to caller.
+            # Propagate permanent 4xx (except 429) immediately to caller.
             if exc.code < 500 and exc.code != 429:
                 raise
             last_err = exc
-            retry_after = _parse_retry_after(
-                exc.headers.get("Retry-After") if exc.headers else None
-            )
+            retry_after = _parse_retry_after(exc.headers.get("Retry-After") if exc.headers else None)
             if attempt + 1 < attempts:
-                delay = (
-                    retry_after
-                    if retry_after is not None
-                    else backoff_base * (2**attempt)
-                )
+                delay = retry_after if retry_after is not None else backoff_base * (2**attempt)
+                if deadline is not None and time.monotonic() + delay >= deadline:
+                    raise HubUnavailableError(
+                        f"GET {url} failed before retry (HuggingFace Hub time budget exhausted): {last_err}",
+                        outage_kind="budget_exhausted",
+                    ) from exc
                 time.sleep(delay)
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as exc:
             last_err = exc
+            if deadline is not None and time.monotonic() >= deadline:
+                raise HubUnavailableError(
+                    f"GET {url} aborted (HuggingFace Hub time budget exhausted): {last_err}",
+                    outage_kind="budget_exhausted",
+                ) from exc
             if attempt + 1 < attempts:
-                time.sleep(backoff_base * (2**attempt))
+                delay = backoff_base * (2**attempt)
+                if deadline is not None and time.monotonic() + delay >= deadline:
+                    raise HubUnavailableError(
+                        f"GET {url} failed before retry (HuggingFace Hub time budget exhausted): {last_err}",
+                        outage_kind="budget_exhausted",
+                    ) from exc
+                time.sleep(delay)
 
-    raise HubFetchError(f"GET {url} failed after {attempts} attempt(s): {last_err}")
+    kind: OutageKind = "retries_exhausted" if attempts > 1 else "unavailable"
+    raise HubUnavailableError(f"GET {url} failed after {attempts} attempt(s): {last_err}", outage_kind=kind)
+
+
+def parse_collection_slug(raw: str) -> str:
+    """Normalize a HuggingFace collection slug or URL into ``owner/slug``."""
+    value = raw.strip()
+    if not value:
+        raise ValueError("HuggingFace collection slug must not be empty.")
+    if "://" in value:
+        parsed = urllib.parse.urlsplit(value)
+        if (parsed.scheme.lower(), parsed.netloc.lower()) != HF_ORIGIN:
+            raise ValueError(f"HuggingFace collection URL must be on https://huggingface.co: {raw!r}")
+        if parsed.query or parsed.fragment:
+            raise ValueError(f"HuggingFace collection URL must not contain query or fragment: {raw!r}")
+        parts = [p for p in parsed.path.split("/") if p]
+        if len(parts) != 3 or parts[0] != "collections":
+            raise ValueError(
+                f"Expected HuggingFace collection URL 'https://huggingface.co/collections/<owner>/<slug>', got: {raw!r}"
+            )
+        owner, slug = parts[1], parts[2]
+    else:
+        if any(ch in value for ch in ("?", "#", " ", "\t", "\r", "\n")):
+            raise ValueError(f"Invalid HuggingFace collection slug: {raw!r}")
+        parts = [p for p in value.strip("/").split("/") if p]
+        if len(parts) != 2:
+            raise ValueError(f"HuggingFace collection must be in '<owner>/<slug>' form, got: {raw!r}")
+        owner, slug = parts[0], parts[1]
+    if owner in (".", "..") or slug in (".", ".."):
+        raise ValueError(f"Invalid HuggingFace collection slug: {raw!r}")
+    return f"{owner}/{slug}"
 
 
 def discover_hf_models(
@@ -229,6 +429,7 @@ def discover_hf_models(
     timeout: float = 20.0,
     retries: int = 3,
     include_private: bool = False,
+    deadline: float | None = None,
 ) -> list[str]:
     """Discover public HuggingFace models under ``author`` whose name starts with ``prefix``."""
     params = urllib.parse.urlencode({"author": author, "search": prefix, "limit": 500})
@@ -240,31 +441,40 @@ def discover_hf_models(
 
     while next_url:
         if next_url in seen_urls:
-            raise HubFetchError(
-                f"HuggingFace Hub pagination cycle detected at {next_url}"
+            raise HubUnavailableError(
+                f"HuggingFace Hub pagination cycle detected at {next_url}",
+                partial_models=sorted(models),
+                outage_kind="invalid_response",
             )
         seen_urls.add(next_url)
         if not _is_hf_same_origin(next_url):
-            raise HubFetchError(
-                f"Refusing to follow non-HuggingFace pagination URL: {next_url}"
-            )
+            raise HubFetchError(f"Refusing to follow non-HuggingFace pagination URL: {next_url}")
         try:
             body, headers = _http_get(
-                next_url, token=token, timeout=timeout, retries=retries
+                next_url,
+                token=token,
+                timeout=timeout,
+                retries=retries,
+                deadline=deadline,
             )
+        except HubUnavailableError as exc:
+            exc.partial_models = sorted(models)
+            raise
         except urllib.error.HTTPError as exc:
-            raise HubFetchError(
-                f"HuggingFace Hub discovery failed ({next_url}): HTTP {exc.code}"
-            ) from exc
+            raise HubFetchError(f"HuggingFace Hub discovery failed ({next_url}): HTTP {exc.code}") from exc
         try:
             payload = json.loads(body.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise HubFetchError(
-                f"Malformed JSON from HuggingFace Hub discovery ({next_url}): {exc}"
+            raise HubUnavailableError(
+                f"Malformed JSON from HuggingFace Hub discovery ({next_url}): {exc}",
+                partial_models=sorted(models),
+                outage_kind="invalid_response",
             ) from exc
         if not isinstance(payload, list):
-            raise HubFetchError(
-                f"Unexpected HuggingFace API response type: {type(payload).__name__}"
+            raise HubUnavailableError(
+                f"Unexpected HuggingFace API response type: {type(payload).__name__}",
+                partial_models=sorted(models),
+                outage_kind="invalid_response",
             )
         for item in payload:
             if not isinstance(item, dict):
@@ -286,6 +496,92 @@ def discover_hf_models(
     return models
 
 
+def discover_hf_collection_models(
+    collection: str,
+    *,
+    token: str | None = None,
+    timeout: float = 20.0,
+    retries: int = 3,
+    include_private: bool = False,
+    deadline: float | None = None,
+) -> tuple[list[str], str | None]:
+    """Discover model IDs in a HuggingFace collection.
+
+    Returns ``(models, skipped_reason)``. When the collection is private or
+    inaccessible (HTTP 401/403), returns ``([], reason)`` so unreleased
+    collections can be configured ahead of time and activate automatically once
+    published publicly.
+    """
+    slug = parse_collection_slug(collection)
+    owner, name = slug.split("/", 1)
+    url = f"{HF_API_BASE}/api/collections/{urllib.parse.quote(owner, safe='')}/{urllib.parse.quote(name, safe='')}"
+    try:
+        body, _ = _http_get(url, token=token, timeout=timeout, retries=retries, deadline=deadline)
+    except urllib.error.HTTPError as exc:
+        if exc.code in (401, 403):
+            return [], f"HTTP {exc.code}"
+        if exc.code == 404 and token:
+            # HuggingFace returns 404 (anti-enumeration) when an authenticated token lacks
+            # access to a private collection, whereas an anonymous probe returns 401/403
+            # for private collections and 404 for malformed/nonexistent slugs.
+            try:
+                body, _ = _http_get(url, token=None, timeout=timeout, retries=retries, deadline=deadline)
+            except urllib.error.HTTPError as anon_exc:
+                if anon_exc.code in (401, 403):
+                    return [], f"HTTP {anon_exc.code}"
+                if anon_exc.code == 404:
+                    raise HubFetchError(f"HuggingFace collection '{slug}' not found ({url}): HTTP 404") from anon_exc
+                raise HubFetchError(
+                    f"HuggingFace collection discovery failed ({url}): HTTP {anon_exc.code}"
+                ) from anon_exc
+        elif exc.code == 404:
+            raise HubFetchError(f"HuggingFace collection '{slug}' not found ({url}): HTTP 404") from exc
+        else:
+            raise HubFetchError(f"HuggingFace collection discovery failed ({url}): HTTP {exc.code}") from exc
+
+    try:
+        payload = json.loads(body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise HubUnavailableError(
+            f"Malformed JSON from HuggingFace collection '{slug}' ({url}): {exc}",
+            outage_kind="invalid_response",
+        ) from exc
+    if not isinstance(payload, dict):
+        raise HubUnavailableError(
+            f"Unexpected HuggingFace collection response type for '{slug}': {type(payload).__name__}",
+            outage_kind="invalid_response",
+        )
+    if not include_private and payload.get("private") is True:
+        return [], "private collection"
+
+    raw_items = payload.get("items", [])
+    if not isinstance(raw_items, list):
+        raise HubUnavailableError(
+            f"Unexpected HuggingFace collection items type for '{slug}': {type(raw_items).__name__}",
+            outage_kind="invalid_response",
+        )
+
+    seen: set[str] = set()
+    models: list[str] = []
+    for item in raw_items:
+        if not isinstance(item, dict):
+            continue
+        item_type = item.get("type") or item.get("repoType")
+        if item_type != "model":
+            continue
+        if not include_private and item.get("private") is True:
+            continue
+        model_id = item.get("id")
+        if not isinstance(model_id, str) or "/" not in model_id:
+            continue
+        if model_id not in seen:
+            seen.add(model_id)
+            models.append(model_id)
+
+    models.sort()
+    return models, None
+
+
 def fetch_hf_model_card(
     model_id: str,
     *,
@@ -293,13 +589,14 @@ def fetch_hf_model_card(
     token: str | None = None,
     timeout: float = 20.0,
     retries: int = 3,
+    deadline: float | None = None,
 ) -> str | None:
     """Fetch ``README.md`` for *model_id* at *branch*; return ``None`` on 404."""
     encoded_model = urllib.parse.quote(model_id, safe="/")
     encoded_branch = urllib.parse.quote(branch, safe="")
     url = f"{HF_API_BASE}/{encoded_model}/raw/{encoded_branch}/README.md"
     try:
-        body, _ = _http_get(url, token=token, timeout=timeout, retries=retries)
+        body, _ = _http_get(url, token=token, timeout=timeout, retries=retries, deadline=deadline)
     except urllib.error.HTTPError as exc:
         if exc.code == 404:
             return None
@@ -370,9 +667,7 @@ def _parse_subdirectory_fragment(fragment: str) -> str | None:
     return None
 
 
-def _parse_github_ref_and_path(
-    parts: list[str], default_branch: str
-) -> tuple[str, str] | None:
+def _parse_github_ref_and_path(parts: list[str], default_branch: str) -> tuple[str, str] | None:
     """Parse ``<ref>/<path...>`` or ``refs/heads/<ref>/<path...>`` segments."""
     if len(parts) >= 4 and parts[0] == "refs" and parts[1] == "heads":
         ref = parts[2]
@@ -447,9 +742,7 @@ def extract_repo_links(
                 action = path_parts[2].lower()
                 if action not in ("blob", "tree", "raw"):
                     continue
-                ref_and_path = _parse_github_ref_and_path(
-                    path_parts[3:], default_branch
-                )
+                ref_and_path = _parse_github_ref_and_path(path_parts[3:], default_branch)
                 if ref_and_path is None:
                     continue
                 _, rel_path = ref_and_path
@@ -460,21 +753,13 @@ def extract_repo_links(
                     # GitHub redirects blob/<dir> <-> tree/<file>, so accept either
                     # while still disallowing traversal through symlinked directories.
                     target_kind = "any"
-                if (
-                    action in ("blob", "tree")
-                    and fragment
-                    and not _LINE_FRAGMENT_RE.match(fragment)
-                ):
+                if action in ("blob", "tree") and fragment and not _LINE_FRAGMENT_RE.match(fragment):
                     anchor = urllib.parse.unquote(fragment)
             else:
                 continue
 
         elif host == "raw.githubusercontent.com":
-            if (
-                len(path_parts) < 4
-                or path_parts[0].lower() != owner_l
-                or path_parts[1].lower() != repo_l
-            ):
+            if len(path_parts) < 4 or path_parts[0].lower() != owner_l or path_parts[1].lower() != repo_l:
                 continue
             ref_and_path = _parse_github_ref_and_path(path_parts[2:], default_branch)
             if ref_and_path is None:
@@ -625,11 +910,7 @@ def _strip_html_comments_outside_fences(markdown: str) -> str:
             fence_match = _FENCE_RE.match(line)
             if fence_match:
                 marker = fence_match.group(1)
-                if (
-                    marker[0] == fence_char
-                    and len(marker) >= fence_len
-                    and line.strip() == marker
-                ):
+                if marker[0] == fence_char and len(marker) >= fence_len and line.strip() == marker:
                     in_fence = False
             out_lines.append(line)
             continue
@@ -660,11 +941,7 @@ def extract_markdown_anchors(markdown: str) -> set[str]:
                 in_fence = True
                 fence_char = marker[0]
                 fence_len = len(marker)
-            elif (
-                marker[0] == fence_char
-                and len(marker) >= fence_len
-                and line.strip() == marker
-            ):
+            elif marker[0] == fence_char and len(marker) >= fence_len and line.strip() == marker:
                 in_fence = False
             continue
 
@@ -709,9 +986,7 @@ class RepoSnapshot:
         self.repo_root = repo_root.resolve()
         self.git_ref = git_ref
         self._anchor_cache: dict[str, set[str]] = {}
-        self._entries: dict[
-            str, str
-        ] = {}  # rel_path -> mode ("100644", "120000", "160000", ...)
+        self._entries: dict[str, str] = {}  # rel_path -> mode ("100644", "120000", "160000", ...)
         self._dirs: set[str] = {""}
         self._symlink_cache: dict[str, str] = {}
 
@@ -757,9 +1032,7 @@ class RepoSnapshot:
         target = self._symlink_cache.get(rel_path)
         if target is None:
             # Preserve exact symlink bytes (do not strip trailing whitespace).
-            target = self._read_git_blob(rel_path).decode(
-                "utf-8", errors="surrogateescape"
-            )
+            target = self._read_git_blob(rel_path).decode("utf-8", errors="surrogateescape")
             self._symlink_cache[rel_path] = target
         return target
 
@@ -858,9 +1131,7 @@ class RepoSnapshot:
             return "file", rel_resolved
         return None, None
 
-    def _resolve_git_path_with_symlinks(
-        self, rel_path: str
-    ) -> tuple[str | None, str | None]:
+    def _resolve_git_path_with_symlinks(self, rel_path: str) -> tuple[str | None, str | None]:
         """Resolve POSIX path segments left-to-right, expanding symlinks before collapsing ``..``."""
         queue: list[str] = [p for p in rel_path.split("/") if p]
         resolved: list[str] = []
@@ -905,12 +1176,8 @@ class RepoSnapshot:
 
     def read_text(self, resolved_rel_path: str) -> str:
         if self.git_ref is not None:
-            return self._read_git_blob(resolved_rel_path).decode(
-                "utf-8", errors="replace"
-            )
-        return (self.repo_root / resolved_rel_path).read_text(
-            encoding="utf-8", errors="replace"
-        )
+            return self._read_git_blob(resolved_rel_path).decode("utf-8", errors="replace")
+        return (self.repo_root / resolved_rel_path).read_text(encoding="utf-8", errors="replace")
 
     def get_anchors(self, resolved_rel_path: str) -> set[str]:
         cached = self._anchor_cache.get(resolved_rel_path)
@@ -955,9 +1222,7 @@ def validate_link(link: RepoLink, snapshot: RepoSnapshot) -> BrokenLink | None:
         if kind == "dir":
             md_file = snapshot.find_dir_readme(resolved)
             if md_file is None:
-                return BrokenLink(
-                    link, f"anchor #{link.anchor} requires README.md in {link.rel_path}"
-                )
+                return BrokenLink(link, f"anchor #{link.anchor} requires README.md in {link.rel_path}")
         elif kind == "symlink":
             return BrokenLink(
                 link,
@@ -993,11 +1258,7 @@ def _format_md_code_cell(text: str) -> str:
     flat = text.replace("\r", " ").replace("\n", " ").replace("|", "\\|")
     longest_run = max((len(m.group(0)) for m in re.finditer(r"`+", flat)), default=0)
     fence = "`" * (longest_run + 1)
-    if (
-        flat.startswith("`")
-        or flat.endswith("`")
-        or (flat.startswith(" ") and flat.endswith(" ") and flat.strip())
-    ):
+    if flat.startswith("`") or flat.endswith("`") or (flat.startswith(" ") and flat.endswith(" ") and flat.strip()):
         return f"{fence} {flat} {fence}"
     return f"{fence}{flat}{fence}"
 
@@ -1020,6 +1281,29 @@ def _render_broken_table(items: list[BrokenLink]) -> list[str]:
     return lines
 
 
+def _describe_outage_cause(outage_kinds: set[OutageKind] | None) -> str:
+    """Return an accurate human-readable cause phrase for Hub unavailability."""
+    kinds = outage_kinds or set()
+    if kinds == {"retries_exhausted"}:
+        return "HuggingFace Hub unavailable after retries"
+    if kinds == {"budget_exhausted"}:
+        return "HuggingFace Hub time budget exhausted"
+    if kinds == {"invalid_response"}:
+        return "HuggingFace Hub returned an invalid response"
+    if not kinds or kinds == {"unavailable"}:
+        return "HuggingFace Hub unavailable"
+    labels = {
+        "retries_exhausted": "retries exhausted",
+        "budget_exhausted": "time budget exhausted",
+        "invalid_response": "invalid Hub response",
+        "unavailable": "request failed",
+    }
+    ordered = [
+        labels[k] for k in ("retries_exhausted", "budget_exhausted", "invalid_response", "unavailable") if k in kinds
+    ]
+    return f"HuggingFace Hub unavailable ({', '.join(ordered)})"
+
+
 def format_step_summary(
     *,
     target_repo: str,
@@ -1030,28 +1314,53 @@ def format_step_summary(
     fixed_count: int,
     base_ref: str | None,
     warn_only: bool = False,
+    skipped_collections: list[tuple[str, str]] | None = None,
+    hub_unavailable_notes: list[str] | None = None,
+    validation_skipped: bool = False,
+    outage_kinds: set[OutageKind] | None = None,
 ) -> str:
     """Format a Markdown report suitable for ``$GITHUB_STEP_SUMMARY``."""
+    outage_cause = _describe_outage_cause(outage_kinds)
     lines = [
         f"## HuggingFace Model Card Link Check (`{target_repo}`)",
         "",
-        f"- **Model cards scanned:** {cards_scanned}",
-        f"- **Target links validated:** {links_checked}",
     ]
+    if validation_skipped:
+        lines.append(f"- **Status:** Skipped ({outage_cause})")
+    elif hub_unavailable_notes:
+        lines.append(f"- **Status:** Partial ({outage_cause})")
+
+    lines.extend(
+        [
+            f"- **Model cards scanned:** {cards_scanned}",
+            f"- **Target links validated:** {links_checked}",
+        ]
+    )
     if base_ref:
         lines.append(f"- **Comparison base:** `{base_ref}`")
         lines.append(f"- **Newly broken links (blocking):** {len(newly_broken)}")
-        lines.append(
-            f"- **Pre-existing broken links (warning):** {len(preexisting_broken)}"
-        )
+        lines.append(f"- **Pre-existing broken links (warning):** {len(preexisting_broken)}")
         if fixed_count:
-            lines.append(
-                f"- **Pre-existing broken links fixed by this PR:** {fixed_count}"
-            )
+            lines.append(f"- **Pre-existing broken links fixed by this PR:** {fixed_count}")
     elif warn_only:
         lines.append(f"- **Broken links (warn-only):** {len(preexisting_broken)}")
-    else:
+    elif not validation_skipped:
         lines.append(f"- **Broken links:** {len(newly_broken)}")
+
+    if skipped_collections:
+        lines.extend(["", "### Skipped private/inaccessible collections", ""])
+        for slug, reason in skipped_collections:
+            lines.append(f"- `{slug}`: {reason} (will validate automatically once public)")
+
+    if hub_unavailable_notes:
+        heading = (
+            f"### Validation skipped ({outage_cause})"
+            if validation_skipped
+            else f"### Skipped HuggingFace sources/cards ({outage_cause})"
+        )
+        lines.extend(["", f"{heading} ({len(hub_unavailable_notes)})", ""])
+        for note in hub_unavailable_notes:
+            lines.append(f"- {_format_md_code_cell(note)}")
 
     if newly_broken:
         heading = "### Newly broken links" if base_ref else "### Broken links"
@@ -1067,10 +1376,25 @@ def format_step_summary(
         lines.extend(["", f"{heading} ({len(preexisting_broken)})", ""])
         lines.extend(_render_broken_table(preexisting_broken))
 
-    if not newly_broken and not preexisting_broken:
-        lines.extend(["", "All validated HuggingFace model card links are healthy."])
+    if not validation_skipped and not newly_broken and not preexisting_broken:
+        if hub_unavailable_notes:
+            lines.extend(
+                [
+                    "",
+                    (f"No broken links found among fetched cards, but validation was incomplete ({outage_cause})."),
+                ]
+            )
+        else:
+            lines.extend(["", "All validated HuggingFace model card links are healthy."])
 
     return "\n".join(lines) + "\n"
+
+
+def _write_step_summary(summary_md: str) -> None:
+    summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary_path:
+        with Path(summary_path).open("a", encoding="utf-8") as fh:
+            fh.write(summary_md)
 
 
 def _parse_local_card_name(stem: str) -> tuple[str, str]:
@@ -1099,6 +1423,19 @@ def _parse_branches(raw_branches: str) -> list[str]:
     return branches or ["main"]
 
 
+def _parse_prefixes(raw_prefixes: str) -> list[str]:
+    prefixes: list[str] = []
+    seen_lower: set[str] = set()
+    for item in raw_prefixes.split(","):
+        prefix = item.strip()
+        if prefix and prefix.lower() not in seen_lower:
+            seen_lower.add(prefix.lower())
+            prefixes.append(prefix)
+    if not prefixes:
+        raise ValueError("--hf-prefix must contain at least one non-empty prefix.")
+    return prefixes
+
+
 def _fetch_all_cards(
     models: list[str],
     *,
@@ -1107,40 +1444,120 @@ def _fetch_all_cards(
     timeout: float,
     retries: int,
     max_workers: int,
-) -> tuple[list[tuple[str, str, str]], int]:
-    """Fetch README.md for all ``(model_id, branch)`` pairs in parallel.
+    allow_partial: bool = False,
+    deadline: float | None = None,
+) -> tuple[list[tuple[str, str, str]], int, list[tuple[str, str, str, OutageKind]]]:
+    """Fetch README.md for all ``(model_id, branch)`` pairs using daemon worker threads.
 
-    Returns ``(cards, missing_404_count)``.
+    Returns ``(cards, missing_404_count, unavailable_failures)`` where each
+    unavailable failure is ``(model_id, branch, error_message, outage_kind)``.
+    Daemon threads ensure the CLI exits promptly when *deadline* expires
+    instead of blocking in Python's ThreadPoolExecutor atexit join.
     """
     cards: list[tuple[str, str, str]] = []
     missing_404 = 0
+    unavailable_failures: list[tuple[str, str, str, OutageKind]] = []
     jobs = [(model_id, branch) for model_id in models for branch in branches]
+    if not jobs:
+        return cards, missing_404, unavailable_failures
 
-    def _worker(job: tuple[str, str]) -> tuple[str, str, str | None]:
-        model_id, branch = job
-        return (
-            model_id,
-            branch,
-            fetch_hf_model_card(
-                model_id,
-                branch=branch,
-                token=token,
-                timeout=timeout,
-                retries=retries,
-            ),
-        )
+    work_q: queue.Queue[tuple[str, str] | None] = queue.Queue()
+    for job in jobs:
+        work_q.put(job)
+    worker_count = max(1, min(max_workers, len(jobs)))
+    for _ in range(worker_count):
+        work_q.put(None)
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, max_workers)) as pool:
-        futures = {pool.submit(_worker, job): job for job in jobs}
-        for future in concurrent.futures.as_completed(futures):
-            model_id, branch, content = future.result()
+    done_q: queue.Queue[tuple[str, str, str | None, BaseException | None]] = queue.Queue()
+    stop_event = threading.Event()
+
+    def _worker() -> None:
+        while not stop_event.is_set():
+            try:
+                job = work_q.get_nowait()
+            except queue.Empty:
+                return
+            if job is None:
+                return
+            model_id, branch = job
+            if stop_event.is_set():
+                return
+            if deadline is not None and time.monotonic() >= deadline:
+                done_q.put(
+                    (
+                        model_id,
+                        branch,
+                        None,
+                        HubUnavailableError("HuggingFace Hub time budget exhausted", outage_kind="budget_exhausted"),
+                    )
+                )
+                continue
+            try:
+                content = fetch_hf_model_card(
+                    model_id,
+                    branch=branch,
+                    token=token,
+                    timeout=timeout,
+                    retries=retries,
+                    deadline=deadline,
+                )
+            except BaseException as exc:  # noqa: BLE001
+                done_q.put((model_id, branch, None, exc))
+            else:
+                done_q.put((model_id, branch, content, None))
+
+    threads = [threading.Thread(target=_worker, daemon=True) for _ in range(worker_count)]
+    for thread in threads:
+        thread.start()
+
+    remaining_jobs: set[tuple[str, str]] = set(jobs)
+    try:
+        while remaining_jobs:
+            wait_timeout = None if deadline is None else max(0.0, deadline - time.monotonic())
+            try:
+                model_id, branch, content, exc = done_q.get(timeout=wait_timeout)
+            except queue.Empty:
+                stop_event.set()
+                for rem_model, rem_branch in sorted(remaining_jobs):
+                    if not allow_partial:
+                        raise HubUnavailableError(
+                            f"HuggingFace Hub time budget exhausted while fetching {rem_model} ({rem_branch})",
+                            outage_kind="budget_exhausted",
+                        )
+                    unavailable_failures.append(
+                        (
+                            rem_model,
+                            rem_branch,
+                            "HuggingFace Hub time budget exhausted while request was in flight",
+                            "budget_exhausted",
+                        )
+                    )
+                break
+
+            remaining_jobs.discard((model_id, branch))
+            if exc is not None:
+                if isinstance(exc, HubUnavailableError):
+                    if not allow_partial:
+                        stop_event.set()
+                        raise exc
+                    unavailable_failures.append((model_id, branch, str(exc), exc.outage_kind))
+                    continue
+                stop_event.set()
+                raise exc
             if content is not None:
                 cards.append((model_id, branch, content))
             else:
                 missing_404 += 1
+    finally:
+        stop_event.set()
+        if deadline is None or time.monotonic() < deadline:
+            for thread in threads:
+                join_budget = None if deadline is None else max(0.0, deadline - time.monotonic())
+                thread.join(timeout=join_budget)
 
     cards.sort(key=lambda item: (item[0], item[1]))
-    return cards, missing_404
+    unavailable_failures.sort(key=lambda item: (item[0], item[1]))
+    return cards, missing_404, unavailable_failures
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -1176,7 +1593,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--hf-prefix",
         default="Cosmos3",
-        help="Case-insensitive model name prefix under --hf-author (default: Cosmos3).",
+        help="Comma-separated case-insensitive model name prefixes under --hf-author (default: Cosmos3).",
+    )
+    parser.add_argument(
+        "--hf-collection",
+        action="append",
+        default=[],
+        help=(
+            "HuggingFace collection slug ('<owner>/<slug>') or URL to include in discovery "
+            "(repeatable; private collections returning HTTP 401/403 are skipped until public)."
+        ),
     )
     parser.add_argument(
         "--card-branches",
@@ -1187,7 +1613,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--models",
         nargs="+",
         default=None,
-        help="Explicit HuggingFace model IDs to check instead of Hub discovery.",
+        help="Explicit HuggingFace model IDs to check instead of prefix discovery.",
     )
     parser.add_argument(
         "--cards-dir",
@@ -1211,13 +1637,30 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--warn-only",
         action="store_true",
-        help="Never fail on broken links (emit warnings instead; Hub outages still exit 2).",
+        help="Never fail on broken links (emit warnings instead; Hub outages still exit 2 unless --warn-on-hf-unavailable).",
+    )
+    parser.add_argument(
+        "--warn-on-hf-unavailable",
+        action="store_true",
+        help=(
+            "Warn and report skipped/partial validation (exit 0) if HuggingFace Hub remains "
+            "unavailable after retries, while still failing (exit 1) on confirmed link regressions."
+        ),
     )
     parser.add_argument(
         "--timeout",
         type=float,
         default=20.0,
         help="HTTP request timeout in seconds (default: 20).",
+    )
+    parser.add_argument(
+        "--hub-budget",
+        type=float,
+        default=240.0,
+        help=(
+            "Overall wall-clock time budget in seconds for all HuggingFace Hub requests "
+            "before reporting remaining fetches as unavailable (default: 240; 0 disables)."
+        ),
     )
     parser.add_argument(
         "--retries",
@@ -1237,48 +1680,159 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     if "/" not in args.repo:
-        print(
-            f"ERROR: --repo must be in 'owner/repo' format, got: {args.repo!r}",
-            file=sys.stderr,
-        )
+        print(f"ERROR: --repo must be in 'owner/repo' format, got: {args.repo!r}", file=sys.stderr)
+        return 2
+    if args.hub_budget < 0:
+        print(f"ERROR: --hub-budget must be >= 0, got: {args.hub_budget!r}", file=sys.stderr)
+        return 2
+
+    try:
+        collections: list[str] = []
+        for raw in args.hf_collection:
+            slug = parse_collection_slug(raw)
+            if slug not in collections:
+                collections.append(slug)
+        prefixes = [] if args.models else _parse_prefixes(args.hf_prefix)
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
         return 2
 
     token = os.environ.get("HF_TOKEN") or None
     branches = _parse_branches(args.card_branches)
+    effective_base_ref = args.base_ref if (args.base_ref and not args.strict) else None
+    deadline = (time.monotonic() + args.hub_budget) if args.hub_budget > 0 else None
+
+    skipped_collections: list[tuple[str, str]] = []
+    hub_unavailable_notes: list[str] = []
+    outage_kinds: set[OutageKind] = set()
+
+    def _record_unavailable(note: str, *, kind: OutageKind) -> None:
+        hub_unavailable_notes.append(note)
+        outage_kinds.add(kind)
 
     try:
         if args.cards_dir is not None:
             cards = _load_cards_from_dir(args.cards_dir)
             missing_404 = 0
             if not cards:
-                raise HubFetchError(
-                    f"No *.md model card files found in {args.cards_dir}"
-                )
+                raise HubFetchError(f"No *.md model card files found in {args.cards_dir}")
         else:
-            models = (
-                list(args.models)
-                if args.models
-                else discover_hf_models(
-                    author=args.hf_author,
-                    prefix=args.hf_prefix,
-                    token=token,
-                    timeout=args.timeout,
-                    retries=args.retries,
-                )
-            )
+            model_set: set[str] = set(args.models or [])
+            for prefix in prefixes:
+                try:
+                    discovered = discover_hf_models(
+                        author=args.hf_author,
+                        prefix=prefix,
+                        token=token,
+                        timeout=args.timeout,
+                        retries=args.retries,
+                        deadline=deadline,
+                    )
+                    model_set.update(discovered)
+                except HubUnavailableError as exc:
+                    if not args.warn_on_hf_unavailable:
+                        raise
+                    if exc.partial_models:
+                        model_set.update(exc.partial_models)
+                    _record_unavailable(
+                        f"model discovery ({args.hf_author}/{prefix}*): {exc}",
+                        kind=exc.outage_kind,
+                    )
+
+            for slug in collections:
+                try:
+                    col_models, skipped_reason = discover_hf_collection_models(
+                        slug,
+                        token=token,
+                        timeout=args.timeout,
+                        retries=args.retries,
+                        deadline=deadline,
+                    )
+                except HubUnavailableError as exc:
+                    if not args.warn_on_hf_unavailable:
+                        raise
+                    _record_unavailable(f"collection '{slug}': {exc}", kind=exc.outage_kind)
+                    continue
+                if skipped_reason is not None:
+                    skipped_collections.append((slug, skipped_reason))
+                    print(
+                        f"Skipping private/inaccessible HuggingFace collection '{slug}' ({skipped_reason}); "
+                        "it will be validated automatically once public."
+                    )
+                else:
+                    model_set.update(col_models)
+
+            models = sorted(model_set)
             if not models:
+                if hub_unavailable_notes and args.warn_on_hf_unavailable:
+                    cause = _describe_outage_cause(outage_kinds)
+                    summary_md = format_step_summary(
+                        target_repo=args.repo,
+                        cards_scanned=0,
+                        links_checked=0,
+                        newly_broken=[],
+                        preexisting_broken=[],
+                        fixed_count=0,
+                        base_ref=effective_base_ref,
+                        warn_only=args.warn_only,
+                        skipped_collections=skipped_collections,
+                        hub_unavailable_notes=hub_unavailable_notes,
+                        validation_skipped=True,
+                        outage_kinds=outage_kinds,
+                    )
+                    _write_step_summary(summary_md)
+                    reason = "; ".join(hub_unavailable_notes)
+                    _emit_annotation(
+                        "warning",
+                        "HuggingFace Hub unavailable — validation skipped",
+                        f"Skipping HF model card link validation ({cause}): {reason}",
+                    )
+                    print(f"WARNING: Validation skipped ({cause}): {reason}")
+                    return 0
                 raise HubFetchError(
-                    f"No HuggingFace models discovered for author={args.hf_author!r}, prefix={args.hf_prefix!r}"
+                    f"No HuggingFace models discovered for author={args.hf_author!r}, "
+                    f"prefixes={prefixes!r}, collections={collections!r}"
                 )
-            cards, missing_404 = _fetch_all_cards(
+
+            cards, missing_404, fetch_failures = _fetch_all_cards(
                 models,
                 branches=branches,
                 token=token,
                 timeout=args.timeout,
                 retries=args.retries,
                 max_workers=args.workers,
+                allow_partial=args.warn_on_hf_unavailable,
+                deadline=deadline,
             )
+            for model_id, branch, err, kind in fetch_failures:
+                _record_unavailable(f"{model_id} ({branch}): {err}", kind=kind)
+
             if not cards:
+                if hub_unavailable_notes and args.warn_on_hf_unavailable:
+                    cause = _describe_outage_cause(outage_kinds)
+                    summary_md = format_step_summary(
+                        target_repo=args.repo,
+                        cards_scanned=0,
+                        links_checked=0,
+                        newly_broken=[],
+                        preexisting_broken=[],
+                        fixed_count=0,
+                        base_ref=effective_base_ref,
+                        warn_only=args.warn_only,
+                        skipped_collections=skipped_collections,
+                        hub_unavailable_notes=hub_unavailable_notes,
+                        validation_skipped=True,
+                        outage_kinds=outage_kinds,
+                    )
+                    _write_step_summary(summary_md)
+                    reason = "; ".join(hub_unavailable_notes)
+                    _emit_annotation(
+                        "warning",
+                        "HuggingFace Hub unavailable — validation skipped",
+                        f"Skipping HF model card link validation ({cause}): {reason}",
+                    )
+                    print(f"WARNING: Validation skipped ({cause}): {reason}")
+                    return 0
                 raise HubFetchError(
                     f"Discovered {len(models)} HuggingFace model(s) across branches {branches}, "
                     f"but fetched 0 README.md cards (404s={missing_404})."
@@ -1306,11 +1860,9 @@ def main(argv: list[str] | None = None) -> int:
     preexisting_broken: list[BrokenLink] = []
     fixed_count = 0
 
-    if args.base_ref and not args.strict:
-        base_snapshot = RepoSnapshot(args.repo_root, git_ref=args.base_ref)
-        base_broken_ids = {
-            b.link.identity for b in validate_links(all_links, base_snapshot)
-        }
+    if effective_base_ref:
+        base_snapshot = RepoSnapshot(args.repo_root, git_ref=effective_base_ref)
+        base_broken_ids = {b.link.identity for b in validate_links(all_links, base_snapshot)}
         head_broken_ids = {b.link.identity for b in head_broken}
         fixed_count = len(base_broken_ids - head_broken_ids)
         for item in head_broken:
@@ -1330,27 +1882,31 @@ def main(argv: list[str] | None = None) -> int:
         newly_broken=newly_broken,
         preexisting_broken=preexisting_broken,
         fixed_count=fixed_count,
-        base_ref=args.base_ref if (args.base_ref and not args.strict) else None,
+        base_ref=effective_base_ref,
         warn_only=args.warn_only,
+        skipped_collections=skipped_collections,
+        hub_unavailable_notes=hub_unavailable_notes,
+        outage_kinds=outage_kinds,
     )
-
-    summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
-    if summary_path:
-        with Path(summary_path).open("a", encoding="utf-8") as fh:
-            fh.write(summary_md)
+    _write_step_summary(summary_md)
 
     print(
-        f"Scanned {len(cards)} HuggingFace model card(s) (missing_404={missing_404}), "
+        f"Scanned {len(cards)} HuggingFace model card(s) (missing_404={missing_404}, "
+        f"hub_unavailable={len(hub_unavailable_notes)}, skipped_collections={len(skipped_collections)}), "
         f"validated {len(all_links)} link(s) targeting {args.repo} "
         f"(errors={len(newly_broken)}, preexisting_warnings={len(preexisting_broken)}, fixed={fixed_count})."
     )
-    for item in preexisting_broken:
-        label = "[pre-existing] " if (args.base_ref and not args.strict) else ""
+    for note in hub_unavailable_notes:
         _emit_annotation(
             "warning",
-            "Pre-existing broken HF model card link"
-            if (args.base_ref and not args.strict)
-            else "Broken HF model card link (warn-only)",
+            "HuggingFace Hub unavailable — partial validation skipped",
+            note,
+        )
+    for item in preexisting_broken:
+        label = "[pre-existing] " if effective_base_ref else ""
+        _emit_annotation(
+            "warning",
+            "Pre-existing broken HF model card link" if effective_base_ref else "Broken HF model card link (warn-only)",
             f"{label}{item.link.model_id} ({item.link.card_branch}): {item.link.url} -> {item.reason}",
         )
     for item in newly_broken:
