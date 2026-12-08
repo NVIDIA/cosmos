@@ -133,6 +133,46 @@ response = client.chat.completions.create(
 print(response.choices[0].message.content)
 ```
 
+For the video examples below, vLLM versions that require explicit trust for
+request-level multimodal overrides (including vLLM 0.34.0) must be started with
+`--trust-request-mm-kwargs` before sending either video request. Otherwise the server
+rejects `media_io_kwargs` with HTTP 400. Enable this option only for trusted
+clients, because request-level overrides can increase CPU, GPU, and memory
+use. For a local server, bind to loopback (`--host 127.0.0.1`); configure
+access controls before exposing it to remote clients. Older images that do
+not enforce this opt-in do not need the flag.
+
+For video requests, the accompanying [`run_with_vllm.ipynb`](./vllm.md) reference samples
+video frames through vLLM's media loader. If `messages` contains the video
+content for your request, pass the same options via `extra_body` when using
+the OpenAI client:
+
+```python
+response = client.chat.completions.create(
+    model=client.models.list().data[0].id,
+    messages=messages,
+    extra_body={"media_io_kwargs": {"video": {"num_frames": -1, "fps": 4}}},
+)
+```
+
+For direct `/v1/chat/completions` HTTP requests, put the equivalent
+`media_io_kwargs` object in the JSON body:
+
+```python
+payload = {
+    "model": "nvidia/Cosmos3-Super",
+    "messages": messages,
+    "media_io_kwargs": {"video": {"num_frames": -1, "fps": 4}},
+}
+```
+
+The model ID above matches the `vllm serve nvidia/Cosmos3-Super` launch
+in the environment setup guide when no `--served-model-name` override is
+specified. Use the model ID returned by `client.models.list()` when in doubt.
+These examples follow the notebook's frame-sampling mechanism; avoid combining
+it with a separate processor-side sampling option without validating how the
+server handles both.
+
 ### Notebook walkthrough
 
 [`run_with_vllm.ipynb`](./vllm.md) uses the **Cosmos3-Super** launch
