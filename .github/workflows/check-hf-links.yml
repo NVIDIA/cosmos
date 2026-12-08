@@ -1,0 +1,85 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: OpenMDW-1.1
+
+# Validates links in public NVIDIA Cosmos3 HuggingFace model cards (main & fp8 branches)
+# targeting this repository.
+# - On pull requests: compares HEAD against the PR base commit (both as Git trees) so any
+#   newly broken link fails before merge, while pre-existing broken links (e.g. awaiting an
+#   upstream HF model-card PR) surface as warnings without blocking unrelated PRs.
+# - On push to main, daily schedule, and manual dispatch: runs in strict mode so any broken
+#   link in a live HuggingFace model card is flagged immediately.
+name: Check HuggingFace model card links
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  schedule:
+    - cron: '0 9 * * *'
+  workflow_dispatch:
+    inputs:
+      strict:
+        description: Fail on any broken link (uncheck for warn-only audit)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: >-
+    hf-model-card-links-${{
+      github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) ||
+      (github.event_name == 'workflow_dispatch' && format('dispatch-{0}', github.run_id) || github.ref)
+    }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check-hf-links:
+    name: Validate HuggingFace model card links
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Fetch PR base commit for regression comparison
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: git fetch --no-tags --depth=1 origin "$BASE_SHA"
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Run link checker unit tests
+        run: python -m unittest discover -s .github/scripts -p 'check_hf_model_card_links_test.py' -v
+
+      - name: Validate HuggingFace model card links
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          DISPATCH_STRICT: ${{ inputs.strict }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            python .github/scripts/check_hf_model_card_links.py \
+              --repo NVIDIA/cosmos \
+              --head-ref HEAD \
+              --base-ref "$BASE_SHA"
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$DISPATCH_STRICT" = "false" ]; then
+            python .github/scripts/check_hf_model_card_links.py \
+              --repo NVIDIA/cosmos \
+              --head-ref HEAD \
+              --warn-only
+          else
+            python .github/scripts/check_hf_model_card_links.py \
+              --repo NVIDIA/cosmos \
+              --head-ref HEAD \
+              --strict
+          fi
