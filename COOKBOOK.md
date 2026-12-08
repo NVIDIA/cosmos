@@ -3,7 +3,7 @@ SPDX-License-Identifier: OpenMDW-1.1 -->
 
 # Cosmos Cookbook
 
-Start from what you want to achieve. Every recipe here leverages Cosmos to help you reach an objective.
+Start from what you want to achieve. Every recipe here uses Cosmos models or Cosmos Framework to help you reach an objective.
 
 <!--
 Maintainer notes (not rendered):
@@ -57,6 +57,7 @@ Maintainer notes (not rendered):
 | **[Autoregressive driving simulation][sim-auto]**<br><sub>Build autoregressive multi-view driving simulator · [Try example checkpoint][try-sim-auto]</sub> | `AV` | `M` |
 | **[Autoregressive bimanual simulation][sim-bimanual]**<br><sub>Build interactive neural simulator for robot policy· [Try example checkpoint][try-bimanual]</sub> | `ROB` | `M` |
 | **[Autoregressive sim-to-real transfer][sim-transfer]**<br><sub>Build autoregressive sim-to-real transfer model · [Try example checkpoint][try-sim-transfer]</sub> | `ROB` | `M` |
+| **[Robot failure generation][failuregen]**<br><sub>Generate and review candidate YAM bimanual failure videos from transferred actions</sub> | `ROB` | `M` |
 | **Surgical simulation**<br><sub>*Coming soon*</sub> | `MED` |  |
 
 ## Post-training
@@ -67,6 +68,9 @@ Maintainer notes (not rendered):
 | **[Reasoning][ft-reason]**<br><sub>Alignment SFT and physical-plausibility SFT</sub> | `ANY` | `M` |
 | **[Action policy][ft-policy]**<br><sub>Post-train a policy, then evaluate it closed-loop: DROID, LIBERO, RoboCasa</sub> | `ROB` | `L` `XL` |
 | **[Forward dynamics][ft-fd]**<br><sub>Post-train a forward-dynamics model on DROID</sub> | `ROB` | `M` |
+| **[Vineyard LoRA][bonsai-vineyard]**<br><sub>Post-train on Bonsai vineyard video; compare base and tuned generation with image, depth or segmentation inputs</sub> | `AG` | `S` `M` |
+| **[Robot-video question answering][robovqa-sft]**<br><sub>Fine-tune Qwen3-VL-8B on RoboVQA with Cosmos Framework; score before and after</sub> | `ROB` | `M` |
+| **[Reasoner AutoML][automl]**<br><sub>Search SFT hyperparameters or optimize prompts against a fixed checkpoint</sub> | `ANY` | `M` |
 | **Worker safety**<br><sub>*Coming soon* · Flag hazards in industrial video</sub> | `MFG` | `S` |
 | **Action Policy (Light)**<br><sub>*Coming soon* · Post-train a LIBERO-10 manipulation policy on one GPU, evaluate it closed-loop</sub> | `ROB` | `M` |
 
@@ -80,7 +84,7 @@ Maintainer notes (not rendered):
 
 | Recipe | Industry | GPU budget |
 | --- | :-: | :-: |
-| **[Quantization][quantization]**<br><sub>Static FP8 export and serving: Nano/Super video, Super base and 4-step text-to-image/image-to-video</sub> | `ANY` | `S` `M` |
+| **[Quantization][quantization]**<br><sub>FP8 export: Edge/Nano/Super video and Super base/4-step images; NVFP4 export: Nano/Super video</sub> | `ANY` | `S` `M` |
 
 ## Evaluation
 
@@ -117,3 +121,7 @@ Maintainer notes (not rendered):
 [unigenbench]: https://nvda.ws/4z8byWu
 [rbench]: https://nvda.ws/4z7zVU4
 [vlmevalkit]: https://nvda.ws/47DwqIW
+[failuregen]: https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-failuregen-yam-bimanual/SKILL.md
+[bonsai-vineyard]: https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-bonsai-vineyard-lora/SKILL.md
+[robovqa-sft]: https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-qwen3-vl-robovqa-sft/SKILL.md
+[automl]: https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos-automl/SKILL.md
