@@ -31,9 +31,13 @@ jobs:
       - run: python -m pip install nbformat==5.11.1 ruff==0.16.4 pytest numpy pandas pillow PyYAML
       - name: Validate notebooks and VLMEvalKit requirements
         run: python .github/scripts/check_evaluation_recipes.py
+      - name: Run PAI-Bench-C notebook protocol tests
+        run: python -m pytest -q -c /dev/null evaluation/cosmos3/generator/paibench_c/tests/notebook_protocol_test.py
       - name: Run generator regression and Reasoner configuration tests
         run: |
-          python -m pytest -q -c /dev/null evaluation/cosmos3/generator/{paibench_c,unigenbench}/tests \
+          python -m pytest -q -c /dev/null \
+            --ignore=evaluation/cosmos3/generator/paibench_c/tests/notebook_protocol_test.py \
+            evaluation/cosmos3/generator/{paibench_c,unigenbench}/tests \
             evaluation/cosmos3/reasoner/vlmevalkit/tests/vlmevalkit_configuration_test.py
           # The motion scorer fingerprints its Python environment, including the module search path.
           PYTHONNOUSERSITE=1 python -s -m unittest discover \
