@@ -76,6 +76,24 @@ cosmos generate image2video --backend openai.video.sync --endpoint "$VIDEO_ENDPO
 
 All Generate actions share the configured endpoint, backend and model. Set the video deployment as the default and override the editing deployment on individual calls. If the deployments use different credentials, set `COSMOS_GENERATE_API_KEY` for each command. In `config.json`, `settings.generate.api_key` accepts `{"env": "MODEL_KEY"}` or `{"file": "/run/secrets/model-key"}`.
 
+### Native NIM generation
+
+Set `COSMOS_GENERATE_BACKEND=nim` and `COSMOS_GENERATE_ENDPOINT` to the full
+`/v1/infer` URL of the deployed NIM. The server selects the model. For Cosmos3 Generator
+2.2.0, use `image2video`, `predict` (text or video input), or `transfer` (edge, blur or WSM).
+
+```bash
+cosmos generate predict --backend nim --endpoint http://localhost:8000/v1/infer \
+  --prompt "A ball rolls across a table." --num-frames 25 --size 320x192 --output roll.mp4
+```
+
+Video sizes accept the deployed Cosmos3 resolution keys or their exact pixel dimensions.
+For transfer, select the matching tier with `--resolution` (256, 480 or 720). Sources upload as
+data URLs by default. `--video-url-mode reference` passes an HTTPS source video to NIM when
+the deployment allows URL inputs. Unreported settings remain null in `effective`.
+
+[Cosmos3 Generator API](https://docs.nvidia.com/nim/cosmos/latest/api-reference.html)
+
 ## Harness skill
 
 [`skills/cosmos/SKILL.md`](skills/cosmos/SKILL.md) is the minimal agent entry point.

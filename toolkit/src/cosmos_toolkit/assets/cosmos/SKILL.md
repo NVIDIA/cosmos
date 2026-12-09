@@ -50,3 +50,6 @@ Keep onboarding small: per-tool help and schemas are authoritative. Optional
 `cosmos guide` provides general recipe links; never require it for tool discovery.
 
 When chaining `generate image-edit` and `generate image2video`, select the editing and video deployments with their respective `--endpoint`, `--backend` and `--model` settings. Generate settings are shared across actions. Use the saved edited image as the next action’s `--image`.
+
+For Cosmos3 video generation on native NIM, use `--backend nim` and pass the full
+`/v1/infer` URL to `--endpoint`. The deployment selects the checkpoint.
