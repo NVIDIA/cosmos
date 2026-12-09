@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: OpenMDW-1.1
-"""Transport for the OpenAI-compatible multipart image edits endpoint."""
+"""Transport for the OpenAI-compatible image endpoints: multipart edits and JSON generations."""
 
 import base64
 from pathlib import Path
@@ -21,6 +21,33 @@ class EditImage(Empty):
     num_inference_steps: PositiveInt | None = None
 
 
+class TextToImage(Empty):
+    prompt: str = Field(min_length=1)
+    output: Path | None = None
+    size: str | None = None
+    seed: int | None = None
+    num_inference_steps: PositiveInt | None = None
+    negative_prompt: str | None = None
+    max_sequence_length: PositiveInt | None = Field(
+        None, description="Prompt token limit; trtllm.images.generations sends 4096 by default"
+    )
+
+
+# The image-mode body of the TensorRT-LLM recipe
+# (skills/cosmos3-inference-generate-media/references/trt-llm.md).
+TRTLLM_IMAGE = {
+    "format": "png",
+    "max_sequence_length": 4096,
+    "extra_params": {
+        "use_resolution_template": False,
+        "use_duration_template": False,
+        "use_system_prompt": False,
+        "enable_audio": False,
+        "output_type": "image",
+    },
+}
+
+
 def image_type(data: bytes) -> str:
     if data.startswith(b"\x89PNG\r\n\x1a\n"):
         return "image/png"
@@ -28,6 +55,12 @@ def image_type(data: bytes) -> str:
         return "image/jpeg"
     if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
         return "image/webp"
+    if data[4:8] == b"ftyp":
+        message = (
+            "Expected an image but the endpoint returned a video;"
+            " on TensorRT-LLM use --backend trtllm.images.generations"
+        )
+        raise ToolkitError("backend_error", message, 6)
     raise ToolkitError("backend_error", "Expected a PNG, JPEG or WebP image", 6)
 
 
@@ -36,12 +69,30 @@ async def edited_bytes(data):
 
 
 async def edit_response(ctx, client, settings, path, inputs):
-    endpoint = str(settings.endpoint)
     fields = inputs.model_dump(exclude={"image", "output"}, exclude_none=True)
     fields.update(model=settings.model, response_format="b64_json", n=1)
     with path.open("rb") as stream:
         ctx.backend_request()
-        response = await client.post(endpoint, data=fields, files={"image": stream})
+        response = await client.post(str(settings.endpoint), data=fields, files={"image": stream})
+    expected = "an image-edit response from the configured editing endpoint"
+    return await image_result(ctx, client, settings, response, expected)
+
+
+async def generation_response(ctx, client, settings, inputs):
+    body = inputs.model_dump(exclude={"output"}, exclude_none=True)
+    body.update(model=settings.model, response_format="b64_json", n=1)
+    if settings.backend == "trtllm.images.generations":
+        # TensorRT-LLM runs video mode on this route unless output_type selects its image path.
+        body = TRTLLM_IMAGE | body
+    ctx.backend_request()
+    response = await client.post(str(settings.endpoint), json=body)
+    expected = "an image response from the configured image generation endpoint"
+    return await image_result(ctx, client, settings, response, expected)
+
+
+async def image_result(ctx, client, settings, response, expected):
+    """Read the first image of an OpenAI-compatible images response."""
+    endpoint = str(settings.endpoint)
     request_id = response.headers.get("x-request-id")
     if request_id:
         ctx.backend_request(request_id)
@@ -71,10 +122,6 @@ async def edit_response(ctx, client, settings, path, inputs):
             await check_status(artifact, settings.api_key)
             data = artifact.content
     except (IndexError, KeyError, ValueError, TypeError, AttributeError, httpx.InvalidURL) as exc:
-        raise ToolkitError(
-            "backend_error",
-            "Expected an image-edit response from the configured editing endpoint",
-            6,
-        ) from exc
+        raise ToolkitError("backend_error", f"Expected {expected}", 6) from exc
     observed = {"expanded_prompt": revised}
     return edited_bytes(data), image_type(data), model, request_id, observed

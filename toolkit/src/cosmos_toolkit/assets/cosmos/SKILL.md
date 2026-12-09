@@ -53,3 +53,6 @@ When chaining `generate image-edit` and `generate image2video`, select the editi
 
 For Cosmos3 video generation on native NIM, use `--backend nim` and pass the full
 `/v1/infer` URL to `--endpoint`. The deployment selects the checkpoint.
+
+For `generate text2image`, use `--backend openai.images.generations` on vLLM-Omni or SGLang,
+`trtllm.images.generations` on TensorRT-LLM, or `nim` with the `/v1/infer` URL.

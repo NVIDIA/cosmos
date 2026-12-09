@@ -25,7 +25,7 @@ def video_resolution(size):
             key = f"{tier}_{aspect}"
             if size in (pixels, key):
                 return key
-    raise ToolkitError("invalid_input", f"Unsupported Cosmos3 NIM video resolution: {size}", 2)
+    raise ToolkitError("invalid_input", f"Unsupported Cosmos3 NIM resolution: {size}", 2)
 
 
 async def media_ref(ctx, source, kind, output, *, reference=False, limit=None):
@@ -83,3 +83,11 @@ async def video_bytes(result):
     except (KeyError, TypeError, ValueError) as exc:
         raise ToolkitError("backend_error", "NIM returned an invalid video artifact", 6) from exc
     yield data
+
+
+def image_data(result):
+    """The JPEG a text2image request returns in `b64_image`."""
+    try:
+        return base64.b64decode(result["b64_image"], validate=True)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ToolkitError("backend_error", "NIM returned an invalid image artifact", 6) from exc

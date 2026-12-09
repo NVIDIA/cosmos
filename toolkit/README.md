@@ -74,6 +74,15 @@ cosmos generate image2video --backend openai.video.sync --endpoint "$VIDEO_ENDPO
   --image edited.png --prompt "The camera moves forward." --output scene.mp4
 ```
 
+To generate an image from a prompt, configure the full `/v1/images/generations` endpoint.
+Select `--backend openai.images.generations` for vLLM-Omni or SGLang. TensorRT-LLM runs video
+mode on that route unless the request selects its image path, so select `trtllm.images.generations`.
+
+```bash
+cosmos generate text2image --backend openai.images.generations --endpoint "$IMAGE_ENDPOINT" \
+  --model "$IMAGE_MODEL" --prompt "A robot drapes a cloth over a chair." --size 832x480 --output robot.png
+```
+
 All Generate actions share the configured endpoint, backend and model. Set the video deployment as the default and override the editing deployment on individual calls. If the deployments use different credentials, set `COSMOS_GENERATE_API_KEY` for each command. In `config.json`, `settings.generate.api_key` accepts `{"env": "MODEL_KEY"}` or `{"file": "/run/secrets/model-key"}`.
 
 ### Native NIM generation
@@ -81,6 +90,7 @@ All Generate actions share the configured endpoint, backend and model. Set the v
 Set `COSMOS_GENERATE_BACKEND=nim` and `COSMOS_GENERATE_ENDPOINT` to the full
 `/v1/infer` URL of the deployed NIM. The server selects the model. For Cosmos3 Generator
 2.2.0, use `image2video`, `predict` (text or video input), or `transfer` (edge, blur or WSM).
+`text2image` saves the JPEG the NIM returns; without `--size` the NIM uses its default resolution.
 
 ```bash
 cosmos generate predict --backend nim --endpoint http://localhost:8000/v1/infer \

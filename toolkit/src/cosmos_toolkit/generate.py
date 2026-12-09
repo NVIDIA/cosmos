@@ -24,16 +24,38 @@ from . import nim_generate
 from .async_video import open_video
 from .contracts import Action, Context, Empty, Tool, ToolkitError
 from .generate_http import check_status, endpoint_headers
-from .image_edits import EditImage, edit_response
+from .image_edits import (
+    EditImage,
+    TextToImage,
+    edit_response,
+    edited_bytes,
+    generation_response,
+    image_type,
+)
 from .outputs import MediaOutput, save_media, source_file
+
+IMAGE_GENERATIONS = ("openai.images.generations", "trtllm.images.generations")
+IMAGE_BACKENDS = ("openai.images.edits", *IMAGE_GENERATIONS)
 
 
 class Settings(Empty):
     endpoint: HttpUrl
     api_key: SecretStr | None = None
     backend: (
-        Literal["openai.video.sync", "openai.video.async", "openai.images.edits", "nim"] | None
-    ) = None
+        Literal[
+            "openai.video.sync",
+            "openai.video.async",
+            "openai.images.edits",
+            "openai.images.generations",
+            "trtllm.images.generations",
+            "nim",
+        ]
+        | None
+    ) = Field(
+        None,
+        description="openai.video.sync, openai.video.async, openai.images.edits, "
+        "openai.images.generations, trtllm.images.generations or nim",
+    )
     model: str | None = Field(
         None,
         min_length=1,
@@ -153,7 +175,7 @@ async def generate_video(
 ) -> Generated:
     if settings.backend == "nim":
         return await generate_nim(ctx, inputs, settings)
-    if settings.backend == "openai.images.edits":
+    if settings.backend in IMAGE_BACKENDS:
         raise ToolkitError("invalid_input", "Video actions require a video backend", 2)
     headers = endpoint_headers("video/mp4", settings.api_key)
     try:
@@ -209,6 +231,50 @@ async def image_edit(ctx: Context, inputs: EditImage, settings: Settings) -> Gen
         raise ToolkitError("unreachable", "Could not connect to the endpoint", 4) from exc
     except httpx.RequestError as exc:
         raise ToolkitError("backend_error", "Image edit transport failed", 6) from exc
+    return Generated(**media.model_dump(), effective=effective)
+
+
+def nim_image_payload(inputs: TextToImage) -> dict[str, Any]:
+    body = inputs.model_dump(
+        include={"prompt", "seed", "num_inference_steps", "negative_prompt"}, exclude_none=True
+    )
+    # Same mode and frame count as the Cosmos3 NIM cookbook's t2i.py client.
+    body.update(model_mode="text2image", num_frames=1)
+    if inputs.size:
+        body["resolution"] = nim_generate.video_resolution(inputs.size)
+    return body
+
+
+async def text_to_image(ctx: Context, inputs: TextToImage, settings: Settings) -> Generated:
+    if settings.backend not in (None, "nim", *IMAGE_GENERATIONS):
+        raise ToolkitError("invalid_input", "Text-to-image requires an image generation backend", 2)
+    try:
+        headers = endpoint_headers("application/json", settings.api_key)
+        async with httpx.AsyncClient(timeout=None, headers=headers) as client:
+            if settings.backend == "nim":
+                result, model, request_id = await nim_generate.request_result(
+                    ctx, client, settings, nim_image_payload(inputs)
+                )
+                data = nim_generate.image_data(result)
+                chunks, mime, observed = edited_bytes(data), image_type(data), {}
+            else:
+                chunks, mime, model, request_id, observed = await generation_response(
+                    ctx, client, settings, inputs
+                )
+            effective = Effective.model_validate(observed)
+            media = await save_media(
+                ctx,
+                chunks,
+                name="image." + mime.split("/")[1],
+                mime=mime,
+                model=model,
+                request_id=request_id,
+                output=inputs.output,
+            )
+    except httpx.ConnectError as exc:
+        raise ToolkitError("unreachable", "Could not connect to the endpoint", 4) from exc
+    except httpx.RequestError as exc:
+        raise ToolkitError("backend_error", "Image generation transport failed", 6) from exc
     return Generated(**media.model_dump(), effective=effective)
 
 
@@ -287,6 +353,9 @@ class Generate(Tool):
         "image-edit": Action(EditImage, Generated, image_edit, "Edit an image using a prompt"),
         "image2video": Action(ImageToVideo, Generated, generate_video, "Animate a still image"),
         "predict": Action(Predict, Generated, generate_video, "Generate or continue a video"),
+        "text2image": Action(
+            TextToImage, Generated, text_to_image, "Generate an image from a prompt"
+        ),
         "transfer": Action(Transfer, Generated, generate_video, "Apply a video control"),
     }
 
