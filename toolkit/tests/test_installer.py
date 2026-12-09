@@ -63,7 +63,7 @@ def test_failed_verification_runs_no_installer(monkeypatch):
     )
 
     def refused(*args):
-        raise ToolkitError("catalog_changed", "Manifest changed", 6)
+        raise ToolkitError("catalog_changed", "Manifest changed", 3)
 
     monkeypatch.setattr(installer, "verify", refused)
     monkeypatch.setattr(installer, "package_command", lambda *args: pytest.fail("Must not install"))
