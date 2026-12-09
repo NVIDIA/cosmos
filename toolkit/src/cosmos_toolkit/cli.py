@@ -7,8 +7,10 @@ from __future__ import annotations
 import asyncio
 import json
 from contextvars import ContextVar
+from pathlib import Path
 from textwrap import indent
-from typing import Any, get_args
+from types import UnionType
+from typing import Any, Union, get_args, get_origin
 
 import click
 from pydantic import BaseModel
@@ -85,7 +87,10 @@ def _mapping(raw: str | None, label: str) -> dict[str, Any]:
 
 
 def _value(raw: str, annotation: Any) -> Any:
-    if annotation is str or str in get_args(annotation):
+    members = (
+        get_args(annotation) if get_origin(annotation) in (Union, UnionType) else (annotation,)
+    )
+    if any(member in (str, Path) for member in members):
         return raw
     try:
         return json.loads(raw)
