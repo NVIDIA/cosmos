@@ -308,7 +308,8 @@ hyphens with underscores. Input/settings field names must not overlap; `json`,
 `settings_json`, `human`, `help`, `check`, `probe`, `asynchronous`, `idempotency_key`
 and `timeout` are reserved by the CLI. Mark credentials as Pydantic
 `SecretStr`/`SecretBytes`. Secret settings have no CLI flags and cannot be passed
-through JSON overrides; use configuration or environment. Typed secrets in
+through JSON overrides. In config.json use a reference such as `{"env":"MODEL_KEY"}`
+or `{"file":"/run/secrets/model-key"}`. A literal credential exits with status 3. Typed secrets in
 outputs are redacted, but plugin authors must not embed credentials in plain
 strings or their own stderr diagnostics.
 

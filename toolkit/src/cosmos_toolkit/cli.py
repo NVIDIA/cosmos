@@ -292,6 +292,8 @@ class Commands(click.Group):
                 return result
         except ToolkitError as exc:
             error = {"code": exc.code, "message": str(exc)}
+            if exc.details is not None:
+                error["details"] = exc.details
             if hasattr(exc, "job"):
                 error.update({k: exc.job[k] for k in ("job_id", "trace_id")})
                 for observation in reversed(exc.job.get("observations", [])):
