@@ -13,7 +13,9 @@ from .contracts import Context, Tool, ToolkitError
 from .runtime import Runtime
 
 
-async def check(runtime: Runtime, tool: Tool, *, probe: bool = False) -> dict[str, Any]:
+async def check(
+    runtime: Runtime, tool: Tool, *, probe: bool = False, overrides: dict[str, Any] | None = None
+) -> dict[str, Any]:
     result: dict[str, Any] = {
         "tool": tool.name,
         "ready": False,
@@ -22,7 +24,7 @@ async def check(runtime: Runtime, tool: Tool, *, probe: bool = False) -> dict[st
         "blockers": [],
     }
     try:
-        settings = runtime.settings(tool, {})
+        settings = runtime.settings(tool, overrides or {})
         with contextlib.redirect_stdout(sys.stderr):
             details = await tool.check(Context(runtime), settings)
         result.update(details)

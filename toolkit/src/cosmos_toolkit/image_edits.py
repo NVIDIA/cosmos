@@ -9,7 +9,7 @@ import httpx
 from pydantic import Field, PositiveInt
 
 from .contracts import Empty, ToolkitError
-from .generate_http import check_status
+from .generate_http import check_status, openai_url
 
 
 class EditImage(Empty):
@@ -73,7 +73,9 @@ async def edit_response(ctx, client, settings, path, inputs):
     fields.update(model=settings.model, response_format="b64_json", n=1)
     with path.open("rb") as stream:
         ctx.backend_request()
-        response = await client.post(str(settings.endpoint), data=fields, files={"image": stream})
+        response = await client.post(
+            openai_url(settings.endpoint, "/images/edits"), data=fields, files={"image": stream}
+        )
     expected = "an image-edit response from the configured editing endpoint"
     return await image_result(ctx, client, settings, response, expected)
 
@@ -85,7 +87,7 @@ async def generation_response(ctx, client, settings, inputs):
         # TensorRT-LLM runs video mode on this route unless output_type selects its image path.
         body = TRTLLM_IMAGE | body
     ctx.backend_request()
-    response = await client.post(str(settings.endpoint), json=body)
+    response = await client.post(openai_url(settings.endpoint, "/images/generations"), json=body)
     expected = "an image response from the configured image generation endpoint"
     return await image_result(ctx, client, settings, response, expected)
 

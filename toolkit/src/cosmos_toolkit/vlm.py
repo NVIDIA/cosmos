@@ -13,10 +13,13 @@ from pydantic import BaseModel, Field, HttpUrl, PositiveInt, SecretStr, Validati
 from . import media
 from .backend_errors import backend_error
 from .contracts import Context, Empty, Tool, ToolkitError
+from .generate_http import openai_url
 
 
 class VlmSettings(Empty):
-    endpoint: HttpUrl
+    endpoint: HttpUrl = Field(
+        description="OpenAI-compatible base URL ending in /v1, or the full chat completions URL"
+    )
     model: str = Field(min_length=1)
     api_key: SecretStr | None = None
     backend: Literal["openai", "vllm", "cosmos_reason_nim"] = "openai"
@@ -171,7 +174,7 @@ class VlmClient:
                 if self._before_request is not None:
                     self._before_request()
                 response = await client.post(
-                    str(settings.endpoint),
+                    openai_url(settings.endpoint, "/chat/completions"),
                     headers=headers,
                     json=body,
                 )

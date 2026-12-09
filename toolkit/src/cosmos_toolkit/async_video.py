@@ -14,7 +14,7 @@ import httpx
 
 from .backend_errors import backend_error
 from .contracts import ToolkitError
-from .generate_http import check_status
+from .generate_http import check_status, openai_url
 
 # vLLM-Omni can wait for engine abort (2 s by default), then task cleanup
 # (abort + 2 s). Allow for both waits and the HTTP round trip after cancellation.
@@ -101,9 +101,10 @@ async def cancel_job(ctx, client, url, job_id):
 
 @asynccontextmanager
 async def open_video(ctx, client, settings, fields, files):
-    endpoint = str(settings.endpoint)
+    synchronous = settings.backend in {None, "openai.video.sync"}
+    endpoint = openai_url(settings.endpoint, "/videos/sync" if synchronous else "/videos")
     ctx.backend_request()
-    if settings.backend in {None, "openai.video.sync"}:
+    if synchronous:
         async with client.stream("POST", endpoint, files=files, data=fields) as response:
             request_id = response.headers.get("x-request-id")
             if request_id:

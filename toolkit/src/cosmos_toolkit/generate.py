@@ -39,7 +39,10 @@ IMAGE_BACKENDS = ("openai.images.edits", *IMAGE_GENERATIONS)
 
 
 class Settings(Empty):
-    endpoint: HttpUrl
+    endpoint: HttpUrl = Field(
+        description="OpenAI-compatible base URL ending in /v1 (each action adds its route), "
+        "or a full route URL; for nim, the /v1/infer URL"
+    )
     api_key: SecretStr | None = None
     backend: (
         Literal[

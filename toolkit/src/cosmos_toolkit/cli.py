@@ -144,21 +144,6 @@ def command(runtime: Runtime, tool: Tool, name: str, action: Action) -> click.Co
         asynchronous = values.pop("asynchronous", False)
         idempotency_key = values.pop("idempotency_key", None)
         timeout = values.pop("timeout", None)
-        if checking or probing:
-            result = await check(runtime, tool, probe=probing)
-            if not result["ready"]:
-                emit(
-                    {
-                        "ok": False,
-                        "result": result,
-                        "error": {
-                            "code": "configuration",
-                            "message": "Tool is not ready; see blockers",
-                        },
-                    }
-                )
-                raise click.exceptions.Exit(3)
-            return {"ok": True, "result": result}
         raw_inputs = values.pop("json", None)
         raw_settings = values.pop("settings_json", None)
         inputs = _mapping(raw_inputs, "--json")
@@ -176,6 +161,22 @@ def command(runtime: Runtime, tool: Tool, name: str, action: Action) -> click.Co
             destination[key] = (
                 _value(raw, model.model_fields[key].annotation) if isinstance(raw, str) else raw
             )
+        if checking or probing:
+            # Per-call setting flags count, so a check matches the call it precedes.
+            result = await check(runtime, tool, probe=probing, overrides=overrides)
+            if not result["ready"]:
+                emit(
+                    {
+                        "ok": False,
+                        "result": result,
+                        "error": {
+                            "code": "configuration",
+                            "message": "Tool is not ready; see blockers",
+                        },
+                    }
+                )
+                raise click.exceptions.Exit(3)
+            return {"ok": True, "result": result}
         result = await execute(
             runtime,
             tool.name,

@@ -8,6 +8,13 @@ from pydantic import SecretStr
 from .backend_errors import backend_error
 
 
+def openai_url(endpoint: object, route: str) -> str:
+    """Add the OpenAI-compatible route to a base URL ending in /v1; keep any other URL as given."""
+    url = httpx.URL(str(endpoint))
+    path = url.path.rstrip("/")
+    return str(url.copy_with(path=path + route)) if path.endswith("/v1") else str(endpoint)
+
+
 def endpoint_headers(accept: str, api_key: SecretStr | None) -> dict[str, str]:
     headers = {"Accept": accept}
     if api_key:
