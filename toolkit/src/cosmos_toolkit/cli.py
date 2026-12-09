@@ -226,9 +226,9 @@ def tools() -> list[dict[str, Any]]:
     """A metadata-only capability list remains available even with broken plugin imports/config."""
     snapshot = discover()
     builtins = builtin_tools()
-    result = [
-        {"name": tool.name, "summary": tool.summary, "plugin": None} for tool in builtins.values()
-    ]
+    # Keep the management command first in both human and machine discovery.
+    names = sorted(builtins, key=lambda name: (name != "plugin", name))
+    result = [{"name": name, "summary": builtins[name].summary, "plugin": None} for name in names]
     for name in sorted({name for p in snapshot.plugins for name in p.tools} - builtins.keys()):
         owners = snapshot.owners(name)
         result.append(
