@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: OpenMDW-1.1
 """Submit an OpenAI video job once, then poll and download within the Cosmos job deadline."""
 
+import asyncio
 from asyncio import sleep
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -14,6 +15,10 @@ import httpx
 from .backend_errors import backend_error
 from .contracts import ToolkitError
 from .generate_http import check_status
+
+# vLLM-Omni can wait for engine abort (2 s by default), then task cleanup
+# (abort + 2 s). Allow for both waits and the HTTP round trip after cancellation.
+_CANCEL_TIMEOUT_SECONDS = 10
 
 
 def job_data(response):
@@ -77,6 +82,23 @@ async def poll_job(ctx, client, url, job_id, settings, job):
     return job
 
 
+async def cancel_job(ctx, client, url, job_id):
+    try:
+        async with asyncio.timeout(_CANCEL_TIMEOUT_SECONDS):
+            reply = await client.delete(url, headers={"Accept": "application/json"})
+            if not reply.is_success:
+                return
+            data = job_data(reply)
+            cancelled = (
+                data.get("status") in ("cancelled", "canceled") and data.get("id", job_id) == job_id
+            )
+            deleted = data.get("deleted") is True and data.get("id") == job_id
+            if cancelled or deleted:
+                ctx.cancellation_confirmed()
+    except (TimeoutError, httpx.HTTPError):
+        pass
+
+
 @asynccontextmanager
 async def open_video(ctx, client, settings, fields, files):
     endpoint = str(settings.endpoint)
@@ -109,7 +131,11 @@ async def open_video(ctx, client, settings, fields, files):
     path = prefix.raw_path.split(b"?")[0].rstrip(b"/") + b"/" + quote(job_id, safe="").encode()
     query = b"?" + prefix.query if prefix.query else b""
     url = prefix.copy_with(raw_path=path + query)
-    job = await poll_job(ctx, client, url, job_id, settings, job)
+    try:
+        job = await poll_job(ctx, client, url, job_id, settings, job)
+    except asyncio.CancelledError:
+        await cancel_job(ctx, client, url, job_id)
+        raise
 
     # A completed artifact is usable even when the provider's optional metadata is malformed.
     def reported(key, *types):
