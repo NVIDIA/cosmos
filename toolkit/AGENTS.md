@@ -11,5 +11,5 @@ Keep its package, tests, example plugins, catalog and usage guide here.
 - Use temporary `COSMOS_HOME` directories for tests and lifecycle checks.
 - Run the lint, formatting, tests and packaging commands in `README.md` before reporting completion.
 - Source files use NVIDIA copyright and `SPDX-License-Identifier: OpenMDW-1.1`.
-- Keep model clients and model deployment in plugins or Cosmos Framework.
+- The core VLM client backs `cosmos vlm` and `ctx.vlm.chat` for registered tools.
 - Durable calls, metadata-only tracing and CLI harness onboarding extend the shared dispatcher.

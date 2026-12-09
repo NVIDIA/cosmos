@@ -135,8 +135,8 @@ GUIDES: dict[str, GuideContent] = {
             "Use the cookbook to find the matching inference or serving recipe. Read Framework "
             "instructions before executing it; do not infer a CLI command from a model name.",
             "For an existing endpoint, inspect the installed tool's settings schema for its "
-            "URL, model and credential fields. Model clients are owned by plugins or the "
-            "application; the toolkit Context currently only supplies runtime.",
+            "URL, model and credential fields. Use cosmos vlm for a chat turn or call "
+            "ctx.vlm.chat from a registered tool.",
         ],
         resources=[
             Resource(
@@ -181,7 +181,8 @@ GUIDES: dict[str, GuideContent] = {
             "Read error.code from the JSON response. Exit statuses: 1 execution/installer, "
             "2 invalid input, 3 configuration/contract/conflict/invalid catalog, "
             "4 unreachable service or executable, 5 missing plugin/action, "
-            "130 cancellation.",
+            "6 backend_error (inspect details and correct the request), "
+            "7 capacity (retry later), 9 timeout (check --timeout), 130 cancellation.",
             "For invalid_input, inspect the schema, correct field names/types and required "
             "values, then retry. Do not mix --json with input flags or pass secret overrides.",
             "For not_found, run --describe and plugin list. Search the catalog if the needed "

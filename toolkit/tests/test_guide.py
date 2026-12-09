@@ -48,6 +48,7 @@ def test_guide_topics_and_invocation_protocol(guide_plugin, invoke, topic):
 def test_troubleshooting_exit_codes(guide_plugin, invoke):
     steps = result(invoke("guide", "--topic", "troubleshooting"))["steps"]
     assert "3 configuration/contract/conflict/invalid catalog" in steps[0]
+    assert all(label in steps[0] for label in ("6 backend_error", "7 capacity", "9 timeout"))
 
 
 def test_guide_examples_are_executable(guide_plugin, invoke):

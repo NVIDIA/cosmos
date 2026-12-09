@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
+from functools import cached_property
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from pydantic import BaseModel, ConfigDict
@@ -13,6 +14,7 @@ from pydantic import BaseModel, ConfigDict
 if TYPE_CHECKING:
     from .execution import Execution
     from .runtime import Runtime
+    from .vlm import VlmClient
 
 API_VERSION = 1
 
@@ -60,6 +62,16 @@ class Context:
         if self.execution:
             self.execution.confirm_cancel()
 
+    @cached_property
+    def vlm(self) -> VlmClient:
+        """The configured model client, shared within this invocation."""
+        from .vlm import VLM_TOOL, VlmClient
+
+        return VlmClient(
+            lambda: self.runtime.settings(VLM_TOOL, {}),
+            before_request=self.backend_request if self.execution else None,
+        )
+
 
 @dataclass(frozen=True)
 class Action:
@@ -86,6 +98,8 @@ class Tool:
     actions: ClassVar[Mapping[str, Action]] = {}
     settings_from_config: ClassVar[bool] = True
     local_only: ClassVar[bool] = False
+    # Opt in when every remote submission is explicitly recorded through the context.
+    reports_backend_requests: ClassVar[bool] = False
     default_timeout: ClassVar[float] = 600
 
     async def check(self, ctx: Context, settings: Any) -> dict[str, Any]:

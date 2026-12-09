@@ -28,6 +28,7 @@ from pydantic import (
 )
 
 from . import __version__
+from .builtins import builtin_tools
 from .contracts import API_VERSION, Tool, ToolkitError
 from .runtime import Runtime
 
@@ -206,7 +207,7 @@ def validate(tool: Any, name: str) -> Tool:
         "idempotency_key",
         "timeout",
     }
-    if reserved & tool.Settings.model_fields.keys():
+    if (reserved - {"timeout"}) & tool.Settings.model_fields.keys():
         raise ToolkitError("plugin_contract", "Settings collide with CLI control fields", 3)
     for action_name, action in tool.commands().items():
         if reserved & action.Input.model_fields.keys():
@@ -255,10 +256,9 @@ def load_plugin_tool(plugin: Plugin, name: str) -> Tool:
 
 
 def resolve(runtime: Runtime, name: str) -> Tool:
-    if name == "plugin":
-        from .management import PLUGIN_TOOL
-
-        return validate(PLUGIN_TOOL, name)
+    builtins = builtin_tools()
+    if name in builtins:
+        return validate(builtins[name], name)
     snapshot = discover()
     owners = snapshot.owners(name)
     if len(owners) != 1:

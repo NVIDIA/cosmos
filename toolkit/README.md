@@ -8,8 +8,8 @@ The `plugin` manager is itself a `Tool`: built-in and external commands share sc
 validation, settings resolution, async execution, JSON results and errors.
 
 Requires Python 3.11+ and Linux or macOS (management writes use POSIX file locks).
+The core includes single-turn VLM chat for the CLI and for registered tools.
 It includes durable SQLite jobs, retained call traces and CLI harness onboarding.
-Model clients, model deployment and workflow definitions remain outside the core.
 See [agent integration](docs/agent-integration.md) for setup, recovery and NeMo Relay.
 
 ## Start from this monorepo
@@ -104,9 +104,27 @@ Successful commands return their output directly under `result`.
 
 Exit codes are 0 success, 1 execution/installer failure, 2 invalid input, 3
 configuration/contract/conflict/invalid catalog, 4 unreachable service or executable, 5 missing
-plugin/action, 9 execution timeout, and 130 cancellation. `jobs wait --timeout`
+plugin/action, 6 backend error, 7 capacity, 9 execution timeout, and 130 cancellation. `jobs wait --timeout`
 exits 4 without cancelling work. An uncertain backend outcome is recorded as `unknown`. Errors include a stable
 string `code` for finer distinctions.
+
+## Single-turn model chat
+
+Set `COSMOS_VLM_ENDPOINT` to the full chat completions URL and `COSMOS_VLM_MODEL`
+to the served model ID. An authenticated endpoint uses `COSMOS_VLM_API_KEY` or a
+secret reference in `settings.vlm.api_key` in `config.json`.
+
+```bash
+cosmos vlm --prompt "Describe a Newton’s cradle."
+cosmos vlm --messages '[{"role":"user","content":"Describe a Newton’s cradle."}]' --timeout 300
+```
+
+Tools can call `reply = await ctx.vlm.chat(prompt="Describe a Newton’s cradle.")` and
+read `reply.answer`. The CLI calls `ctx.vlm.chat` with the settings resolved for
+that invocation, including any `--model` and `--timeout` overrides. `COSMOS_VLM_TIMEOUT`
+sets the HTTP timeout in seconds (default 120). When a backend rejects a request,
+the JSON error includes the HTTP status and up to 512 characters of its message
+when available.
 
 ## Agent guide
 
