@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: OpenMDW-1.1
+
+name: Validate Cosmos 3 evaluation recipes
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'evaluation/cosmos3/**'
+      - '.github/scripts/check_evaluation_recipes.py'
+      - '.github/workflows/validate-evaluation.yml'
+  pull_request:
+    paths:
+      - 'evaluation/cosmos3/**'
+      - '.github/scripts/check_evaluation_recipes.py'
+      - '.github/workflows/validate-evaluation.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  recipes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install nbformat==5.11.1 ruff==0.16.4 pytest numpy pandas pillow PyYAML
+      - name: Validate notebooks and VLMEvalKit requirements
+        run: python .github/scripts/check_evaluation_recipes.py
+      - name: Run generator regression and Reasoner configuration tests
+        run: |
+          python -m pytest -q -c /dev/null evaluation/cosmos3/generator/{paibench_c,unigenbench}/tests \
+            evaluation/cosmos3/reasoner/vlmevalkit/tests/vlmevalkit_configuration_test.py
+          # The motion scorer fingerprints its Python environment, including the module search path.
+          PYTHONNOUSERSITE=1 python -s -m unittest discover \
+            -s evaluation/cosmos3/generator/paibench_g/tests -p '*_test.py'
+      - name: Verify the Reasoner launcher can compose benchmark commands
+        working-directory: evaluation/cosmos3/reasoner/vlmevalkit
+        run: python cosmos_eval/run_all.py --dry-run --work-dir "$RUNNER_TEMP/cosmos-eval"
