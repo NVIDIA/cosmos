@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: OpenMDW-1.1
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "cosmos-toolkit"
+version = "0.1.0"
+description = "A typed command and plugin core for Cosmos agents"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "LicenseRef-OpenMDW-1.1"
+dependencies = ["click>=8.1,<9", "httpx>=0.27,<1", "packaging>=24,<27", "pydantic>=2.11,<3"]
+
+[project.scripts]
+cosmos = "cosmos_toolkit.cli:main"
+
+[project.optional-dependencies]
+dev = ["pytest>=8,<10", "ruff>=0.9,<1"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/cosmos_toolkit"]
+
+[tool.hatch.build.targets.sdist]
+include = ["/src", "/tests", "/examples", "/skills", "/catalog.json", "/README.md", "/LICENSE"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
