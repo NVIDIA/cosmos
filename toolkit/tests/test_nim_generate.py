@@ -41,11 +41,13 @@ def test_native_contract(case, native, tmp_path):
     image = tmp_path / "in.png"
     image.write_bytes(PNG)
     expected = {"prompt": "move", "seed": 7, "num_inference_steps": 8}
+    expected.update(guidance_scale=6.0, flow_shift=10.0)
     video_ref = "data:video/mp4;base64," + b64(MP4)
     image_ref = "data:image/png;base64," + b64(PNG)
     get_calls, posts = [], []
     args = ["--prompt", "move", "--seed", "7", "--num-inference-steps", "8"]
     args += ["--fps", "24", "--num-frames", "25", "--size", "320x192"]
+    args += ["--guidance-scale", "6", "--flow-shift", "10"]
     expected.update(fps=24, num_frames=25, resolution="256_16_9")
     if case == "i2v-url":
         args = ["image2video", "--image", "https://media.test/scene.png", *args]
@@ -132,7 +134,11 @@ def test_reject_nim_errors_before_dispatch(native, tmp_path):
     def forbidden(request):
         pytest.fail("Should not contact endpoint")
 
-    for args in (["--size", "100x200"], ["--video", str(orig), "--output", str(orig)]):
+    for args in (
+        ["--size", "100x200"],
+        ["--video", str(orig), "--output", str(orig)],
+        ["--extra-params", json.dumps({"guardrails": False})],
+    ):
         assert native(forbidden, "predict", "--prompt", "go", *args).exit_code == 2
     assert orig.read_bytes() == MP4
 

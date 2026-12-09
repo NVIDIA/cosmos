@@ -54,6 +54,8 @@ def test_openai_image_generations(t2i_cli, backend, limit):
 
     extra = ["--backend", backend] if backend else []
     extra += ["--max-sequence-length", limit] if limit else []
+    trtllm = backend == "trtllm.images.generations"
+    extra += [] if trtllm else ["--flow-shift", "10"]
     reply = call(
         serve,
         *extra,
@@ -67,6 +69,8 @@ def test_openai_image_generations(t2i_cli, backend, limit):
         "0",
         "--num-inference-steps",
         "35",
+        "--guidance-scale",
+        "6",
         "--negative-prompt",
         "blurry",
     )
@@ -76,6 +80,7 @@ def test_openai_image_generations(t2i_cli, backend, limit):
         "size": "832x480",
         "seed": 0,
         "num_inference_steps": 35,
+        "guidance_scale": 6.0,
         "negative_prompt": "blurry",
         "model": "edge",
         "response_format": "b64_json",
@@ -83,6 +88,8 @@ def test_openai_image_generations(t2i_cli, backend, limit):
     }
     if limit:
         expected["max_sequence_length"] = int(limit)
+    if not trtllm:
+        expected["flow_shift"] = 10.0
     if backend == "trtllm.images.generations":
         expected |= {
             "format": "png",
@@ -100,6 +107,16 @@ def test_openai_image_generations(t2i_cli, backend, limit):
     assert media["mime"] == "image/png" and output.read_bytes() == PNG
     assert media["request_id"] == "r1" and media["model"] == "served"
     assert media["effective"]["expanded_prompt"] == "a robot"
+
+
+def test_trtllm_rejects_flow_shift(t2i_cli):
+    call, output = t2i_cli
+    endpoint = ["--endpoint", "https://model.example/v1/images/generations", "--model", "edge"]
+    backend = ["--backend", "trtllm.images.generations"]
+    reply = call(forbidden, *backend, *endpoint, "--flow-shift", "3")
+    assert reply.exit_code == 2, reply.output
+    assert "--flow-shift" in json.loads(reply.stdout)["error"]["message"]
+    assert output.read_bytes() == b"previous"
 
 
 def test_nim_text2image(t2i_cli):
@@ -123,12 +140,15 @@ def test_nim_text2image(t2i_cli):
         "960x960",
         "--seed",
         "7",
+        "--guidance-scale",
+        "4",
     )
     assert reply.exit_code == 0, reply.output
     assert bodies == [
         {
             "prompt": "robot",
             "seed": 7,
+            "guidance_scale": 4.0,
             "model_mode": "text2image",
             "num_frames": 1,
             "resolution": "720_1_1",

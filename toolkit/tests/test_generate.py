@@ -109,6 +109,34 @@ def test_video_actions(invoke, tmp_path, monkeypatch, action, reference):
     assert reply.exit_code == 0, reply.output
 
 
+@pytest.mark.parametrize("command", ["predict", "transfer"])
+def test_guidance_flow_shift_and_extra_params(invoke, tmp_path, monkeypatch, command):
+    source = tmp_path / "scene.mp4"
+    source.write_bytes(b"scene")
+    args = ["generate", command, "--prompt", "tilt", "--video", str(source)]
+    args += ["--guidance-scale", "6", "--flow-shift", "10"]
+    extra = {"guardrails": False, "edge": {"control_path": "control_edge.mp4"}}
+    sent = []
+
+    def serve(req):
+        sent.append(req.content)
+        return httpx.Response(
+            200, content=b"\0\0\0\x18ftypisom", headers={"Content-Type": "video/mp4"}
+        )
+
+    mock_video_endpoint(monkeypatch, serve)
+    for invalid in ("[1]", '{"x": NaN}'):
+        assert invoke(*args, "--extra-params", invalid).exit_code == 2
+    assert not sent
+    reply = invoke(*args, "--extra-params", json.dumps(extra))
+    assert reply.exit_code == 0, reply.output
+    # Transfer's own options come first; the caller's entries replace them.
+    expected = {"resolution": "720", "edge": True} | extra if command == "transfer" else extra
+    form = {"guidance_scale": "6.0", "flow_shift": "10.0", "extra_params": json.dumps(expected)}
+    for name, value in form.items():
+        assert f'name="{name}"\r\n\r\n{value}\r\n'.encode() in sent[0]
+
+
 @pytest.mark.parametrize("action", ["predict", "transfer"])
 @pytest.mark.parametrize("mime", ["application/octet-stream", None, "video/mp4", "text/html"])
 @pytest.mark.parametrize("valid", [True, False])

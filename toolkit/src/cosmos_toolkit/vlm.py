@@ -43,6 +43,8 @@ class ChatInput(Empty):
     image: str | None = Field(None, min_length=1, description="Local image path or HTTP(S) URL")
     video: str | None = Field(None, min_length=1, description="Local video path or HTTP(S) URL")
     fps: PositiveInt | None = Field(None, description="Requested video sampling rate in frames/s")
+    max_tokens: PositiveInt | None = Field(None, description="Most tokens the answer may use")
+    seed: int | None = Field(None, description="Random seed for sampling")
     messages: list[dict[str, Any]] = Field(default_factory=list)
     tools: list[FunctionTool] = Field(default_factory=list)
 
@@ -163,6 +165,7 @@ class VlmClient:
             if not media.scheme(url):
                 blocks[index][tag]["url"] = media.resolve(url, tag.removesuffix("_url"), budget)
         body = {"model": settings.model, "messages": history}
+        body |= turn.model_dump(include={"max_tokens", "seed"}, exclude_none=True)
         if turn.tools:
             body["tools"] = [tool.model_dump(exclude_none=True) for tool in turn.tools]
         if turn.fps is not None:

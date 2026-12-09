@@ -11,6 +11,9 @@ from pydantic import Field, PositiveInt
 from .contracts import Empty, ToolkitError
 from .generate_http import check_status, openai_url
 
+GUIDANCE = "Classifier-free guidance scale"
+FLOW_SHIFT = "Flow-matching timestep shift (not a TensorRT-LLM request field)"
+
 
 class EditImage(Empty):
     image: str = Field(min_length=1)
@@ -27,6 +30,8 @@ class TextToImage(Empty):
     size: str | None = None
     seed: int | None = None
     num_inference_steps: PositiveInt | None = None
+    guidance_scale: float | None = Field(None, allow_inf_nan=False, description=GUIDANCE)
+    flow_shift: float | None = Field(None, allow_inf_nan=False, description=FLOW_SHIFT)
     negative_prompt: str | None = None
     max_sequence_length: PositiveInt | None = Field(
         None, description="Prompt token limit; trtllm.images.generations sends 4096 by default"

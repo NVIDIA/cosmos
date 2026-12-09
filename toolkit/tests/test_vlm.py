@@ -127,6 +127,14 @@ def test_video_inputs(backend, read_timeouts, invoke, tmp_path, local, profile, 
     assert backend[0]["model"] == "video-model" and read_timeouts == [300]
 
 
+def test_token_budget_and_seed_reach_the_request(backend, invoke):
+    reply = invoke("vlm", "--prompt", "caption", "--max-tokens", "4096", "--seed", "0")
+    assert reply.exit_code == 0, reply.output
+    assert backend[0]["max_tokens"] == 4096 and backend[0]["seed"] == 0
+    assert invoke("vlm", "--prompt", "caption", "--max-tokens", "0").exit_code == 2
+    assert len(backend) == 1
+
+
 def test_default_profile_rejects_explicit_video_fps_before_sending(backend, invoke):
     result = invoke("vlm", "--video", "https://media.example/clip.mp4", "--fps", "4")
     error = json.loads(result.stdout)["error"]

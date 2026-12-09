@@ -25,6 +25,8 @@ from .async_video import open_video
 from .contracts import Action, Context, Empty, Tool, ToolkitError
 from .generate_http import check_status, endpoint_headers
 from .image_edits import (
+    FLOW_SHIFT,
+    GUIDANCE,
     EditImage,
     TextToImage,
     edit_response,
@@ -88,8 +90,21 @@ class VideoInput(Empty):
     seed: int | None = None
     num_frames: PositiveInt | None = None
     num_inference_steps: PositiveInt | None = None
+    guidance_scale: float | None = Field(None, allow_inf_nan=False, description=GUIDANCE)
+    flow_shift: float | None = Field(None, allow_inf_nan=False, description=FLOW_SHIFT)
     size: str | None = None
     negative_prompt: str | None = None
+    extra_params: dict[str, Any] | None = Field(
+        None,
+        description="Model-specific options as a JSON object, sent as extra_params (not on nim)",
+    )
+
+    @field_validator("extra_params")
+    @classmethod
+    def finite_numbers(cls, value):
+        if value is not None:
+            json.dumps(value, allow_nan=False)
+        return value
 
 
 class ImageToVideo(VideoInput):
@@ -141,8 +156,10 @@ async def mp4_chunks(response: httpx.Response) -> AsyncIterator[bytes]:
 
 @asynccontextmanager
 async def video_request(ctx, inputs, settings):
-    fields = inputs.model_dump(include=set(VideoInput.model_fields) - {"output"}, exclude_none=True)
+    sent = set(VideoInput.model_fields) - {"output", "extra_params"}
+    fields = inputs.model_dump(include=sent, exclude_none=True)
     fields["model"] = settings.model
+    extra = dict(inputs.extra_params or {})
     with ExitStack() as stack:
         refs = {}
         if isinstance(inputs, ImageToVideo):
@@ -159,7 +176,9 @@ async def video_request(ctx, inputs, settings):
                 fields["control_type"] = inputs.control
             else:
                 options[inputs.control] = True
-            fields["extra_params"] = json.dumps(options)
+            extra = options | extra
+        if extra:
+            fields["extra_params"] = json.dumps(extra)
         files = {}
         for field, (source, kind) in refs.items():
             path = await source_file(ctx, source, kind)
@@ -239,7 +258,15 @@ async def image_edit(ctx: Context, inputs: EditImage, settings: Settings) -> Gen
 
 def nim_image_payload(inputs: TextToImage) -> dict[str, Any]:
     body = inputs.model_dump(
-        include={"prompt", "seed", "num_inference_steps", "negative_prompt"}, exclude_none=True
+        include={
+            "prompt",
+            "seed",
+            "num_inference_steps",
+            "guidance_scale",
+            "flow_shift",
+            "negative_prompt",
+        },
+        exclude_none=True,
     )
     # Same mode and frame count as the Cosmos3 NIM cookbook's t2i.py client.
     body.update(model_mode="text2image", num_frames=1)
@@ -251,6 +278,9 @@ def nim_image_payload(inputs: TextToImage) -> dict[str, Any]:
 async def text_to_image(ctx: Context, inputs: TextToImage, settings: Settings) -> Generated:
     if settings.backend not in (None, "nim", *IMAGE_GENERATIONS):
         raise ToolkitError("invalid_input", "Text-to-image requires an image generation backend", 2)
+    if settings.backend == "trtllm.images.generations" and inputs.flow_shift is not None:
+        # TensorRT-LLM takes the checkpoint's flow schedule and rejects the field with HTTP 422.
+        raise ToolkitError("invalid_input", "TensorRT-LLM takes no --flow-shift", 2)
     try:
         headers = endpoint_headers("application/json", settings.api_key)
         async with httpx.AsyncClient(timeout=None, headers=headers) as client:
@@ -282,6 +312,8 @@ async def text_to_image(ctx: Context, inputs: TextToImage, settings: Settings) -
 
 
 async def nim_video_payload(ctx, inputs, settings):
+    if inputs.extra_params:
+        raise ToolkitError("invalid_input", "The nim backend takes no --extra-params", 2)
     body = inputs.model_dump(
         include={
             "prompt",
@@ -289,6 +321,8 @@ async def nim_video_payload(ctx, inputs, settings):
             "seed",
             "num_frames",
             "num_inference_steps",
+            "guidance_scale",
+            "flow_shift",
             "negative_prompt",
         },
         exclude_none=True,

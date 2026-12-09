@@ -83,6 +83,14 @@ cosmos generate text2image --backend openai.images.generations --endpoint "$IMAG
   --model "$IMAGE_MODEL" --prompt "A robot drapes a cloth over a chair." --size 832x480 --output robot.png
 ```
 
+`--guidance-scale` and `--flow-shift` override the server's sampling defaults. TensorRT-LLM
+takes flow shift from the checkpoint: `trtllm.images.generations` rejects `--flow-shift`, and
+its video routes answer HTTP 422. Video actions also take `--extra-params`, a JSON object sent
+as the `extra_params` form field for model-specific options, for example
+`--extra-params '{"use_resolution_template": false}'`. Transfer adds its `resolution` and
+control options; entries you pass replace them, as in `{"edge": {"control_path": ...}}`.
+The nim backend rejects `--extra-params`.
+
 All Generate actions share the configured endpoint, backend and model. Set the video deployment as the default and override the editing deployment on individual calls. If the deployments use different credentials, set `COSMOS_GENERATE_API_KEY` for each command. In `config.json`, `settings.generate.api_key` accepts `{"env": "MODEL_KEY"}` or `{"file": "/run/secrets/model-key"}`.
 
 ### Native NIM generation
@@ -216,6 +224,10 @@ from the backend's `effective` object. Omitted values are null and named in
 `effective.not_reported`. In live tests with both local and HTTPS video, neither vLLM nor
 Cosmos Reasoner NIM returned these observations. On those deployments, `effective.frame_count`,
 `effective.fps`, and `effective.timestamps` were all `null`.
+
+`--max-tokens` caps the answer length. `--seed` fixes the sampling seed on backends that
+honor it, such as vLLM. Without it, the same request can return a different answer; with it,
+answers can still differ when the server batches concurrent requests.
 
 Pass OpenAI function definitions with `--tools` on every turn that can request tools. Tool-only replies return `answer: null` and calls with an ID, name and JSON arguments.
 Append the assistant turn and matching tool results to `--messages`; repeat the backend and sampling flags.
