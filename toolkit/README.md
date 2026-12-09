@@ -146,6 +146,11 @@ from the backend's `effective` object. Omitted values are null and named in
 Cosmos Reasoner NIM returned these observations. On those deployments, `effective.frame_count`,
 `effective.fps`, and `effective.timestamps` were all `null`.
 
+Pass OpenAI function definitions with `--tools` on every turn that can request tools. Tool-only replies return `answer: null` and calls with an ID, name and JSON arguments.
+Append the assistant turn and matching tool results to `--messages`; repeat the backend and sampling flags.
+Only user `image_url.url` and `video_url.url` fields resolve local paths. URI support in history (including HTTP(S), `data:`, `file://`, `s3://`) depends on the backend.
+The `--image` and `--video` flags reject `file://` and `s3://` with exit 2.
+
 ## Agent guide
 
 The `guide` plugin replaces the echo demo with an offline guide for agents. Install
