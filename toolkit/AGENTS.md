@@ -5,6 +5,7 @@ Keep its package, tests, example plugins, catalog and usage guide here.
 
 - CLI: `cosmos`; Python package: `cosmos_toolkit`; distribution: `cosmos-toolkit`.
 - Built-in management and external tools use the same `Tool`/`Action` contract and dispatcher.
+- Keep clients for built-in model commands in the core package. Put model deployment and workflows in plugins or Cosmos Framework.
 - Discovery and catalog browsing must not import external plugin code.
 - Keep management available beside broken external imports and tool-specific settings.
 - Regenerate `catalog.json` after manifest changes; see `README.md`.

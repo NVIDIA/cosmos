@@ -6,6 +6,8 @@
 A small Python plugin core with one typed command interface for humans and agents.
 The `plugin` manager is itself a `Tool`: built-in and external commands share schema
 validation, settings resolution, async execution, JSON results and errors.
+The built-in `generate` command calls model endpoints through clients in the core package.
+Model deployment and workflow definitions belong in plugins or Cosmos Framework.
 
 Requires Python 3.11+ and Linux or macOS (management writes use POSIX file locks).
 The core includes single-turn VLM chat for the CLI and for registered tools.
@@ -61,6 +63,18 @@ For edge or blur, the model derives the control from the source. For WSM, add `-
 
 Set `COSMOS_GENERATE_VIDEO_URL_MODE=reference` to pass HTTPS source URLs to vLLM-Omni via `video_reference`.
 Use `--video-url-mode upload` (default) for client-only URLs. Local files and WSM control clips always upload.
+
+To edit a local or HTTPS image, configure an editing model and its full
+`/v1/images/edits` endpoint. The action defaults to the image edits protocol.
+
+```bash
+cosmos generate image-edit --backend openai.images.edits --endpoint "$EDIT_ENDPOINT" --model "$EDIT_MODEL" \
+  --image photo.jpg --prompt "Turn the background blue." --output edited.png
+cosmos generate image2video --backend openai.video.sync --endpoint "$VIDEO_ENDPOINT" --model "$VIDEO_MODEL" \
+  --image edited.png --prompt "The camera moves forward." --output scene.mp4
+```
+
+All Generate actions share the configured endpoint, backend and model. Set the video deployment as the default and override the editing deployment on individual calls. If the deployments use different credentials, set `COSMOS_GENERATE_API_KEY` for each command. In `config.json`, `settings.generate.api_key` accepts `{"env": "MODEL_KEY"}` or `{"file": "/run/secrets/model-key"}`.
 
 ## Harness skill
 
