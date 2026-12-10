@@ -69,13 +69,15 @@ libraries and a CUDA-compatible GPU allocation. Set `FRAMEWORK_DIR` to that
 checkout. If you already use its training environment, reuse it. For an
 inference-only environment, follow [setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/docs/setup.md) and run:
 
+> **Skill note (not in the source):** the source installs `--group cu130 --extra guardrail` only. At the cosmos-framework revision this skill pins, `python -m cosmos_framework.scripts.inference` imports `wandb` (through `cosmos_framework/runtime/profiling/allocator_stats.py`), which only the `train` extra installs, so that install stops with `ModuleNotFoundError: No module named 'wandb'`. This skill adds `--extra train`.
+
 ```bash
 cd "$FRAMEWORK_DIR"
 git lfs install --local
 export UV_CACHE_DIR="${UV_CACHE_DIR:-$FRAMEWORK_DIR/.uv-cache}"
 mkdir -p "$UV_CACHE_DIR"
 uvx --from 'uv==0.11.29' uv lock --check
-uvx --from 'uv==0.11.29' uv sync --locked --group cu130 --extra guardrail
+uvx --from 'uv==0.11.29' uv sync --locked --group cu130 --extra train --extra guardrail
 source .venv/bin/activate
 export COSMOS_INTERNAL=0 COSMOS_TRAINING=0
 python -m cosmos_framework.scripts.inference --help

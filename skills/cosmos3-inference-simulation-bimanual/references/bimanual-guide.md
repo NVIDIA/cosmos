@@ -26,6 +26,8 @@ For the complete input contract and troubleshooting guidance, use the
 
 From a dedicated checkout of the public repository:
 
+> **Skill note (not in the source):** the source installs `--group cu130 --extra guardrail` only. At the cosmos-framework revision this skill pins, `python -m cosmos_framework.scripts.inference` imports `wandb` (through `cosmos_framework/runtime/profiling/allocator_stats.py`), which only the `train` extra installs, so that install stops with `ModuleNotFoundError: No module named 'wandb'`. This skill adds `--extra train`.
+
 ```bash
 git clone https://github.com/NVIDIA/cosmos-framework.git
 cd cosmos-framework
@@ -33,7 +35,7 @@ git checkout 2af37d506d47d9d8b6652ef174afffeda5cf316a  # cosmos-framework revisi
 git lfs install --local
 export UV_CACHE_DIR="${UV_CACHE_DIR:-$PWD/.uv-cache}"
 uvx --from 'uv==0.11.29' uv lock --check
-uvx --from 'uv==0.11.29' uv sync --locked --group cu130 --extra guardrail
+uvx --from 'uv==0.11.29' uv sync --locked --group cu130 --extra train --extra guardrail
 source .venv/bin/activate
 export COSMOS_INTERNAL=0 COSMOS_TRAINING=0
 ```
