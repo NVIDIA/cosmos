@@ -17,7 +17,6 @@ dependencies = ["click>=8.1,<9", "httpx>=0.27,<1", "packaging>=24,<27", "pydanti
 cosmos = "cosmos_toolkit.cli:main"
 
 [project.optional-dependencies]
-traces = ["nemo-relay==0.11.3"]
 dev = ["pytest>=8,<10", "ruff>=0.9,<1"]
 
 [tool.hatch.build.targets.wheel]
@@ -27,7 +26,7 @@ packages = ["src/cosmos_toolkit"]
 "skills/cosmos/SKILL.md" = "cosmos_toolkit/assets/cosmos/SKILL.md"
 
 [tool.hatch.build.targets.sdist]
-include = ["/src", "/tests", "/examples", "/skills", "/docs", "/catalog.json", "/README.md", "/LICENSE"]
+include = ["/src", "/tests", "/examples", "/plugins", "/skills", "/docs", "/catalog.json", "/README.md", "/LICENSE"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

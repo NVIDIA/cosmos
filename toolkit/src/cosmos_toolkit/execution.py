@@ -51,7 +51,9 @@ class Execution:
 
         written = self.store.observe(self.job.job_id, kind, public(data), record_id)
         if written:
-            self.trace.event("observation")  # Arbitrary observation content is never telemetry.
+            self.trace.event(
+                "observation", record_type=kind
+            )  # Arbitrary observation content is never telemetry.
         return written
 
     def dispatch(self, backend_request_id: str | None = None) -> None:

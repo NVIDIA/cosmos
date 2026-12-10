@@ -202,18 +202,9 @@ def test_execution_timeout_differs_from_wait(disk, runtime, invoke, remote, stat
     assert job.error["code"] == "timeout"
 
 
-def test_trace_has_metadata_only_and_exporter_failure_isolated(disk, runtime, invoke, monkeypatch):
-    monkeypatch.setenv("COSMOS_RELAY_CONFIG", "/missing/relay-config.toml")
-    record = payload(invoke("echo", "--text", "private-prompt"))["job"]
-    text = (runtime.home / "traces" / (record["job_id"] + ".jsonl")).read_text()
-    assert "private-prompt" not in text
-    events = [json.loads(line) for line in text.splitlines()]
-    assert events[0]["event"] == "job_submitted"
-    assert events[1]["event"] == "job_start"
-    assert events[-1]["event"] == "job_end"
-    assert all(
-        e["job_id"] == record["job_id"] and e["trace_id"] == record["trace_id"] for e in events
-    )
+def test_no_exporter_creates_no_trace_files(disk, runtime, invoke):
+    payload(invoke("echo", "--text", "private-prompt"))
+    assert not (runtime.home / "traces").exists()
 
 
 def test_cancel_other_host_never_signals(runtime, monkeypatch):

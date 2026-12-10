@@ -8,7 +8,7 @@ The `plugin` manager is itself a `Tool`: built-in and external commands share sc
 validation, settings resolution, async execution, JSON results and errors.
 
 Requires Python 3.11+ and Linux or macOS (management writes use POSIX file locks).
-It includes durable SQLite jobs, retained call traces and CLI harness onboarding.
+It includes durable SQLite jobs, optional trace exporters and CLI harness onboarding.
 Model clients, model deployment and workflow definitions remain outside the core.
 See [agent integration](docs/agent-integration.md) for setup, recovery and NeMo Relay.
 
@@ -331,7 +331,7 @@ locks, catalog generation and drift, HTTPS redirects/cache fallback, and pinned
 installation commands. They use temporary homes and mocked HTTP, not a live
 catalog. The guide plugin is also exercised through discovery, schemas and the dispatcher.
 Recovery tests exercise actual detached processes, killed runners, cancellation,
-concurrent writes, retained traces and isolated harness setup. See the
+concurrent writes, optional exporter telemetry and isolated harness setup. See the
 [execution contract](docs/agent-integration.md#durable-calls) before writing remote tools.
 
 Source is licensed under [OpenMDW-1.1](LICENSE), matching the monorepo.

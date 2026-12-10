@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: OpenMDW-1.1
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "cosmos-traces"
+version = "0.1.0"
+description = "Optional NeMo Relay exporter for Cosmos job metadata"
+requires-python = ">=3.11"
+license = "LicenseRef-OpenMDW-1.1"
+dependencies = ["cosmos-toolkit>=0.1,<0.2", "nemo-relay==0.11.3"]
+
+[project.entry-points."cosmos_toolkit.exporters"]
+relay = "cosmos_traces:RelayExporter"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/cosmos_traces"]

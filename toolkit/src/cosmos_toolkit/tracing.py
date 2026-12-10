@@ -1,96 +1,109 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: OpenMDW-1.1
-"""Metadata-only retained traces, with an optional NeMo Relay export boundary."""
+"""Optional, metadata-only exporter hook. Core owns no telemetry files or SDK."""
 
 from __future__ import annotations
 
-import asyncio
-import json
+import atexit
 import logging
-import os
+import queue
+import threading
 import time
-from contextvars import ContextVar
-from pathlib import Path
+from importlib import metadata
 from typing import Any
 
 from .jobs import Job
 
 logger = logging.getLogger(__name__)
-_ACTIVE_RELAY: ContextVar[Any] = ContextVar("cosmos_relay", default=None)
+_queue: queue.Queue = queue.Queue(maxsize=1024)
+_instances: dict[str, Any] = {}
+_lock = threading.Lock()
+_thread: threading.Thread | None = None
+
+
+def _work() -> None:
+    while True:
+        entries, event, barrier = _queue.get()
+        try:
+            if barrier is not None:
+                for key, exporter in list(_instances.items()):
+                    if exporter is not None:
+                        try:
+                            getattr(exporter, "close" if event else "flush", lambda: None)()
+                            if event:
+                                _instances[key] = None
+                        except Exception as exc:
+                            logger.warning("Trace exporter flush failed (%s)", type(exc).__name__)
+                barrier.set()
+                continue
+            for entry in entries:
+                key = entry.name + ":" + entry.value
+                try:
+                    if key not in _instances:
+                        _instances[key] = None  # A broken import logs once per process.
+                        _instances[key] = entry.load()()
+                    exporter = _instances[key]
+                    if exporter is not None:
+                        exporter.export(dict(event))
+                except Exception as exc:
+                    logger.warning("Trace exporter failed (%s)", type(exc).__name__)
+        finally:
+            _queue.task_done()
+
+
+def flush_exporters(timeout: float = 1, *, close: bool = False) -> bool:
+    """Bound process-exit flushing; a slow exporter never owns the caller's deadline."""
+    if _thread is None:
+        return True
+    barrier = threading.Event()
+    try:
+        _queue.put_nowait(((), close, barrier))
+    except queue.Full:
+        return False
+    return barrier.wait(timeout)
+
+
+atexit.register(flush_exporters, close=True)
 
 
 class Trace:
-    def __init__(self, home: Path, job: Job):
-        self.path = home / "traces" / f"{job.job_id}.jsonl"
+    def __init__(self, home, job: Job):
+        try:
+            self.entries = tuple(metadata.entry_points(group="cosmos_toolkit.exporters"))
+        except Exception as exc:
+            logger.warning("Trace exporter discovery failed (%s)", type(exc).__name__)
+            self.entries = ()
         self.metadata = {
             "job_id": job.job_id,
             "parent_id": job.parent_id,
             "trace_id": job.trace_id,
             "tool": job.type,
         }
-        self.relay: Any = None
-        self.handle: Any = None
-        self.activation: Any = None
-        self.token: Any = None
 
     def event(self, name: str, **safe: Any) -> None:
-        # Values are supplied by the execution boundary, never raw plugin payloads.
+        if not self.entries:
+            return
+        global _thread
+        with _lock:
+            if _thread is None:
+                _thread = threading.Thread(target=_work, name="cosmos-exporters", daemon=True)
+                _thread.start()
+        if "record_type" in safe and safe["record_type"] not in {
+            "dispatch",
+            "backend_request",
+            "progress",
+            "model_request",
+            "tool_call",
+        }:
+            safe["record_type"] = "custom"
         event = {**self.metadata, "event": name, "timestamp": time.time(), **safe}
         try:
-            self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            descriptor = os.open(self.path, os.O_CREAT | os.O_WRONLY | os.O_APPEND, 0o600)
-            with os.fdopen(descriptor, "a") as stream:
-                stream.write(json.dumps(event) + "\n")
-                stream.flush()
-                os.fsync(stream.fileno())
-        except Exception as exc:
-            logger.warning("Local trace retention degraded (%s)", type(exc).__name__)
-        if self.handle is not None:
-            try:
-                self.relay.scope.event(name, handle=self.handle, data=event)
-            except Exception as exc:
-                logger.warning("Relay observation export failed (%s)", type(exc).__name__)
+            _queue.put_nowait((self.entries, event, None))
+        except queue.Full:
+            logger.warning("Trace exporter queue full; metadata event dropped")
 
     async def start(self) -> None:
         self.event("job_start")
-        config = os.environ.get("COSMOS_RELAY_CONFIG")
-        if not config:
-            return
-        try:
-            if not Path(config).is_file():
-                raise FileNotFoundError(config)
-            import nemo_relay
-
-            self.relay = nemo_relay
-            if _ACTIVE_RELAY.get() is None:
-                self.activation = nemo_relay.plugin.activate({}, config)
-                await asyncio.wait_for(self.activation.__aenter__(), timeout=2)
-                self.token = _ACTIVE_RELAY.set(nemo_relay)
-            self.handle = nemo_relay.scope.push(
-                self.metadata["tool"],
-                nemo_relay.ScopeType.Tool,
-                data=self.metadata,
-                metadata=self.metadata,
-            )
-        except Exception as exc:
-            logger.warning(
-                "Relay tracing unavailable (%s); local traces retained", type(exc).__name__
-            )
 
     async def end(self, status: str) -> None:
         self.event("job_end", status=status)
-        try:
-            if self.handle is not None:
-                self.relay.scope.pop(self.handle, metadata={"status": status})
-            if self.activation is not None:
-                await asyncio.wait_for(self.relay.subscribers.flush_async(), timeout=1)
-        except Exception as exc:
-            logger.warning("Relay trace completion failed (%s)", type(exc).__name__)
-        finally:
-            if self.token is not None:
-                _ACTIVE_RELAY.reset(self.token)
-            if self.activation is not None:
-                try:
-                    await asyncio.wait_for(self.activation.__aexit__(None, None, None), timeout=1)
-                except Exception as exc:
-                    logger.warning("Relay shutdown failed (%s)", type(exc).__name__)

@@ -150,23 +150,26 @@ terminal and cancellation races. Atomic tool calls cannot resume. Workflow resum
 workflow implementation that can reuse completed steps. `jobs cancel --force ID`
 records `unknown` for an unreachable runner without signalling a foreign process.
 
-## Retained traces and NeMo Relay
+## Optional trace exporters
 
-Every executed call writes metadata-only JSONL under
-`COSMOS_HOME/traces/<job_id>.jsonl`. Events carry job/parent/trace IDs,
-tool, time and status. Inputs, outputs, prompts, exception text and media are not
-sent to telemetry. Job facts separately retain inputs, redacted settings, outputs
-and backend IDs for recovery; protect the Cosmos home accordingly.
+Core sends metadata to installed `cosmos_toolkit.exporters` entry points. Each
+entry point loads a zero-argument class implementing `export(event)` and optionally
+`flush()`. Events include `job_submitted`, `job_start`, `job_end` and `observation`;
+their metadata carries job/parent/trace IDs, tool, time, status and an allowlisted
+observation type. User inputs, outputs, prompts, observation bodies and media are
+excluded. With no exporter installed, core emits no telemetry and creates no trace
+files. Durable call facts remain in SQLite.
 
-Enable NeMo Relay in the same persistent environment:
+Exporter loading and execution run on a bounded daemon queue, outside the action
+and its deadline. Import, export and flush errors are logged without changing the
+job. A full queue logs dropped events. Process-exit flushing is bounded to one
+second; telemetry is best effort, while job facts are authoritative.
 
-```bash
-uv pip install 'nemo-relay==0.11.3'
-export COSMOS_RELAY_CONFIG=/absolute/path/to/relay.toml
-```
-
-Alternatively install the toolkit's `traces` extra. The published SDK is pinned;
-its main-branch documentation may describe a newer version. Example `relay.toml`:
+The separate [cosmos-traces package](../plugins/traces/pyproject.toml) provides the
+NeMo Relay exporter and owns its SDK dependency. Install it into the persistent
+CLI environment, for example with `uv pip install --python /path/to/cosmos-python
+/path/to/cosmos/toolkit/plugins/traces`. Set `COSMOS_RELAY_CONFIG` to a Relay
+configuration file. A private ATOF file sink can retain metadata across calls:
 
 ```toml
 version = 1
@@ -185,27 +188,18 @@ filename = "cosmos.atof.jsonl"
 mode = "append"
 ```
 
-Create the sink directory with private permissions. Relay also merges system
-configuration; inspect it if other exporters or plugins activate. The SDK receives
-only allowlisted metadata even when its full-payload setting is enabled. Nested
-calls share Relay scope hierarchy; detached processes correlate through the
-Cosmos trace/job/parent IDs in span metadata. OTLP destinations and additional
-exporters are configured through Relay's own supported configuration.
-
-Exporter initialization/flush failures are logged and leave job results unchanged;
-local metadata traces continue. Export waits are bounded. Local trace write
-failures also log degraded coverage; they cannot fail an otherwise successful
-call. A killed process can leave an open Relay scope: the durable `unknown` job
-is authoritative. Files append across calls and are retained until
-explicitly archived/deleted; automatic rotation and a retention policy are not
-implemented. Local trace files are independent of Relay availability.
+Relay owns sinks, retention/rotation and OTLP configuration, including inherited
+system settings. Protect local sinks and set their retention policy explicitly.
+Nested calls use explicit parent handles and separate scope contexts. A killed
+runner can leave an open scope; inspect the durable job for its recovered status.
+No exporter or optional SDK is imported on the no-exporter path.
 
 ## Verification and limits
 
 Tests use temporary Cosmos/harness homes and real subprocesses.
 They cover idempotency races, terminal and runner/cancel races, duplicate
 observations, detached execution, shell exit, killed runners, cancel confirmation,
-execution versus wait deadlines, retained parent/child traces, settings snapshots,
+execution versus wait deadlines, parent/child trace correlation, settings snapshots,
 secret references, exporter failures and setup preservation/rollback. Packaging
 must include the onboarding skill. No test downloads model weights.
 

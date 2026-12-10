@@ -13,4 +13,4 @@ Keep its package, tests, example plugins, catalog and usage guide here.
 - Run the lint, formatting, tests and packaging commands in `README.md` before reporting completion.
 - Source files use NVIDIA copyright and `SPDX-License-Identifier: OpenMDW-1.1`.
 - Keep model clients and model deployment in plugins or Cosmos Framework.
-- Durable calls, metadata-only tracing and CLI harness onboarding extend the shared dispatcher.
+- Durable calls, optional metadata exporter hooks and CLI harness onboarding extend the shared dispatcher.

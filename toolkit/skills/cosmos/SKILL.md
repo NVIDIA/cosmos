@@ -37,8 +37,9 @@ Keep arguments in argv arrays; serialize user content into one `--json` argument
    Reusing an idempotency key reattaches without dispatching again. Atomic calls
    cannot resume; workflow-level resume is deferred to the workflow implementation.
 6. Report observed status, output file locations, and any unresolved blockers.
-   Traces are under `COSMOS_HOME/traces`; they contain metadata, not user media or
-   prompts. Optional NeMo Relay export uses `COSMOS_RELAY_CONFIG` and the traces extra.
+   Tracing is optional: install a `cosmos_toolkit.exporters` plugin to export metadata.
+   The separate `cosmos-traces` plugin uses `COSMOS_RELAY_CONFIG`; core writes no
+   trace files when no exporter is installed.
 
 Keep onboarding small: per-tool help and schemas are authoritative. Optional
 `cosmos guide` provides general recipe links; never require it for tool discovery.
