@@ -81,7 +81,7 @@ async def edited_bytes(data):
 async def edit_response(ctx, client, settings, path, inputs):
     fields = inputs.model_dump(exclude={"image", "output"}, exclude_none=True)
     fields.update(model=settings.model, response_format="b64_json", n=1)
-    if inputs.size:
+    if inputs.size is not None:
         fields["size"] = pixels(inputs.size)
     with path.open("rb") as stream:
         ctx.backend_request()
@@ -95,7 +95,7 @@ async def edit_response(ctx, client, settings, path, inputs):
 async def generation_response(ctx, client, settings, inputs):
     body = inputs.model_dump(exclude={"output"}, exclude_none=True)
     body.update(model=settings.model, response_format="b64_json", n=1)
-    if inputs.size:
+    if inputs.size is not None:
         body["size"] = pixels(inputs.size)
     if settings.backend == "trtllm.images.generations":
         # TensorRT-LLM runs video mode on this route unless output_type selects its image path.

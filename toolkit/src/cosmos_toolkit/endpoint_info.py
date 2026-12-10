@@ -15,22 +15,27 @@ from pydantic import SecretStr
 from .contracts import Context, ToolkitError
 from .generate_http import endpoint_headers
 
-# Generate actions each Cosmos3 checkpoint serves, from the generate-media recipe
-# (skills/cosmos3-inference-generate-media). No Cosmos3 checkpoint edits images: vLLM-Omni
-# serves the edit route and fails inside it (HTTP 500). Unlisted actions are tried as before.
+# Generate actions each Cosmos3 checkpoint supports, from the workflow table and example
+# checkpoints in docs/reference/models.md; Edge predicts from text only. Edge text-to-image
+# stays unlisted: models.md marks it unsupported, but the generate-media recipe runs it.
+# No Cosmos3 checkpoint edits images: vLLM-Omni serves the edit route and fails inside it
+# (HTTP 500). Unlisted actions are tried as before.
 _COSMOS3 = {
-    "nano": ("text2image", "predict", "image2video"),
-    "super": ("text2image", "predict", "image2video"),
+    "nano": ("text2image", "predict", "image2video", "transfer"),
+    "super": ("text2image", "predict", "image2video", "transfer"),
+    "edge": ("predict", "image2video"),
+    "super-text2image": ("text2image",),
     "super-text2image-4step": ("text2image",),
+    "super-image2video": ("image2video",),
     "super-image2video-4step": ("image2video",),
-    "edge": ("text2image",),
 }
 _RECORDED = ("name", "version", "model", "served", "max_model_len", "revision")
 
 
 def capabilities(model: str | None) -> dict[str, bool]:
     """Known generate actions of a served model ID: True documented, False impossible."""
-    match = re.fullmatch(r"(?:.*/)?cosmos-?3(?:-(.+?))?(?:-fp8)?", model or "", re.IGNORECASE)
+    # The name is the last path segment: /data/cosmos3-eval/Qwen-Image-Edit is not Cosmos3.
+    match = re.fullmatch(r"(?:.*/)?cosmos-?3(?:-([^/]+?))?(?:-fp8)?", model or "", re.IGNORECASE)
     if not match:
         return {}
     modes = _COSMOS3.get((match[1] or "").lower(), ())
@@ -56,8 +61,8 @@ def _urls(endpoint: object) -> tuple[httpx.URL, httpx.URL]:
     return root, root.copy_with(path=prefix + "/v1")
 
 
-async def _json(client: httpx.AsyncClient, url: str) -> Any:
-    response = await client.get(url)
+def _body(response: httpx.Response) -> Any:
+    """The JSON a metadata route answered, or None."""
     if not response.is_success:
         return None
     try:
@@ -66,14 +71,32 @@ async def _json(client: httpx.AsyncClient, url: str) -> Any:
         return None
 
 
+async def _get(client: httpx.AsyncClient, url: str) -> Any:
+    """A later metadata route: if it fails, what the earlier routes said still stands."""
+    try:
+        return _body(await client.get(url))
+    except httpx.RequestError:
+        return None
+
+
+def _text(value: Any) -> str | None:
+    return value if isinstance(value, str) else None
+
+
 async def describe(
     endpoint: object, api_key: SecretStr | None, model: str | None, *, timeout: float = 5.0
 ) -> dict[str, Any]:
-    """Read /v1/models, then a NIM's /v1/metadata and /v1/version, or vLLM's /version."""
+    """Read /v1/models, then vLLM's /version, or a NIM's /v1/metadata and /v1/version.
+
+    Pass model=None when requests name no model (the nim backend): one listed model is then
+    the one served. The server's name is the owned_by of its models, or nim.
+    """
     root, base = _urls(endpoint)
+    host = str(root).rstrip("/")
     info: dict[str, Any] = {
         "url": str(root.copy_with(userinfo=b"")).rstrip("/"),
         "reachable": True,
+        "key_rejected": False,
         "name": None,
         "version": None,
         "model": model,
@@ -81,49 +104,65 @@ async def describe(
         "served": None,
         "max_model_len": None,
         "revision": None,
+        "model_type": None,
+        "inference_endpoint": None,
     }
     headers = endpoint_headers("application/json", api_key)
     async with httpx.AsyncClient(timeout=timeout, headers=headers) as client:
         try:
-            listed = await _json(client, f"{base}/models")
-            metadata = await _json(client, f"{base}/metadata")
-            if isinstance(metadata, dict):
-                info["name"] = "nim"
-                version = await _json(client, f"{base}/version")
-            else:
-                version = await _json(client, f"{str(root).rstrip('/')}/version")
+            response = await client.get(f"{base}/models")
         except (httpx.ConnectError, httpx.ConnectTimeout):
             info["reachable"] = False
             return info
         except httpx.RequestError:
             info["reachable"] = None
             return info
-    entries = listed.get("data") if isinstance(listed, dict) else None
-    entries = [e for e in entries if isinstance(e, dict)] if isinstance(entries, list) else []
-    ids = [e["id"] for e in entries if isinstance(e.get("id"), str)]
-    if ids:
-        info["models"] = ids
-        if model is None and len(ids) == 1:
-            # The NIM backend leaves the model to the server; one listed model is the one served.
-            info["model"] = ids[0]
-        info["served"] = info["model"] in ids
-    entry = next((e for e in entries if e.get("id") == info["model"]), {})
+        if response.status_code in (401, 403):
+            info["key_rejected"] = True
+            return info
+        listed = _body(response)
+        entries = listed.get("data") if isinstance(listed, dict) else None
+        entries = [e for e in entries if isinstance(e, dict)] if isinstance(entries, list) else []
+        ids = [e["id"] for e in entries if isinstance(e.get("id"), str)]
+        if ids:
+            info["models"] = ids
+            if model is None and len(ids) == 1:
+                info["model"] = ids[0]
+            if info["model"] is not None:
+                info["served"] = info["model"] in ids
+        found = [e for e in entries if info["model"] and e.get("id") == info["model"]]
+        entry = found[0] if found else {}
+        info["name"] = _text((entry or (entries[0] if entries else {})).get("owned_by"))
+        if info["name"] == "vllm":
+            version = await _get(client, f"{host}/version")
+        else:
+            metadata = await _get(client, f"{base}/metadata")
+            if isinstance(metadata, dict):
+                info["name"] = "nim"
+                info["model_type"] = _text(metadata.get("model_type"))
+                info["inference_endpoint"] = _text(metadata.get("inference_endpoint"))
+                version = await _get(client, f"{base}/version")
+            else:
+                version = await _get(client, f"{host}/version")
     if isinstance(entry.get("max_model_len"), int):
         info["max_model_len"] = entry["max_model_len"]
     snapshot = re.search(r"/snapshots/([0-9a-f]{40})", str(entry.get("root") or ""))
     info["revision"] = snapshot[1] if snapshot else None
     if isinstance(version, dict):
-        found = version.get("version") or version.get("release")
-        info["version"] = found if isinstance(found, str) else None
-        info["name"] = info["name"] or ("vllm" if info["version"] else None)
-    if info["name"] is None and any(e.get("owned_by") == "vllm" for e in entries):
-        info["name"] = "vllm"
+        info["version"] = _text(version.get("version") or version.get("release"))
     return info
 
 
 async def record(ctx: Context, endpoint: object, api_key: SecretStr | None, model: str | None):
-    """Store in the job what the endpoint says it runs, so a result names its server."""
-    info = await describe(endpoint, api_key, model)
+    """Store in the job what the endpoint says it runs, so a result names its server.
+
+    Best-effort: a metadata failure never fails the job; the request itself reports a bad
+    endpoint.
+    """
+    try:
+        info = await describe(endpoint, api_key, model)
+    except Exception:
+        return
     ctx.observe("server", {key: info[key] for key in _RECORDED}, "server")
 
 
@@ -136,16 +175,43 @@ def report(
     source: str | None,
     backend: dict[str, Any],
     suggested: str | None,
+    *,
+    endpoint: str | None = None,
+    nim: str | None = None,
 ) -> dict[str, Any]:
-    """The readiness details: the server, blockers, and the settings as a config block to paste."""
+    """The readiness details: the server, blockers, and the settings as a config block to merge.
+
+    endpoint replaces the configured endpoint in the block; nim is the NIM model_type the tool
+    needs.
+    """
     file = str(ctx.runtime.config_path)
+    env = f"COSMOS_{tool}".upper().replace("-", "_")
+    overrides = f"flags and {env}_<FIELD> override the file"
     blockers = []
     if info["reachable"] is False:
         blockers.append(
             {
                 "code": "unreachable",
                 "message": f"No answer from {info['url']}",
-                "next_action": f"Start the server, or set settings.{tool}.endpoint in {file}",
+                "next_action": f"Start the server, or set settings.{tool}.endpoint in {file}; "
+                + overrides,
+            }
+        )
+    elif info["key_rejected"]:
+        blockers.append(
+            {
+                "code": "auth",
+                "message": f"{info['url']} rejected the API key",
+                "next_action": f"Set {env}_API_KEY, or settings.{tool}.api_key in {file}",
+            }
+        )
+    elif nim and info["model_type"] not in (None, nim):
+        blockers.append(
+            {
+                "code": "configuration",
+                "message": f"The endpoint is a {info['model_type']} NIM; {tool} needs a {nim} NIM",
+                "next_action": f"Set settings.{tool}.endpoint in {file} to a {nim} NIM; "
+                + overrides,
             }
         )
     elif info["served"] is False:
@@ -154,10 +220,15 @@ def report(
                 "code": "configuration",
                 "message": f"The endpoint does not serve {info['model']}",
                 "next_action": f"Set settings.{tool}.model in {file} to one of: "
-                + ", ".join(info["models"]),
+                + ", ".join(info["models"])
+                + "; "
+                + overrides,
             }
         )
-    values = {"endpoint": str(settings.endpoint), "model": settings.model, "backend": suggested}
+    # The block never carries credentials or query parameters; setup refuses both in endpoints.
+    url = httpx.URL(str(endpoint or settings.endpoint))
+    url = url.copy_with(userinfo=b"", query=None, fragment=None)
+    values = {"endpoint": str(url), "model": settings.model, "backend": suggested}
     return {
         "capabilities": capabilities,
         "capability_source": source,
@@ -167,6 +238,6 @@ def report(
         "config": {
             "file": file,
             "block": {"settings": {tool: {k: v for k, v in values.items() if v is not None}}},
-            "precedence": f"flags, then COSMOS_{tool.upper()}_<FIELD>, then the file",
+            "precedence": f"flags, then {env}_<FIELD>, then the file",
         },
     }

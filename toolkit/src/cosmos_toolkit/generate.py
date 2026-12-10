@@ -84,6 +84,11 @@ class Settings(Empty):
         return value
 
 
+def served_model(settings: Settings) -> str | None:
+    """The model a request names: nim names none, so the NIM's own model is the one served."""
+    return None if settings.backend == "nim" else settings.model
+
+
 class VideoInput(Empty):
     prompt: str = Field(min_length=1)
     output: Path | None = None
@@ -160,7 +165,7 @@ async def video_request(ctx, inputs, settings):
     sent = set(VideoInput.model_fields) - {"output", "extra_params"}
     fields = inputs.model_dump(include=sent, exclude_none=True)
     fields["model"] = settings.model
-    if inputs.size:
+    if inputs.size is not None:
         fields["size"] = nim_generate.pixels(inputs.size)
     extra = dict(inputs.extra_params or {})
     with ExitStack() as stack:
@@ -235,6 +240,8 @@ async def image_edit(ctx: Context, inputs: EditImage, settings: Settings) -> Gen
     if settings.backend not in {None, "openai.images.edits"}:
         raise ToolkitError("invalid_input", "Image editing requires an image edits backend", 2)
     endpoint_info.refuse_unsupported(settings.model, "image-edit")
+    if inputs.size is not None:  # refuse a bad size before the download and any request
+        nim_generate.pixels(inputs.size)
     try:
         path = await source_file(ctx, inputs.image, "image")
         if inputs.output and inputs.output.expanduser().resolve() == path.resolve():
@@ -276,7 +283,7 @@ def nim_image_payload(inputs: TextToImage) -> dict[str, Any]:
     )
     # Same mode and frame count as the Cosmos3 NIM cookbook's t2i.py client.
     body.update(model_mode="text2image", num_frames=1)
-    if inputs.size:
+    if inputs.size is not None:
         body["resolution"] = nim_generate.video_resolution(inputs.size)
     return body
 
@@ -287,8 +294,11 @@ async def text_to_image(ctx: Context, inputs: TextToImage, settings: Settings) -
     if settings.backend == "trtllm.images.generations" and inputs.flow_shift is not None:
         # TensorRT-LLM takes the checkpoint's flow schedule and rejects the field with HTTP 422.
         raise ToolkitError("invalid_input", "TensorRT-LLM takes no --flow-shift", 2)
+    if inputs.size is not None:  # refuse a bad size before any request
+        nim = settings.backend == "nim"
+        (nim_generate.video_resolution if nim else nim_generate.pixels)(inputs.size)
     try:
-        await endpoint_info.record(ctx, settings.endpoint, settings.api_key, settings.model)
+        await endpoint_info.record(ctx, settings.endpoint, settings.api_key, served_model(settings))
         headers = endpoint_headers("application/json", settings.api_key)
         async with httpx.AsyncClient(timeout=None, headers=headers) as client:
             if settings.backend == "nim":
@@ -339,10 +349,10 @@ async def nim_video_payload(ctx, inputs, settings):
     body["model_mode"] = "video2video" if source else "text2video"
     if is_image:
         body["model_mode"] = "image2video"
-    if inputs.size:
+    if inputs.size is not None:
         body["resolution"] = nim_generate.video_resolution(inputs.size)
     if isinstance(inputs, Transfer):
-        if inputs.size and body["resolution"].split("_")[0] != str(inputs.resolution):
+        if inputs.size is not None and body["resolution"].split("_")[0] != str(inputs.resolution):
             raise ToolkitError("invalid_input", "Use the same tier for --size and --resolution", 2)
         body.setdefault("resolution", nim_generate.video_resolution(str(inputs.resolution)))
         control = True
@@ -368,7 +378,7 @@ async def nim_video_payload(ctx, inputs, settings):
 async def generate_nim(ctx, inputs, settings):
     try:
         body = await nim_video_payload(ctx, inputs, settings)
-        await endpoint_info.record(ctx, settings.endpoint, settings.api_key, settings.model)
+        await endpoint_info.record(ctx, settings.endpoint, settings.api_key, served_model(settings))
         async with httpx.AsyncClient(timeout=None) as client:
             result, model, request_id = await nim_generate.request_result(
                 ctx, client, settings, body
@@ -405,29 +415,44 @@ class Generate(Tool):
     }
 
     async def check(self, ctx: Context, settings: Settings) -> dict[str, Any]:
-        info = await endpoint_info.describe(settings.endpoint, settings.api_key, settings.model)
+        info = await endpoint_info.describe(
+            settings.endpoint, settings.api_key, served_model(settings)
+        )
         backend: dict[str, Any] = {"value": settings.backend, "configured": bool(settings.backend)}
-        suggested = settings.backend
+        suggested, endpoint = settings.backend, None
         found = " ".join(filter(None, (info["name"], info["version"])))
         file = ctx.runtime.config_path
-        if info["name"] == "nim" and settings.backend != "nim":
+        generator = info["name"] == "nim" and info["model_type"] in (None, "generator")
+        if generator and settings.backend != "nim":
             suggested = "nim"
+            endpoint = info["url"] + (info["inference_endpoint"] or "/v1/infer")
             backend["advice"] = (
-                f"The server looks like {found}. Set settings.generate.backend to nim in {file}, "
-                "or COSMOS_GENERATE_BACKEND=nim, with the endpoint at its /v1/infer URL"
+                f"The server looks like {found}. Set settings.generate.backend to nim and "
+                f"settings.generate.endpoint to {endpoint} in {file}; flags and "
+                "COSMOS_GENERATE_<FIELD> override the file"
             )
         elif info["name"] == "vllm" and settings.backend == "nim":
             suggested = None
             backend["advice"] = (
-                f"The server looks like {found}, not a NIM. Remove settings.generate.backend "
-                f"from {file}, or set an openai.* backend"
+                f"The server looks like {found}, not a NIM. Remove the nim backend "
+                f"(settings.generate.backend in {file}, COSMOS_GENERATE_BACKEND or --backend), "
+                "or set an openai.* backend"
             )
         capabilities = endpoint_info.capabilities(info["model"])
         source = None
         if capabilities:
-            source = "the generate-media recipe's Cosmos3 checkpoints; unlisted actions are tried"
+            source = "the Cosmos3 workflows in docs/reference/models.md; unlisted actions are tried"
         return endpoint_info.report(
-            ctx, "generate", settings, info, capabilities, source, backend, suggested
+            ctx,
+            "generate",
+            settings,
+            info,
+            capabilities,
+            source,
+            backend,
+            suggested,
+            endpoint=endpoint,
+            nim="generator",
         )
 
 

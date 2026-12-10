@@ -199,21 +199,26 @@ def test_openai_size_tiers(t2i_cli, size, sent):
     assert sizes == [sent]
 
 
-def test_openai_unsupported_size(t2i_cli):
+@pytest.mark.server_record  # refused before the job's metadata requests too
+@pytest.mark.parametrize("size", ["720_16_10", ""])
+def test_openai_unsupported_size(t2i_cli, size):
     call, output = t2i_cli
-    extra = ["--endpoint", "https://model.example/v1", "--model", "edge", "--size", "720_16_10"]
+    extra = ["--endpoint", "https://model.example/v1", "--model", "edge", "--size", size]
     reply = call(forbidden, *extra)
     assert reply.exit_code == 2, reply.output
-    assert "Unsupported size: 720_16_10" in json.loads(reply.stdout)["error"]["message"]
+    assert f"Unsupported size: {size}" in json.loads(reply.stdout)["error"]["message"]
     assert output.read_bytes() == b"previous"
 
 
-def test_nim_unsupported_size(t2i_cli):
+@pytest.mark.server_record
+@pytest.mark.parametrize("size", ["1x1", ""])
+def test_nim_unsupported_size(t2i_cli, size):
     call, output = t2i_cli
-    extra = ["--backend", "nim", "--endpoint", "https://generator.test/v1/infer", "--size", "1x1"]
+    extra = ["--backend", "nim", "--endpoint", "https://generator.test/v1/infer", "--size", size]
     reply = call(forbidden, *extra)
     assert reply.exit_code == 2, reply.output
-    assert "Unsupported Cosmos3 NIM resolution: 1x1" in json.loads(reply.stdout)["error"]["message"]
+    message = json.loads(reply.stdout)["error"]["message"]
+    assert f"Unsupported Cosmos3 NIM resolution: {size}" in message
     assert output.read_bytes() == b"previous"
 
 

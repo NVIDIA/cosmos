@@ -91,16 +91,21 @@ belong in the hook result; core reports no guessed model limits. Help, check and
 probe write no jobs or call traces. Check must not send inference; probe may.
 
 The built-in `vlm` and `generate` checks read the endpoint's metadata routes:
-`/v1/models`, then a NIM's `/v1/metadata` and `/v1/version`, or vLLM's `/version`.
-They report the server and its version, whether it serves the configured model, and
-the model's `max_model_len` and revision when the server gives them. vLLM and
-vLLM-Omni answer alike, so the server name is a best guess. An endpoint that does not
-answer, or does not serve the model, is a blocker. With no backend set, the check
-suggests one from the server it finds and never selects it. The result names the config
-file and gives the settings as a block to paste. `generate` capabilities come from the
-Cosmos3 checkpoints in the generate-media recipe: none edits images, so `image-edit`
-with a Cosmos3 model is refused before the request. Their jobs record the same server
-details as a `server` observation, so each result names what it ran against.
+`/v1/models`, then vLLM's `/version`, or a NIM's `/v1/metadata` and `/v1/version`.
+They report the server (the `owned_by` of its models, or `nim`) and its version, whether
+it serves the configured model, the model's `max_model_len` and revision when the server
+gives them, and a NIM's `model_type` and `inference_endpoint`. vLLM and vLLM-Omni answer
+alike, so the server name is a best guess. An endpoint that does not answer, rejects the
+API key, does not serve the model, or is the wrong kind of NIM is a blocker. The `nim`
+backend sends no model, so its check takes the NIM's own. `vlm` suggests a backend when
+none is set; `generate` suggests `nim` at a Generator NIM's `/v1/infer` URL, and drops it
+for vLLM. Neither selects one. The result names the config file and gives the endpoint,
+model and backend as a block to merge into it, without credentials or query parameters;
+flags and `COSMOS_<TOOL>_<FIELD>` override the file. `generate` capabilities come from the
+Cosmos3 workflows in `docs/reference/models.md`: no checkpoint edits images, so
+`image-edit` with a Cosmos3 model is refused before the request. Their jobs record the
+same server details as a `server` observation, so each result names what it ran against;
+the lookup is best-effort and never fails a job.
 
 ## Durable calls
 

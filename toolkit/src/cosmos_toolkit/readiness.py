@@ -36,9 +36,11 @@ async def check(
         code = exc.code if isinstance(exc, ToolkitError) else "readiness"
         action = f"Inspect cosmos {tool.name} --help and its configured dependencies"
         if code == "configuration":
+            env = f"COSMOS_{tool.name}".upper().replace("-", "_")
             action = (
-                f"Set them under settings.{tool.name} in {runtime.config_path}, as "
-                f"COSMOS_{tool.name.upper()}_<FIELD>, or as flags; see cosmos {tool.name} --help"
+                f"Set them under settings.{tool.name} in {runtime.config_path} or as "
+                f"{env}_<FIELD>; flags and {env}_<FIELD> override the file; "
+                f"see cosmos {tool.name} --help"
             )
         result["blockers"].append(
             {

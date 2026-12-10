@@ -238,6 +238,8 @@ class Vlm(Tool):
         info = await endpoint_info.describe(settings.endpoint, settings.api_key, settings.model)
         configured = "backend" in settings.model_fields_set
         detected = {"vllm": "vllm", "nim": "cosmos_reason_nim"}.get(info["name"])
+        if info["model_type"] not in (None, "reasoner"):
+            detected = None  # report() blocks a Generator NIM
         backend: dict[str, Any] = {"value": settings.backend, "configured": configured}
         suggested = settings.backend
         if not configured and detected and detected != settings.backend:
@@ -251,7 +253,7 @@ class Vlm(Tool):
         capabilities = {"fps": settings.backend != "openai"}
         source = "the backend setting: server-side --fps needs vllm or cosmos_reason_nim"
         return endpoint_info.report(
-            ctx, "vlm", settings, info, capabilities, source, backend, suggested
+            ctx, "vlm", settings, info, capabilities, source, backend, suggested, nim="reasoner"
         )
 
     async def execute(self, ctx: Context, inputs: ChatInput, settings: VlmSettings) -> ChatOutput:

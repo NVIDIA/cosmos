@@ -200,11 +200,13 @@ to the served model ID. An authenticated endpoint uses `COSMOS_VLM_API_KEY` or a
 secret reference in `settings.vlm.api_key` in `config.json`.
 
 `cosmos vlm --check` and `cosmos generate --check` ask the endpoint about itself, with no
-inference: the server and its version, whether it serves the model, and the model's
-context limit (`max_model_len`) when the server gives it. They name the config file and
-print the settings as a block to paste. With no backend set, they suggest one from the
-server they find, without selecting it. Each `vlm` and `generate` job records the same
-details as a `server` observation (`cosmos jobs get JOB_ID`).
+inference: the server and its version, whether it accepts the API key and serves the
+model, and the model's context limit (`max_model_len`) when the server gives it. They name
+the config file and print the endpoint, model and backend as a block to merge into it,
+without credentials or query parameters; flags and `COSMOS_<TOOL>_<FIELD>` override the
+file. They suggest a backend that fits the server they find, without selecting it. Each
+`vlm` and `generate` job records the same details as a `server` observation
+(`cosmos jobs get JOB_ID`); a failed lookup never fails the job.
 
 ```bash
 cosmos vlm --prompt "Describe a Newton’s cradle."

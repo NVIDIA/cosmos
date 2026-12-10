@@ -137,6 +137,10 @@ def test_guidance_flow_shift_and_extra_params(invoke, tmp_path, monkeypatch, com
         assert f'name="{name}"\r\n\r\n{value}\r\n'.encode() in sent[0]
 
 
+# A refused size sends nothing, the job's metadata requests included.
+REFUSED = pytest.mark.server_record
+
+
 @pytest.mark.parametrize(
     ("size", "sent"),
     [
@@ -144,9 +148,10 @@ def test_guidance_flow_shift_and_extra_params(invoke, tmp_path, monkeypatch, com
         ("720", b"1280x720"),
         ("480_3_4", b"544x736"),
         ("336x256", b"336x256"),
-        ("big", None),
-        ("256_2_1", None),
-        ("0x192", None),
+        pytest.param("big", None, marks=REFUSED),
+        pytest.param("256_2_1", None, marks=REFUSED),
+        pytest.param("0x192", None, marks=REFUSED),
+        pytest.param("", None, marks=REFUSED),
     ],
 )
 def test_video_size_tiers(invoke, monkeypatch, size, sent):
@@ -154,9 +159,10 @@ def test_video_size_tiers(invoke, monkeypatch, size, sent):
     from email.parser import BytesParser
 
     # A tier or tier key becomes its pixels; any other text is refused before sending.
-    sizes = []
+    seen, sizes = [], []
 
     def serve(req):
+        seen.append(req.url.path)
         header = f"Content-Type: {req.headers['content-type']}\r\n\r\n".encode()
         parts = BytesParser(policy=policy.default).parsebytes(header + req.content)
         names = {p.get_param("name", header="Content-Disposition"): p for p in parts.iter_parts()}
@@ -170,7 +176,7 @@ def test_video_size_tiers(invoke, monkeypatch, size, sent):
     if sent is None:
         assert reply.exit_code == 2, reply.output
         assert f"Unsupported size: {size}" in json.loads(reply.stdout)["error"]["message"]
-        assert not sizes
+        assert not seen
     else:
         assert reply.exit_code == 0, reply.output
         assert sizes == [sent]
