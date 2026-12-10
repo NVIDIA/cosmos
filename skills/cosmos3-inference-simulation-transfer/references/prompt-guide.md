@@ -51,10 +51,10 @@ records `duration: "4s"`, `fps: 30` and 832 × 480 output resolution. The
 distortion, within the training limit.
 
 `example1` has **600 frames at 30 FPS and 384 × 384 pixels**. Its square
-480-tier output is **640 × 640**. Native causal inference uses a 601-frame
-processing window with `max_frames: 600`, preserving all 600 source frames.
-The processing window does not add a source frame or trim the clip. Use this
-case in the [long-rollout walkthrough](../SKILL.md).
+480-tier output is **640 × 640**. Native causal inference uses a 597-frame
+processing window with `max_frames: 597`, the longest `4n+1` frame count
+within the 600 source frames. Use this case in the
+[long-rollout walkthrough](../SKILL.md).
 
 Inference supplies effective output metadata through the Transfer formatter.
 Training removes saved output metadata before appending sampled values.

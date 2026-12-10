@@ -64,9 +64,9 @@ prediction. Inference starts from noise with no real RGB history prefix.
 
 The `example2` inference profile keeps all generated history with no
 attention sink. The depth/segmentation long-rollout profile for `example1`
-uses a 30-latent history window and three sink entries. Its 601-frame
-processing window with `max_frames: 600` preserves all 600 source frames at
-30 FPS. Stage 3 training uses a 51-latent window with one pinned
+uses a 30-latent history window and three sink entries. Its 597-frame
+processing window with `max_frames: 597` keeps 597 of the 600 source frames
+at 30 FPS. Stage 3 training uses a 51-latent window with one pinned
 initial latent. Preserve each configuration's setting. For a finite window `W`
 and sink `S`, `W >= 1` and `0 <= S < W`. There are `W - S - 1` recent past latents,
 plus the pinned initial entries and current latent. Control and RGB together

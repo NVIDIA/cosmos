@@ -44,11 +44,13 @@ breaks alignment.
 | Example    | Use                                                | Source video                      | Processing window / decoding cap | Model output                    |
 | ---------- | -------------------------------------------------- | --------------------------------- | -------------------------------- | ------------------------------- |
 | `example2` | Complete workflow and four-control inference       | 1920 × 1080, 121 frames at 30 FPS | 121 / 121                        | 832 × 480, 121 frames at 30 FPS |
-| `example1` | Long-rollout inference only, depth or segmentation | 384 × 384, 600 frames at 30 FPS   | 601 / 600                        | 640 × 640, 600 frames at 30 FPS |
+| `example1` | Long-rollout inference only, depth or segmentation | 384 × 384, 600 frames at 30 FPS   | 597 / 597                        | 640 × 640, 597 frames at 30 FPS |
 
-The causal loader preserves source frame count for one-latent chunks.
-`example1` uses a 601-frame processing window and `max_frames: 600` to retain
-all 600 decoded frames; it does not trim the clip to an aligned count.
+The causal loader preserves source frame count for one-latent chunks when
+that count is `4n+1`; Cosmos Framework rejects any other count.
+`example1` uses a 597-frame processing window and `max_frames: 597`, the
+longest aligned count within its 600 frames, so the last three source frames
+are not used.
 Changing `num_frames` or `fps` alone does not extend or retime input.
 
 ## Parameter policy

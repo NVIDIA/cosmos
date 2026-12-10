@@ -68,4 +68,4 @@ includes checkpoint saving and fresh-process resume.
 ## 5. Generate a long rollout
 
 Use [example1 with depth or segmentation](../SKILL.md#run-example1-long-rollout)
-for 600-frame inference.
+for 597-frame inference.

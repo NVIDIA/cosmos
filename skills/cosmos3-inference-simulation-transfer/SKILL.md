@@ -4,7 +4,7 @@ description: >
   Run inference with the released Cosmos3-Nano-Sim-Transfer checkpoint: one spatial control video (edge, blur, depth
   or segmentation) plus a caption in, a 480p RGB video out, on Cosmos Framework (cosmos_framework.scripts.inference,
   eager or with torch.compile and CUDA Graphs), a vLLM-Omni server or an SGLang server. Covers Hugging Face example2
-  and the 600-frame example1 long rollout. Use when the user asks "run Sim-Transfer inference", "generate a video from
+  and the 597-frame example1 long rollout. Use when the user asks "run Sim-Transfer inference", "generate a video from
   a depth, edge, blur or segmentation control with Cosmos3-Nano-Sim-Transfer", "run the Sim-Transfer long rollout",
   "serve Sim-Transfer with vLLM-Omni or SGLang" or "make Sim-Transfer inference faster". Not for training,
   distillation or inference from a checkpoint you trained (use cosmos3-post-train-simulation-transfer), not for
@@ -266,11 +266,12 @@ for modality in depth seg; do
 done
 ```
 
-The requests use a 601-frame processing window with `max_frames: 600`. The
-causal wrapper repeats the final control frame once for the VAE's `4n+1`
-encoder input, then limits generated frames, control panels and streamed chunks
-to the original 600-frame length. The output is 600 frames at 30 FPS and
+The requests set `num_frames`, `num_video_frames_per_chunk` and `max_frames`
+to 597, the longest `4n+1` frame count within the 600-frame controls, so the
+last three source frames are not used. The output is 597 frames at 30 FPS and
 640 × 640, with a 30-latent history window and three sink entries.
+
+> **Skill note (not in the source):** the source used a 601-frame processing window with `max_frames: 600`; its causal wrapper repeated the final control frame once for the VAE's `4n+1` encoder input and kept all 600 frames. Cosmos Framework at the revision this skill pins requires the decoded frame count itself to be `4n+1` and stops on 600 frames with "num_frames must round-trip through the video tokenizer's frame geometry" before generating, so this skill's preparation script writes 597.
 
 ## vLLM-Omni
 
@@ -383,7 +384,7 @@ Sim-Transfer checks the sources give:
   boundaries for edge, layout and motion for blur, depth structure for depth, and region layout for segmentation."
   "Check temporal consistency and framing across the rollout."
 - Expected native RGB, [`references/output.md`](references/output.md): `example2` "832 × 480, 121 frames at 30 FPS",
-  `example1` long rollout "640 × 640, all 600 frames at 30 FPS"; "a successful generation has `status: success`".
+  `example1` long rollout "640 × 640, 597 frames at 30 FPS"; "a successful generation has `status: success`".
 - vLLM-Omni, section 6 of `references/vllm-omni.md`: "Decode each generated video completely and check its frame
   count, FPS, and canvas."
 - SGLang, `references/sglang.md`: "Each request uses **121 frames, 832 × 480, 30 FPS, and seed 2025**." Check each

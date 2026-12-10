@@ -104,8 +104,8 @@ the supported canvas. Preserve the selected example's history policy:
 
 - `example2`: full history, `--kv-cache-inference-size 0 --attention-sink-size 0`.
 - `example1` depth/segmentation long rollout: `--kv-cache-inference-size 30
-  --attention-sink-size 3`, with a 601-frame processing window and
-  `max_frames: 600`. All 600 frames are retained.
+  --attention-sink-size 3`, with a 597-frame processing window and
+  `max_frames: 597`, the longest `4n+1` count within the 600 source frames.
 
 With model-size output, `vision.mp4` is the generated RGB. With original-size
 output, `vision_model.mp4` retains model-native RGB. `transfer_geometry`
@@ -128,7 +128,8 @@ records source, model, output and encoder-padding dimensions. See
 | `Direct Transfer resizing requires condition_stream_encode=false`                                                                                   | Streaming control encoding conflicts with the selected resize               | Pass `--no-condition-stream-encode`                                                                           |
 | Denoising step/shift flags have no effect                                                                                                           | Distilled Stage 3 uses its fixed sampler                                    | Preserve the stored four-step stochastic schedule                                                             |
 | CUDA out of memory on a longer input                                                                                                                | Full-history cache growth or decoded tensors                                | Identify the allocation and shorten the request; retain the selected example's history policy                 |
-| example1 stops before frame 600                                                                                                                     | A reduced decoding cap or trimmed input was used                            | Restore the complete HF input, 601-frame processing window and `max_frames: 600` for depth or segmentation    |
+| example1 stops before frame 597                                                                                                                     | A reduced decoding cap or trimmed input was used                            | Restore the complete HF input, 597-frame processing window and `max_frames: 597` for depth or segmentation    |
+| `num_frames must round-trip through the video tokenizer's frame geometry`                                                                           | The decoded frame count is not `4n+1`                                       | Set `num_frames`, `num_video_frames_per_chunk` and `max_frames` to a `4n+1` count within the input            |
 | Unexpected output dimensions                                                                                                                        | Source-size restoration, control display or encoder padding                 | Read native `transfer_geometry`; use `vision_model.mp4` for model-size comparison when restoration is enabled |
 | Previous results are overwritten by a repeated request                                                                                              | Inference regenerates requests and writes to the same matching output paths | Select a fresh output directory to retain earlier results for comparison                                      |
 
