@@ -269,6 +269,8 @@ async def remove(ctx: Context, inputs: Named, settings: Empty) -> RemoveResult:
 
 
 class PluginTool(Tool):
+    record_jobs = False
+    local_only = True
     name = "plugin"
     summary = "Discover, inspect, install and manage Cosmos plugins"
     settings_from_config = False

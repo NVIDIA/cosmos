@@ -26,9 +26,15 @@ class PluginState(BaseModel):
     distribution: str | None = None
 
 
+class JobStoreConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    path: str | None = None
+
+
 class Config(BaseModel):
     model_config = ConfigDict(extra="forbid")
     catalog: str | None = None
+    jobstore: JobStoreConfig = Field(default_factory=JobStoreConfig)
     plugins: dict[str, PluginState] = Field(default_factory=dict)
     settings: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
@@ -67,7 +73,10 @@ class Runtime:
         from .jobs import JobStore
 
         if not hasattr(self, "_jobstore"):
-            self._jobstore = JobStore(self.home / "jobs.sqlite3")
+            configured = os.environ.get("COSMOS_JOBSTORE_PATH") or self.config().jobstore.path
+            self._jobstore = JobStore(
+                Path(configured).expanduser() if configured else self.home / "jobs.sqlite3"
+            )
         return self._jobstore
 
     def snapshot_settings(self, tool: Tool, bound: BaseModel) -> dict[str, Any]:

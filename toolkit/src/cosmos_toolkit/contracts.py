@@ -83,6 +83,7 @@ class Tool:
     Output: ClassVar[type[BaseModel]] = Empty
     actions: ClassVar[Mapping[str, Action]] = {}
     settings_from_config: ClassVar[bool] = True
+    record_jobs: ClassVar[bool] = True
     local_only: ClassVar[bool] = False
     default_timeout: ClassVar[float] = 600
 

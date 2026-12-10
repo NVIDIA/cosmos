@@ -107,7 +107,12 @@ class JobStore:
         if not filesystem:
             raise ToolkitError("configuration", "Cannot verify local job storage filesystem", 3)
         if filesystem in {"nfs", "nfs4", "smbfs", "cifs", "fuse.sshfs", "9p"}:
-            raise ToolkitError("configuration", "Job storage requires a local disk", 3)
+            raise ToolkitError(
+                "configuration",
+                "Job storage requires a local disk; set COSMOS_JOBSTORE_PATH "
+                "or jobstore.path to a local database path",
+                3,
+            )
         descriptor = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
         os.fchmod(descriptor, 0o600)
         os.close(descriptor)

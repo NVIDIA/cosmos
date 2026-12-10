@@ -235,17 +235,20 @@ def test_resume_atomic_rejected_and_missing_job(disk, invoke):
 
 def test_nested_calls_share_trace_and_parent(disk, runtime):
     path = disk / "__init__.py"
-    code = path.read_text().replace(
-        "        return Output(text=",
-        "        from cosmos_toolkit.dispatch import execute\n"
-        "        await execute(ctx.runtime, 'plugin', 'list')\n"
-        "        return Output(text=",
+    path.write_text(
+        path.read_text().replace(
+            "        return Output(text=",
+            "        if inputs.count > 1:\n"
+            "            from cosmos_toolkit.dispatch import execute\n"
+            '            await execute(ctx.runtime, "echo", '
+            'inputs={"text": inputs.text, "count": 1})\n'
+            "        return Output(text=",
+        )
     )
-    path.write_text(code)
-    asyncio.run(execute(runtime, "echo", inputs={"text": "x"}))
+    asyncio.run(execute(runtime, "echo", inputs={"text": "x", "count": 2}))
     jobs = runtime.jobstore.list()
-    parent = next(j for j in jobs if j.type == "echo")
-    child = next(j for j in jobs if j.type == "plugin.list")
+    parent = next(j for j in jobs if j.parent_id is None)
+    child = next(j for j in jobs if j.parent_id is not None)
     assert child.parent_id == parent.job_id
     assert child.trace_id == parent.trace_id
 
@@ -399,3 +402,19 @@ def test_runner_uses_submitted_settings_with_a_different_child_environment(
     assert wait_terminal(runtime.jobstore, response["job"]["job_id"]).result == {
         "text": "submitted:x"
     }
+
+
+def test_sync_idempotent_reattachment_never_returns_job_as_tool_output(disk, runtime, invoke):
+    make_slow(disk)
+    first = payload(invoke("echo", "--text", "x", "--async", "--idempotency-key", "active"))
+    job_id = first["job"]["job_id"]
+    try:
+        response = invoke("echo", "--text", "x", "--idempotency-key", "active")
+        assert response.exit_code == 4
+        data = json.loads(response.stdout)
+        assert data["error"]["code"] == "running"
+        assert data["job"]["job_id"] == job_id
+        assert "result" not in data
+    finally:
+        invoke("jobs", "cancel", job_id)
+        wait_terminal(runtime.jobstore, job_id)

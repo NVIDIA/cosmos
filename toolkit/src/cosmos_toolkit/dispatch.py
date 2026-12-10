@@ -4,12 +4,15 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import math
+import sys
 from typing import Any, get_args
 
 from pydantic import BaseModel, SecretBytes, SecretStr, ValidationError
 
-from .contracts import Empty, Tool, ToolkitError
+from .contracts import Context, Empty, Tool, ToolkitError
 from .discovery import resolve
 from .runtime import Runtime
 
@@ -79,6 +82,17 @@ def describe(tool: Tool, action: str | None = None) -> dict[str, Any]:
     }
 
 
+async def call_action(action, ctx: Context, inputs, settings) -> Any:
+    with contextlib.redirect_stdout(sys.stderr):
+        output = await action.run(ctx, inputs, settings)
+    if not isinstance(output, action.Output):
+        raise ToolkitError("output_contract", "Tool did not return its declared Output model")
+    output = action.Output.model_validate(
+        output.model_dump(mode="python"), by_name=True, by_alias=False
+    )
+    return public(output)
+
+
 async def execute(
     runtime: Runtime,
     tool_name: str,
@@ -118,6 +132,20 @@ async def execute(
         fields = ", ".join(".".join(map(str, e["loc"])) for e in exc.errors())
         raise ToolkitError("invalid_input", f"Invalid input fields: {fields}", 2) from exc
     bound = runtime.settings(tool, settings)
+    if not tool.record_jobs:
+        if asynchronous or idempotency_key is not None:
+            raise ToolkitError(
+                "invalid_input", "Plugin management is synchronous and does not create jobs", 2
+            )
+        try:
+            async with asyncio.timeout(timeout):
+                return await call_action(action, Context(runtime), parsed, bound)
+        except ToolkitError:
+            raise
+        except (Exception, SystemExit) as exc:
+            raise ToolkitError(
+                "execution", f"Tool execution failed ({type(exc).__name__})"
+            ) from exc
     parent = CURRENT_JOB.get()
     job, created = runtime.jobstore.create(
         tool_name + ("." + action_name if action_name else ""),
@@ -140,8 +168,12 @@ async def execute(
     record = runtime.jobstore.record(job.job_id)
     job = runtime.jobstore.get(job.job_id)
     LAST_JOB.set(record)
-    if job.status == "running" or (asynchronous and job.status == "completed"):
+    if asynchronous and job.status in {"running", "completed"}:
         return record
+    if job.status == "running":
+        exc = ToolkitError("running", "Existing job is still running; use cosmos jobs wait", 4)
+        exc.job = record
+        raise exc
     if job.status != "completed":
         error = job.error or {"code": job.status, "message": "Job stopped", "exit_code": 1}
         exc = ToolkitError(error["code"], error["message"], error.get("exit_code", 1))

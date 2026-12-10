@@ -78,7 +78,7 @@ probe write no jobs or call traces. Check must not send inference; probe may.
 
 ## Durable calls
 
-Every validated tool/action invocation, including management actions, first writes
+Every validated capability invocation first writes
 a job to `COSMOS_HOME/jobs.sqlite3`. Default `COSMOS_HOME` is `~/.cosmos`.
 For synchronous calls, `result` is the tool output; a sibling `job` contains
 the durable record. Human-readable output keeps its original rendering. Python
@@ -138,7 +138,13 @@ Use `ctx.observe("progress", {"step": 1, "total": 3})` for progress. Observation
 are append-only facts; a supplied stable `record_id` deduplicates retries. Child
 calls through `dispatch.execute` automatically inherit `parent_id` and `trace_id`.
 
-SQLite WAL requires one host and local storage; known network filesystems are
+Plugin management stays synchronous and unrecorded so catalog, installation and
+recovery commands remain available when job storage is unavailable. It produces
+no job rows or telemetry files.
+
+The database path can be moved independently of config/media using
+`COSMOS_JOBSTORE_PATH=/local/path/jobs.sqlite3`, or `jobstore.path` in config.json.
+Detached runners inherit the resolved database path. SQLite WAL requires one host and local storage; known network filesystems are
 refused. Transactions serialize idempotency, ownership, observation deduplication,
 terminal and cancellation races. Atomic tool calls cannot resume. Workflow resume belongs with a multi-step
 workflow implementation that can reuse completed steps. `jobs cancel --force ID`

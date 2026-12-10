@@ -73,7 +73,7 @@ async def run_job(
     *,
     claimed: bool = False,
 ) -> Job:
-    from .dispatch import public
+    from .dispatch import call_action
 
     store = runtime.jobstore
     if not claimed and not store.set_runner(job.job_id):
@@ -101,7 +101,6 @@ async def run_job(
         parsed = action.Input.model_validate(job.input["inputs"], by_name=True, by_alias=False)
         # Environment/config changes never change a submitted call's effective settings.
         settings = runtime.restore_settings(tool, job.input["settings"])
-        function = action.run
         remaining = job.deadline - time.time() if job.deadline else None
         if remaining is not None and remaining <= 0:
             raise TimeoutError
@@ -110,14 +109,7 @@ async def run_job(
             # Conservatively persist intent before entering their code.
             execution.dispatch()
         async with asyncio.timeout(remaining):
-            with contextlib.redirect_stdout(sys.stderr):
-                output = await function(Context(runtime, execution), parsed, settings)
-        if not isinstance(output, action.Output):
-            raise ToolkitError("output_contract", "Tool did not return its declared Output model")
-        output = action.Output.model_validate(
-            output.model_dump(mode="python"), by_name=True, by_alias=False
-        )
-        result = public(output)
+            result = await call_action(action, Context(runtime, execution), parsed, settings)
         job = store.finish(job.job_id, "completed", result=result)
     except (asyncio.CancelledError, KeyboardInterrupt, TimeoutError) as exc:
         uncertain = store.dispatched(job) and not execution.cancel_confirmed
@@ -159,7 +151,11 @@ async def run_job(
 
 def launch(runtime: Runtime, job: Job) -> Job:
     """Child receives only a job ID. Secrets and user payloads never enter argv."""
-    env = {**os.environ, "COSMOS_HOME": str(runtime.home.resolve())}
+    env = {
+        **os.environ,
+        "COSMOS_HOME": str(runtime.home.resolve()),
+        "COSMOS_JOBSTORE_PATH": str(runtime.jobstore.path.resolve()),
+    }
     if runtime.catalog_override:
         env["COSMOS_CATALOG"] = runtime.catalog_override
     try:
