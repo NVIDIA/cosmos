@@ -14,7 +14,10 @@ if TYPE_CHECKING:
     from .execution import Execution
     from .runtime import Runtime
 
-API_VERSION = 1
+API_VERSION = 2
+READINESS_FIELDS = frozenset({"help", "check", "probe"})
+CLI_FIELDS = READINESS_FIELDS | {"human", "json", "settings_json"}
+RESERVED_TOOLS = frozenset({"plugin", "jobs", "setup"})
 
 
 class ToolkitError(Exception):
@@ -85,10 +88,20 @@ class Tool:
     settings_from_config: ClassVar[bool] = True
     record_jobs: ClassVar[bool] = True
     local_only: ClassVar[bool] = False
-    default_timeout: ClassVar[float] = 600
 
     async def check(self, ctx: Context, settings: Any) -> dict[str, Any]:
-        return {"capabilities": {}, "blockers": []}
+        return {
+            "capabilities": {},
+            "blockers": []
+            if self.local_only
+            else [
+                {
+                    "code": "check_unavailable",
+                    "message": "This tool has no backend readiness check",
+                    "next_action": f"Implement {self.name}.check to verify backend readiness",
+                }
+            ],
+        }
 
     async def probe(self, ctx: Context, settings: Any) -> dict[str, Any]:
         raise ToolkitError("probe_unavailable", "This tool has no end-to-end probe", 3)

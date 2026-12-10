@@ -111,9 +111,6 @@ async def execute(
     if timeout is not None and (not math.isfinite(timeout) or timeout <= 0):
         raise ToolkitError("invalid_input", "Timeout must be finite and positive", 2)
     tool = resolve(runtime, tool_name)
-    timeout = timeout if timeout is not None else tool.default_timeout
-    if not math.isfinite(timeout) or timeout <= 0:
-        raise ToolkitError("plugin_contract", "Tool default_timeout must be finite and positive", 3)
     action = tool.commands().get(action_name)
     if action is None:
         raise ToolkitError("not_found", f"No action {action_name!r} on {tool_name!r}", 5)
@@ -132,6 +129,17 @@ async def execute(
         fields = ", ".join(".".join(map(str, e["loc"])) for e in exc.errors())
         raise ToolkitError("invalid_input", f"Invalid input fields: {fields}", 2) from exc
     bound = runtime.settings(tool, settings)
+    if timeout is None:
+        timeout = getattr(bound, "timeout", None)
+    if timeout is not None:
+        try:
+            valid_timeout = not isinstance(timeout, bool) and math.isfinite(timeout) and timeout > 0
+        except TypeError:
+            valid_timeout = False
+        if not valid_timeout:
+            raise ToolkitError(
+                "configuration", "Tool timeout must be a positive number of seconds or null", 3
+            )
     if not tool.record_jobs:
         if asynchronous or idempotency_key is not None:
             raise ToolkitError(

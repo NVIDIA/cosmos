@@ -202,6 +202,7 @@ GUIDES: dict[str, GuideContent] = {
 
 
 class Guide(Tool):
+    local_only = True
     name = "guide"
     summary = "Get structured agent guidance for using Cosmos from any harness"
     Input = Input

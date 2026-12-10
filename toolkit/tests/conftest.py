@@ -61,6 +61,7 @@ class Input(Empty):
 class Output(Empty):
     text: str
 class Echo(Tool):
+    local_only = True
     name = "echo"
     summary = "Echo input"
     Settings = Settings

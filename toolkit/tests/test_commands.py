@@ -337,3 +337,73 @@ def test_numeric_environment_secret_is_kept_as_text(disk, invoke, monkeypatch):
     )
     monkeypatch.setenv("COSMOS_ECHO_TOKEN", "123")
     assert body(invoke("echo", "--text", "x")) == {"text": "valid"}
+
+
+def test_timeout_setting_is_allowed_and_used_as_deadline(disk, runtime, invoke):
+    path = disk / "__init__.py"
+    path.write_text(
+        path.read_text().replace('prefix: str = ""', 'prefix: str = ""\n    timeout: float = 42')
+    )
+    result = body(invoke("echo", "--text", "x", "--timeout", "7"))
+    assert result == {"text": "x"}
+    job = runtime.jobstore.list()[0]
+    assert job.timeout == 7
+    assert job.input["settings"]["timeout"] == 7
+
+
+def test_tools_without_timeout_settings_have_no_core_deadline(disk, runtime, invoke):
+    body(invoke("echo", "--text", "x"))
+    assert runtime.jobstore.list()[0].deadline is None
+
+
+def test_readiness_uses_setting_overrides(disk, invoke):
+    path = disk / "__init__.py"
+    path.write_text(
+        path.read_text()
+        + """
+async def check(self, ctx, settings):
+    return {"capabilities": {"prefix": settings.prefix}, "blockers": []}
+Echo.check = check
+"""
+    )
+    assert body(invoke("echo", "--check", "--prefix", "flag:"))["capabilities"]["prefix"] == "flag:"
+    assert (
+        body(invoke("echo", "--check", "--settings-json", '{"prefix":"json:"}'))["capabilities"][
+            "prefix"
+        ]
+        == "json:"
+    )
+
+
+@pytest.mark.parametrize("name", ["jobs", "setup"])
+def test_operational_names_cannot_be_shadowed(disk, invoke, name):
+    path = disk / "cosmos-plugin.toml"
+    path.write_text(path.read_text().replace("echo =", name + " ="))
+    result = invoke("plugin", "schema", "--tool", name)
+    assert result.exit_code == 3
+    assert name in result.stdout
+    assert invoke(name, "--help").exit_code == 0
+
+
+def test_remote_tool_without_check_is_not_reported_ready(disk, invoke):
+    path = disk / "__init__.py"
+    path.write_text(path.read_text().replace("local_only = True", "local_only = False"))
+    response = invoke("echo", "--check")
+    assert response.exit_code == 3
+    assert json.loads(response.stdout)["result"]["blockers"][0]["code"] == "check_unavailable"
+
+
+def test_group_and_action_readiness_failures_share_one_envelope(disk, invoke):
+    (disk / "__init__.py").write_text("""from cosmos_toolkit import Action, Empty, Tool
+async def run(ctx, inputs, settings): return Empty()
+class Echo(Tool):
+    name = "echo"
+    summary = "Multi-action check"
+    actions = {"run": Action(Empty, Empty, run)}
+""")
+    group = invoke("echo", "--check")
+    action = invoke("echo", "run", "--check")
+    assert group.exit_code == action.exit_code == 3
+    assert json.loads(group.stdout) == json.loads(action.stdout)
+    assert "error" in json.loads(group.stdout)
+    assert invoke("echo", "--check", "--settings-json", "{}").exit_code == 2

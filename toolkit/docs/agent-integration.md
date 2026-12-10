@@ -115,8 +115,8 @@ or configuration source and resolved when the runner starts.
 | Cancellation/deadline after possible dispatch without confirmation | `unknown` |
 | Runner process dies or disappears before claiming a submitted job | `unknown` |
 
-`jobs wait --timeout` exits 4 and only stops waiting. Each tool defaults to a 600-second execution deadline; plugins can set
-`Tool.default_timeout`, and callers can override it with `--timeout`. Execution `--timeout` stops
+`jobs wait --timeout` exits 4 and only stops waiting. There is no core default deadline. A numeric tool `timeout` setting supplies its
+own default; `--timeout` overrides it. Tools without that setting have no deadline. Execution `--timeout` stops
 the action; it exits 9 and records `failed` when stopped safely, or `unknown` when
 the remote outcome is unconfirmed. SIGTERM/Ctrl-C use the same cancellation rule.
 `jobs cancel` sends SIGTERM to a live local runner; inspect or wait for its

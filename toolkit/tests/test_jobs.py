@@ -108,7 +108,9 @@ def make_slow(disk, *, remote=False, confirmed=False):
         .read_text()
         .replace("from pydantic", "import asyncio\nfrom pydantic", 1)
     )
-    if not remote:
+    if remote:
+        code = code.replace("    local_only = True", "    local_only = False")
+    else:
         code = code.replace('    name = "echo"', '    name = "echo"\n    local_only = True')
     old = "        return Output(text=settings.prefix + inputs.text * inputs.count)"
     new = "        ctx.observe('progress', {'step': 1, 'total': 2})\n"

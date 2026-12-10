@@ -14,7 +14,7 @@ import click
 from pydantic import BaseModel
 
 from . import __version__
-from .contracts import Action, Tool, ToolkitError
+from .contracts import CLI_FIELDS, RESERVED_TOOLS, Action, Tool, ToolkitError
 from .discovery import discover, resolve
 from .dispatch import execute, secret_type
 from .job_commands import commands as job_commands
@@ -65,7 +65,7 @@ def human_option() -> click.Option:
 def emit(value: Any) -> None:
     if not _HUMAN.get():
         click.echo(json.dumps(value, ensure_ascii=True))
-    elif value["ok"] or "error" not in value:
+    elif value["ok"]:
         click.echo(_human_text(value["result"]))
     else:
         error = value["error"]
@@ -100,17 +100,7 @@ def _options(model: type[BaseModel], *, settings: bool = False) -> list[click.Op
             if settings:
                 continue
             raise ToolkitError("plugin_contract", "Secret input fields are not CLI arguments", 3)
-        if name in {
-            "json",
-            "settings_json",
-            "help",
-            "human",
-            "check",
-            "probe",
-            "asynchronous",
-            "idempotency_key",
-            "timeout",
-        }:
+        if name in CLI_FIELDS:
             raise ToolkitError("plugin_contract", f"Input field {name!r} is reserved by the CLI", 3)
         flag = name.replace("_", "-")
         boolean = field.annotation is bool
@@ -127,30 +117,17 @@ def _options(model: type[BaseModel], *, settings: bool = False) -> list[click.Op
 
 
 def command(runtime: Runtime, tool: Tool, name: str, action: Action) -> click.Command:
+    fields = action.Input.model_fields.keys() | tool.Settings.model_fields.keys()
+
     async def run(values: dict[str, Any]) -> Any:
         from .execution import LAST_JOB
         from .readiness import check
 
         checking = values.pop("check", False)
         probing = values.pop("probe", False)
-        asynchronous = values.pop("asynchronous", False)
-        idempotency_key = values.pop("idempotency_key", None)
-        timeout = values.pop("timeout", None)
-        if checking or probing:
-            result = await check(runtime, tool, probe=probing)
-            if not result["ready"]:
-                emit(
-                    {
-                        "ok": False,
-                        "result": result,
-                        "error": {
-                            "code": "configuration",
-                            "message": "Tool is not ready; see blockers",
-                        },
-                    }
-                )
-                raise click.exceptions.Exit(3)
-            return {"ok": True, "result": result}
+        asynchronous = values.pop("_cosmos_async", False)
+        idempotency_key = values.pop("_cosmos_key", None)
+        timeout = values.pop("_cosmos_timeout", None)
         raw_inputs = values.pop("json", None)
         raw_settings = values.pop("settings_json", None)
         inputs = _mapping(raw_inputs, "--json")
@@ -166,6 +143,19 @@ def command(runtime: Runtime, tool: Tool, name: str, action: Action) -> click.Co
             destination[key] = (
                 _value(raw, model.model_fields[key].annotation) if isinstance(raw, str) else raw
             )
+        if checking or probing:
+            if inputs:
+                raise ToolkitError(
+                    "invalid_input", "Readiness accepts settings, not action inputs", 2
+                )
+            from .readiness import envelope
+
+            result = await check(runtime, tool, probe=probing, settings=overrides)
+            response = envelope(result)
+            if not result["ready"]:
+                emit(response)
+                raise click.exceptions.Exit(3)
+            return response
         result = await execute(
             runtime,
             tool.name,
@@ -192,17 +182,34 @@ def command(runtime: Runtime, tool: Tool, name: str, action: Action) -> click.Co
                 ["--probe"], is_flag=True, help="Check then run one minimal request; no job"
             ),
             click.Option(
-                ["--async", "asynchronous"],
+                ["--async", "_cosmos_async"],
                 is_flag=True,
                 help="Run detached; return job immediately",
             ),
             click.Option(
-                ["--idempotency-key"], help="Reattach to the same input without resubmitting"
+                [
+                    "--cosmos-idempotency-key"
+                    if "idempotency_key" in fields
+                    else "--idempotency-key",
+                    "_cosmos_key",
+                ],
+                help="Reattach to the same input without resubmitting",
             ),
-            click.Option(
-                ["--timeout"],
-                type=click.FloatRange(min=0, min_open=True),
-                help="Execution deadline in seconds",
+            *(
+                []
+                if "timeout" in tool.Settings.model_fields
+                else [
+                    click.Option(
+                        [
+                            "--cosmos-timeout"
+                            if "timeout" in action.Input.model_fields
+                            else "--timeout",
+                            "_cosmos_timeout",
+                        ],
+                        type=click.FloatRange(min=0, min_open=True),
+                        help="Execution deadline in seconds",
+                    )
+                ]
             ),
             click.Option(["--json"], help="Input object as JSON; replaces input flags"),
             click.Option(["--settings-json"], help="Non-secret settings overrides as JSON"),
@@ -216,7 +223,7 @@ def tools() -> list[dict[str, Any]]:
     """A metadata-only capability list remains available even with broken plugin imports/config."""
     snapshot = discover()
     result = [{"name": "plugin", "summary": "Manage plugins", "plugin": None}]
-    for name in sorted({name for p in snapshot.plugins for name in p.tools} - {"plugin"}):
+    for name in sorted({name for p in snapshot.plugins for name in p.tools} - RESERVED_TOOLS):
         owners = snapshot.owners(name)
         result.append(
             {
@@ -257,7 +264,9 @@ class Commands(click.Group):
                 from .readiness import check
 
                 result = asyncio.run(check(runtime, tool, probe=param.name == "probe"))
-                emit({"ok": result["ready"], "result": result})
+                from .readiness import envelope
+
+                emit(envelope(result))
                 ctx.exit(0 if result["ready"] else 3)
 
         return click.Group(

@@ -4,7 +4,8 @@ This subtree contains the standalone Python plugin core requested for this monor
 Keep its package, tests, example plugins, catalog and usage guide here.
 
 - CLI: `cosmos`; Python package: `cosmos_toolkit`; distribution: `cosmos-toolkit`.
-- Built-in management and external tools use the same `Tool`/`Action` contract and dispatcher.
+- The plugin manager and capability tools share the `Tool`/`Action` dispatcher.
+- `setup` and `jobs` are reserved CLI-only operational commands; they bypass tool dispatch to avoid recursive installation/recovery jobs.
 - Discovery and catalog browsing must not import external plugin code.
 - Keep management available beside broken external imports and tool-specific settings.
 - Regenerate `catalog.json` after manifest changes; see `README.md`.

@@ -13,7 +13,9 @@ from .contracts import Context, Tool, ToolkitError
 from .runtime import Runtime
 
 
-async def check(runtime: Runtime, tool: Tool, *, probe: bool = False) -> dict[str, Any]:
+async def check(
+    runtime: Runtime, tool: Tool, *, probe: bool = False, settings: dict[str, Any] | None = None
+) -> dict[str, Any]:
     result: dict[str, Any] = {
         "tool": tool.name,
         "ready": False,
@@ -22,7 +24,14 @@ async def check(runtime: Runtime, tool: Tool, *, probe: bool = False) -> dict[st
         "blockers": [],
     }
     try:
-        settings = runtime.settings(tool, {})
+        from .dispatch import secret_type
+
+        overrides = settings or {}
+        if set(overrides) - tool.Settings.model_fields.keys() or any(
+            secret_type(tool.Settings.model_fields[name].annotation) for name in overrides
+        ):
+            raise ToolkitError("invalid_input", "Invalid or secret settings override", 2)
+        settings = runtime.settings(tool, overrides)
         with contextlib.redirect_stdout(sys.stderr):
             details = await tool.check(Context(runtime), settings)
         result.update(details)
@@ -41,3 +50,10 @@ async def check(runtime: Runtime, tool: Tool, *, probe: bool = False) -> dict[st
             }
         )
     return result
+
+
+def envelope(result: dict[str, Any]) -> dict[str, Any]:
+    response = {"ok": result["ready"], "result": result}
+    if not result["ready"]:
+        response["error"] = {"code": "configuration", "message": "Tool is not ready; see blockers"}
+    return response

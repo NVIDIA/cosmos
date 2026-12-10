@@ -264,7 +264,7 @@ For subcommands, define `actions = {"name": Action(Input, Output, async_handler,
 "Summary")}` instead of overriding `execute`. Each handler takes the same
 `(ctx, inputs, settings)` arguments. `ctx.runtime` provides the runtime. The
 manager in [`management.py`](src/cosmos_toolkit/management.py) is a working example
-of a multi-action tool. Tool `api_version` currently defaults to 1.
+of a multi-action tool. Tool `api_version` currently defaults to 2.
 
 For entry-point-only packages without a manifest:
 
@@ -305,8 +305,11 @@ Settings precedence is invocation overrides > `COSMOS_<TOOL>_<FIELD>` >
 configuration > Pydantic defaults. Declare settings using `Tool.Settings`.
 Names use lowercase letters, digits and hyphens; environment names replace
 hyphens with underscores. Input/settings field names must not overlap; `json`,
-`settings_json`, `human`, `help`, `check`, `probe`, `asynchronous`, `idempotency_key`
-and `timeout` are reserved by the CLI. Mark credentials as Pydantic
+`settings_json`, `human`, `help`, `check` and `probe` are reserved by the CLI.
+Readiness reserves only `help`, `check` and `probe` in tool models. A tool can
+declare a numeric `timeout` setting; core imposes no default deadline. API version
+2 makes these validation and execution changes explicit. `jobs` and `setup` are
+reserved operational commands, rather than capability tools. Mark credentials as Pydantic
 `SecretStr`/`SecretBytes`. Secret settings have no CLI flags and cannot be passed
 through JSON overrides; use configuration or environment. Typed secrets in
 outputs are redacted, but plugin authors must not embed credentials in plain
