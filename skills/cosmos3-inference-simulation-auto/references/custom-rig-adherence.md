@@ -42,4 +42,4 @@ CSE depends on the whole pipeline and its settings: the keypoint extractor and m
 
 ## If adherence is not sufficient
 
-[Post-train Transfer-Auto](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-auto/SKILL.md#fine-tune-transfer-auto) on paired recordings of your rig to improve adherence, and measure again with the same pipeline. For streaming generation, then [distill the adapted model into Sim-Auto](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-auto/SKILL.md#distill-sim-auto).
+[Post-train Transfer-Auto](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-auto/SKILL.md#fine-tune-transfer-auto) on paired recordings of your rig to improve adherence, and measure again with the same pipeline. For streaming generation, then [distill the adapted model into Sim-Auto](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-auto/SKILL.md#distill-sim-auto).

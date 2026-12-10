@@ -17,7 +17,7 @@ rejected rather than clamped. Requests also leave `use_system_prompt` unset so
 the image-to-video student's `default_use_system_prompt: true` applies. These
 students cover text-to-image and image-to-video only. Server launch commands
 live in the
-[shared environment setup guide](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md#tensorrt-llm-generator).
+[shared environment setup guide](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#tensorrt-llm-generator).
 
 Skill note (not in the README): "a single GPU" means a single GPU that holds ~125 GiB; the bf16 weights alone are 122.4 GiB per student (measured 131.4 GB on disk) — on GPUs under ~125 GiB use the offload config (≥ ~128 GiB host RAM) or the patched `fp8` branch under § 2 (two gates, § 2 skill note).
 

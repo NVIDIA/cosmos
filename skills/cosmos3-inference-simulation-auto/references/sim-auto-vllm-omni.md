@@ -742,7 +742,7 @@ display(HTML(video_row(joint_cameras, width=320)))
 
 Choose `sweep_index` and rerun this cell to view a different sweep. It reads only that sweep from the generated `frames[3,T,128,1800]` tensor and saves a PNG preview. The range and intensity panels show the original data; the top-down and 3D panels use metric XYZ, with X forward, Y left, and Z up. Each sweep stays in its own sensor frame; scans are not accumulated or corrected for vehicle motion.
 
-Framework's shared [Pandar128 geometry](https://github.com/NVIDIA/cosmos-framework/blob/main/cosmos_framework/model/tokenizer/lidar/geometry.py) supplies the 128 beam elevations, matching the model's geometry helpers. Azimuth follows the artifact's projection metadata, defaulting to +180° toward −180° with no duplicate endpoint.
+Framework's shared [Pandar128 geometry](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/cosmos_framework/model/tokenizer/lidar/geometry.py) supplies the 128 beam elevations, matching the model's geometry helpers. Azimuth follows the artifact's projection metadata, defaulting to +180° toward −180° with no duplicate endpoint.
 
 Set `smooth_geometry=False` to view unfiltered points. With smoothing enabled, the geometry panels use the examples' validity-aware bilateral filter over five azimuth columns within each beam row, including across the azimuth seam. It can move ranges and drop unsupported returns; it affects only the preview. Height colors share the displayed sweep's 2nd/98th percentile bounds. Both geometry views cover `bev_radius_m` in X and Y; the point limit applies only to the 3D plot. All-invalid sweeps display empty geometry panels.
 

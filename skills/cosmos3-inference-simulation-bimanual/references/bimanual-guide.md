@@ -166,13 +166,13 @@ are not fixed model limits.
 ## Adapt the model
 
 To train on another supported data source, follow the
-[Bimanual post-training Skill](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-bimanual/SKILL.md).
+[Bimanual post-training Skill](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-bimanual/SKILL.md).
 Framework expects a completed local training bundle containing its manifest,
 samples, local resources, and tokenizer files.
 
 ## Related
 
-- [Bimanual inference guide](https://github.com/NVIDIA/cosmos-framework/blob/main/docs/inference_bimanual.md)
-- [Bimanual data preflight](https://github.com/NVIDIA/cosmos-framework/blob/main/docs/bimanual_data_preflight.md)
+- [Bimanual inference guide](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/docs/inference_bimanual.md)
+- [Bimanual data preflight](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/docs/bimanual_data_preflight.md)
 - [Hugging Face model and examples](https://huggingface.co/nvidia/Cosmos3-Nano-Sim-Bimanual)
 - [vLLM-Omni](https://github.com/vllm-project/vllm-omni)

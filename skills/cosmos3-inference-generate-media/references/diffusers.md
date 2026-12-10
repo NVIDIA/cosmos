@@ -4,11 +4,11 @@ Scope: the in-process Diffusers backend — the README "Run with Diffusers" quic
 
 ## Quickstart (cookbook README)
 
-README section "Run with Diffusers". Its relative links (`../../README.md#diffusers`, `./run_with_diffusers.ipynb`) are rewritten to the same files in this repository ([`cookbooks/cosmos3/README.md#diffusers`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md#diffusers)); the notebook link is dropped — this file replaces the notebook (payloads.md path-translation note).
+README section "Run with Diffusers". Its relative links (`../../README.md#diffusers`, `./run_with_diffusers.ipynb`) are rewritten to the same files in this repository ([`cookbooks/cosmos3/README.md#diffusers`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#diffusers)); the notebook link is dropped — this file replaces the notebook (payloads.md path-translation note).
 
 ### Quickstart
 
-Set up the environment: [Diffusers setup](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md#diffusers).
+Set up the environment: [Diffusers setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#diffusers).
 Run a text-to-video generation with `Cosmos3OmniPipeline`:
 
 ```python
@@ -54,7 +54,7 @@ single-GPU, no-audio settings: `height=480`, `width=832`, `num_frames=121`,
 ### Cosmos3-Edge on Intel XPU (skill addition, not in the README)
 
 XPU applies to Cosmos3-Edge only; Nano, Super, and the distilled checkpoints stay on CUDA.
-Install with `--torch-backend=xpu` ([Diffusers setup](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md#diffusers)), then run Edge
+Install with `--torch-backend=xpu` ([Diffusers setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#diffusers)), then run Edge
 on `xpu`. This block runs with the guardrail **off**; the Edge checkpoint's `model_index.json` already sets
 `enable_safety_checker: false`, and the block passes it explicitly so the setting is visible. Turning it on fails on
 XPU (and on any host without CUDA) with `cosmos_guardrail` 0.3.2: `cosmos_utils.load_model` calls `torch.load` without
@@ -99,7 +99,7 @@ export_to_video(result.video, "/tmp/cosmos3_edge_t2v_xpu.mp4", fps=24)
 The block uses `num_frames=17`. On the validated Intel Arc iGPU, VAE decode at 480p with 33 or more frames
 (including Edge's default 121) did not complete within 10 minutes, with or without `vae.enable_tiling()`, so
 longer clips are not supported on XPU yet. Validated package versions and hardware:
-[Diffusers setup](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md#diffusers).
+[Diffusers setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#diffusers).
 
 ### Notebook walkthrough
 

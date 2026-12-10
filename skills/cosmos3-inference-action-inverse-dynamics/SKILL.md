@@ -49,7 +49,7 @@ Before the first command of any variant:
    and code cells in order, no outputs). After a failure, go back to the reference section that covers the failing
    step before improvising a fix. Do not look for the original notebooks; the reference files replace them.
 2. Check the GPU with `nvidia-smi`: the driver's CUDA major version picks the torch backend / dependency group
-   (`cu130` for 13.x, `cu128` for 12.x — the setup guide's table, [cookbooks/cosmos3/README.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md)); the memory picks
+   (`cu130` for 13.x, `cu128` for 12.x — the setup guide's table, [cookbooks/cosmos3/README.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md)); the memory picks
    the checkpoint (table below). Every notebook runs one GPU (`CUDA_VISIBLE_DEVICES=0`, `--gpus '"device=0"'`).
 3. The shared Action skill packages the small samples. The reference cells prefer those files and read the remaining examples from the separate Framework cookbook. See **Bundled assets** for the list.
 4. Skill note (not in the source): blocks do not share shell state. The notebooks' Jupyter kernel carried `os.environ`
@@ -68,7 +68,7 @@ Before the first command of any variant:
   policy (image + instruction + state -> video + actions) `../cosmos3-inference-action-policy/SKILL.md`; the README,
   action definition and assets are in `../cosmos3-inference-action/SKILL.md`
 - For audiovisual generation (t2i / t2v / i2v) this is the wrong skill (`../cosmos3-inference-generate-media/SKILL.md`); for
-  environment setup problems hand off to [cosmos3-env-troubleshoot/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-env-troubleshoot/SKILL.md)
+  environment setup problems hand off to [cosmos3-env-troubleshoot/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-env-troubleshoot/SKILL.md)
 
 ## Bundled assets (in the entry skill)
 
@@ -103,7 +103,7 @@ footprints in `../cosmos3-inference-generate-media/references/skill-notes.md` §
 | `nvidia/Cosmos3-Nano`  | The default of every notebook ("Runs `Cosmos3-Nano` on every line of the spec"; README: inverse dynamics "using the Cosmos3-Nano"); one GPU in every launch (`--gpus '"device=0"'`, `cosmos3-nano-1gpu.yaml`, `CUDA_VISIBLE_DEVICES=0`)                                                                                                                                                                                    |
 | `nvidia/Cosmos3-Edge`  | Framework: "set `COSMOS3_CHECKPOINT_PATH=Cosmos3-Edge` or `Cosmos3-Super` before the configuration cell — nothing else changes"; vLLM-Omni: a Nano or an Edge server ("The commands are mutually exclusive"); setup guide: "Edge is the compact 4B checkpoint"; TensorRT-LLM: Edge and Edge-FP8 serve ID too (`references/trt-llm.md` "Edge and Edge-FP8"); the diffusers notebook's `MODEL_IDS` lists Nano and Super only |
 | `nvidia/Cosmos3-Super` | Framework `COSMOS3_CHECKPOINT_PATH=Cosmos3-Super`; diffusers `MODEL_IDS["Cosmos3-Super"]`; vLLM-Omni FP8: "For Super, add the upstream `--tensor-parallel-size 4` and `--enable-layerwise-offload` options if needed"; setup guide: TensorRT-LLM Super on "four GPUs"                                                                                                                                                      |
-| FP8 checkpoints        | `nvidia/Cosmos3-Nano-FP8` and `nvidia/Cosmos3-Super-FP8` (diffusers, vLLM-Omni), `nvidia/Cosmos3-Edge-FP8` (vLLM-Omni, TensorRT-LLM), `nvidia/Cosmos3-Nano-FP8` (SGLang) — the FP8 line of each variant; to quantize your own checkpoint: [cosmos3-quantization/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-quantization/SKILL.md)                                                                                                                                               |
+| FP8 checkpoints        | `nvidia/Cosmos3-Nano-FP8` and `nvidia/Cosmos3-Super-FP8` (diffusers, vLLM-Omni), `nvidia/Cosmos3-Edge-FP8` (vLLM-Omni, TensorRT-LLM), `nvidia/Cosmos3-Nano-FP8` (SGLang) — the FP8 line of each variant; to quantize your own checkpoint: [cosmos3-quantization/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-quantization/SKILL.md)                                                                                                                                               |
 
 All checkpoints are gated on Hugging Face: the notebooks require model access and `uvx hf@latest auth login` or
 `HF_TOKEN`. "Generator requires the Guardrail" (the gated `nvidia/Cosmos-1.0-Guardrail`); the README's switches to run
@@ -369,7 +369,7 @@ server; TensorRT-LLM response contract; the helper cell: `wait_for_server`, `sub
 Prepare the checked-in AV observation; Run inverse dynamics; Inspect).
 
 Install: "Follow the shared TensorRT-LLM setup" — the setup guide's source build at `cc63e66daf52644f1441e117bb7ba67d20566016` in `nvcr.io/nvidia/tensorrt-llm/devel:<tag>`
-([cookbooks/cosmos3/README.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md) "TensorRT-LLM Generator"; quoted in full in `references/trt-llm.md` "Skill notes", with the devel-tag cmake failure and the 17 + 33 min
+([cookbooks/cosmos3/README.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md) "TensorRT-LLM Generator"; quoted in full in `references/trt-llm.md` "Skill notes", with the devel-tag cmake failure and the 17 + 33 min
 the eval 2026-11-08 measured). README: "Both notebooks' current multipart fields were exercised against TensorRT-LLM source revision `cc63e66daf52644f1441e117bb7ba67d20566016`.
 Follow the source pin in the shared setup." Skill note (not in the source): the install this skill runs, with or without Docker on the host, is the Route A block of `../cosmos3-inference-generate-media/references/trt-llm.md`
 § 7.2 as ONE shell call, verbatim — the `tensorrt_llm==1.3.0rc27` wheel, its `export CUDA_HOME=…/nvidia/cu13` line (without it `trtllm-serve` exits at import: `AssertionError` in
@@ -446,7 +446,7 @@ notes; the notebooks only plotted inline in Jupyter):
 
 The full notebook content for a backend (every embodiment, helper code, request contracts, FP8 routes) lives in
 `references/`, migrated 1:1 — read the matching file before the first command; these files replace the notebooks. The
-cookbook README is `../cosmos3-inference-action/references/action-readme.md`; the setup guide [cookbooks/cosmos3/README.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md).
+cookbook README is `../cosmos3-inference-action/references/action-readme.md`; the setup guide [cookbooks/cosmos3/README.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md).
 
 | File                             | Backend                                                             |
 | -------------------------------- | ------------------------------------------------------------------- |
@@ -466,8 +466,8 @@ cosmos-framework repository; superseded by this skill (the cookbook keeps its `a
 | `../cosmos3-inference-action/SKILL.md`                  | Entry: cookbook README, action definition, the sample assets                       |
 | `../cosmos3-inference-action-forward-dynamics/SKILL.md` | Forward dynamics (image + trajectory -> video)                                     |
 | `../cosmos3-inference-action-policy/SKILL.md`           | Policy (image + instruction + state -> video + action chunk)                       |
-| [cosmos3-setup/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-setup/SKILL.md)                             | Framework environment for Variant 2 and the viewer imports                         |
-| [cosmos3-env-troubleshoot/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-env-troubleshoot/SKILL.md)                  | CUDA / import / server failures                                                    |
+| [cosmos3-setup/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-setup/SKILL.md)                             | Framework environment for Variant 2 and the viewer imports                         |
+| [cosmos3-env-troubleshoot/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-env-troubleshoot/SKILL.md)                  | CUDA / import / server failures                                                    |
 | `../cosmos3-inference-generate-media/SKILL.md`          | Audiovisual generation; shared server patterns and TensorRT-LLM install notes      |
-| [cosmos3-quantization/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-quantization/SKILL.md)                      | Quantizing your own FP8 checkpoint (the released FP8 checkpoints: FP8 lines above) |
-| [cosmos3-skill-authoring/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-skill-authoring/SKILL.md)                   | Editing this skill's eval cases                                                    |
+| [cosmos3-quantization/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-quantization/SKILL.md)                      | Quantizing your own FP8 checkpoint (the released FP8 checkpoints: FP8 lines above) |
+| [cosmos3-skill-authoring/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-skill-authoring/SKILL.md)                   | Editing this skill's eval cases                                                    |

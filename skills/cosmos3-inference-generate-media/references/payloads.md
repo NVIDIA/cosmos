@@ -6,7 +6,7 @@ Path translation (said once for the whole skill): the notebooks resolved assets 
 
 ## 1. Introduction (cookbook README)
 
-For Nano/Super static FP8 checkpoints, see the [quantization cookbook](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-quantization/SKILL.md)
+For Nano/Super static FP8 checkpoints, see the [quantization cookbook](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-quantization/SKILL.md)
 and the **Quantized Checkpoints** section in the vLLM-Omni notebooks (here: `vllm-omni.md` § 2).
 
 Generate images and video (with optional audio) from text, image or video prompts with
@@ -19,7 +19,7 @@ and NIM backends. Sample prompts live under [`assets/`](../assets).
 > It does not generate audio.
 
 Environment setup for every backend is centralized in the shared
-[Cosmos3 cookbooks environment setup](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md) guide; each backend below
+[Cosmos3 cookbooks environment setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md) guide; each backend below
 links to the section you need. The quickstarts are minimal text-to-video examples
 to get one generation running per backend — run them from this folder.
 
@@ -33,7 +33,7 @@ or `use_guardrails: false` through `extra_params` (TensorRT-LLM),
 Cosmos3 NIM, set `NIM_ENABLE_TEXT_GUARDRAILS=0 NIM_ENABLE_VIDEO_GUARDRAILS=0 NIM_ENABLE_SIGLIP_GUARDRAILS=0`.
 
 NIM backends use NGC authentication instead of Hugging Face login; see the
-[NIM setup](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md#cosmos3-nim) for details.
+[NIM setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#cosmos3-nim) for details.
 
 ## 2. Licensing and access
 
@@ -1740,7 +1740,7 @@ How the request helpers of each notebook translate the payload JSON written by `
 | video reference (`vision_path` / `video_path`) | —                                                                              | `-F video_reference=@<path>;type=video/mp4`                                                   | `-F video_reference=@<path>;type=video/mp4` with `extra_params.condition_video_latent_indexes` / `condition_video_keep`                                                      | —                                                                                                         | `video=load_video(<path>)`, `condition_frame_indexes_vision=payload.get(..., [0, 1])`, `condition_video_keep=payload.get(..., "first")`                              | —                                                                                                                      |
 | response                                       | video: MP4 bytes (`Accept: video/mp4`); image: `data[0].b64_json`              | video: `id` → poll → `/content` MP4; image: `response_format: "b64_json"`, `data[0].b64_json` | video: `format: "mp4"`, `response_format: "file"`, must be `video/mp4` with `ftyp`; image: `format: "png"`, `response_format: "b64_json"`, must start with the PNG signature | video bytes (`Accept: video/mp4, video/x-msvideo, application/octet-stream`), `.mp4`/`.avi` by inspection | `result.video` / `result.sound`; distilled returns `videos` (`videos[0].save` for text2image)                                                                        | files written by the inference script under `-o`                                                                       |
 
-The NIM uses its own schema (`model_mode` — required —, `prompt`, `negative_prompt`, `input_reference`, `seed`, `guidance_scale`, `num_inference_steps`, `flow_shift`, `resolution`, `num_frames`, `fps`, plus the V2V / Action / Transfer fields; one JSON object to `POST /v1/infer`; video returned base64-encoded in `b64_video`, text2image as JPEG in `b64_image`); it is documented in the NIM cookbook ([`cookbooks/cosmos3/nim/api-reference.md`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/nim/api-reference.md), Generator Endpoint). For the retired 1.0.0 notebook’s `image`, `steps` and `num_output_frames`, the current request uses `input_reference`, `num_inference_steps` and `num_frames`, respectively.
+The NIM uses its own schema (`model_mode` — required —, `prompt`, `negative_prompt`, `input_reference`, `seed`, `guidance_scale`, `num_inference_steps`, `flow_shift`, `resolution`, `num_frames`, `fps`, plus the V2V / Action / Transfer fields; one JSON object to `POST /v1/infer`; video returned base64-encoded in `b64_video`, text2image as JPEG in `b64_image`); it is documented in the NIM cookbook ([`cookbooks/cosmos3/nim/api-reference.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/nim/api-reference.md), Generator Endpoint). For the retired 1.0.0 notebook’s `image`, `steps` and `num_output_frames`, the current request uses `input_reference`, `num_inference_steps` and `num_frames`, respectively.
 
 ## 11. Workflow
 

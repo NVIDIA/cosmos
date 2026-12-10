@@ -1,6 +1,6 @@
 # Environment and model assets
 
-> **Skill note (not in the source):** the training-only parts of this page (the paragraph on the training allocation and output root, training memory, checkpoint memory, training components) are in the [training half of this page](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-auto/references/runtime.md) in the Auto post-train skill (`cosmos3-post-train-simulation-auto`).
+> **Skill note (not in the source):** the training-only parts of this page (the paragraph on the training allocation and output root, training memory, checkpoint memory, training components) are in the [training half of this page](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-auto/references/runtime.md) in the Auto post-train skill (`cosmos3-post-train-simulation-auto`).
 
 Run from the separate `COSMOS_FRAMEWORK_ROOT` checkout containing `docs/training_transfer_auto.md`,
 `docs/training_sim_auto.md` and `cosmos_framework/scripts/train_experiment.py`.
@@ -34,7 +34,7 @@ Also run the setup guide's GPU-allocation and video-decoding checks. Preserve
 required CUDA compatibility library paths; do not reset `LD_LIBRARY_PATH` merely
 because the environment is a container.
 
-> **Skill note (not in the source):** the block below is the Python part of the setup guide's [GPU and media check](https://github.com/NVIDIA/cosmos-framework/blob/main/docs/setup.md#verify-the-gpu-and-media-runtime); use it to check TorchCodec instead of a bare `import torchcodec`. In the `cu130-train` environment a bare import can fail with `RuntimeError: Could not load libtorchcodec`, its traceback naming `libnppicc.so.13: cannot open shared object file`, also when FFmpeg is installed: TorchCodec's CUDA build needs the NPP library, which comes in a wheel that is not on the loader path, and Framework loads it before it imports TorchCodec ([CUDA Issue](https://github.com/NVIDIA/cosmos-framework/blob/main/docs/setup.md#cuda-issue)). Inference uses the same loader.
+> **Skill note (not in the source):** the block below is the Python part of the setup guide's [GPU and media check](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/docs/setup.md#verify-the-gpu-and-media-runtime); use it to check TorchCodec instead of a bare `import torchcodec`. In the `cu130-train` environment a bare import can fail with `RuntimeError: Could not load libtorchcodec`, its traceback naming `libnppicc.so.13: cannot open shared object file`, also when FFmpeg is installed: TorchCodec's CUDA build needs the NPP library, which comes in a wheel that is not on the loader path, and Framework loads it before it imports TorchCodec ([CUDA Issue](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/docs/setup.md#cuda-issue)). Inference uses the same loader.
 
 ```bash
 # Skill note (not in the source): the Python part of the setup guide's GPU and media check. Run it from the Framework root; .venv/bin/python is the environment's Python, so no activated shell is needed.

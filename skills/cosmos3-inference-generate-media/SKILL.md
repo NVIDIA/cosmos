@@ -35,7 +35,7 @@ Before the first command of any variant — including a single-image smoke:
    `pyproject.toml` pins `[tool.uv] required-version = "==0.11.29"`, and uv applies
    that pin from any cwd under the checkout. Variant 1 (standalone diffusers venv)
    → pass `--no-config`; Variant 2 (`uv sync` in the checkout) → `uv` must be
-   exactly 0.11.29 (payloads.md § 2.4; [`cosmos3-setup/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-setup/SKILL.md) step 3).
+   exactly 0.11.29 (payloads.md § 2.4; [`cosmos3-setup/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-setup/SKILL.md) step 3).
    Variants 1, 5 and 6 (standalone venvs) keep the stock uv (0.13+) and pass
    `--no-config`; do NOT install uv 0.11.29 for them (why: `references/skill-notes.md` § 6).
 4. After a failure, go back to the reference section that covers the failing
@@ -53,7 +53,7 @@ Before the first command of any variant — including a single-image smoke:
 - Use to choose a serving backend (in-process vs server) and a model size
   that fits the available GPU
 - For Reasoner (image/video understanding) inference this is the wrong skill
-- For environment setup problems, hand off to [`cosmos3-env-troubleshoot/`](https://github.com/NVIDIA/cosmos-framework/tree/main/.agents/skills/cosmos3-env-troubleshoot)
+- For environment setup problems, hand off to [`cosmos3-env-troubleshoot/`](https://github.com/NVIDIA/cosmos-framework/tree/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-env-troubleshoot)
   (CUDA / import / server failures; TensorRT-LLM installation is in Variant 5)
 
 ## Bundled assets
@@ -101,7 +101,7 @@ the first command (Quickstart; § 7 `get_pipe` / `run_diffusers_payload`; use-ca
 The notebook's venv, with the torch backend matching the driver's CUDA major
 version (13.x → `cu130`, 12.x → `cu128`; check `nvidia-smi`), plus the setup guide's
 headless OpenCV swap. For Cosmos3-Edge on an Intel GPU, set
-`COSMOS3_TORCH_BACKEND=xpu` (see the [validated Diffusers setup](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md#diffusers)). XPU
+`COSMOS3_TORCH_BACKEND=xpu` (see the [validated Diffusers setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#diffusers)). XPU
 is Edge-only; Nano, Super, and the distilled checkpoints stay on CUDA.
 
 ```bash
@@ -146,7 +146,7 @@ Reference: [`references/cosmos-framework.md`](references/cosmos-framework.md) �
 read it before the first command (§ 2 Configure Paths and Environment, § 4
 Install, the use-case table's `--checkpoint-path` column; payloads.md § 9.2).
 
-Requires a framework checkout set up per [`cosmos3-setup/`](https://github.com/NVIDIA/cosmos-framework/tree/main/.agents/skills/cosmos3-setup) (its step 3 installs uv
+Requires a framework checkout set up per [`cosmos3-setup/`](https://github.com/NVIDIA/cosmos-framework/tree/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-setup) (its step 3 installs uv
 0.11.29). The inference input
 is a full payload JSON — the prompt assets are NOT payloads by themselves; wrap
 them as the notebook's `create_payload` does: absolute asset paths (`asset_path()`),
@@ -392,12 +392,12 @@ script refuses to start otherwise. Notes: `references/distilled-trt-llm.md` § 7
 
 ## Variant 7 — NIM (packaged container)
 
-Reference: the Cosmos3 NIM cookbook in the Framework checkout, [`cookbooks/cosmos3/nim/`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/nim/README.md) —
-[deployment.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/nim/deployment.md) (How Selection Works, profile preflight, Launch Generator, Wait for
-Readiness, Verify the Selection), [generation.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/nim/generation.md) (Image-to-Video; Choose Resolution,
-Frames, and FPS), [api-reference.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/nim/api-reference.md), [operations.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/nim/operations.md) —
+Reference: the Cosmos3 NIM cookbook in the Framework checkout, [`cookbooks/cosmos3/nim/`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/nim/README.md) —
+[deployment.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/nim/deployment.md) (How Selection Works, profile preflight, Launch Generator, Wait for
+Readiness, Verify the Selection), [generation.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/nim/generation.md) (Image-to-Video; Choose Resolution,
+Frames, and FPS), [api-reference.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/nim/api-reference.md), [operations.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/nim/operations.md) —
 and its skill [`cosmos3-inference-nim`](../cosmos3-inference-nim/SKILL.md); read deployment.md and
-generation.md before the first command. Upstream replaced `run_with_nim.ipynb` with this cookbook and its example scripts ([`cookbooks/cosmos3/nim/examples/`](https://github.com/NVIDIA/cosmos-framework/tree/main/.agents/skills/cookbooks/cosmos3/nim/examples))
+generation.md before the first command. Upstream replaced `run_with_nim.ipynb` with this cookbook and its example scripts ([`cookbooks/cosmos3/nim/examples/`](https://github.com/NVIDIA/cosmos-framework/tree/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/nim/examples))
 (cosmos-framework #296), so this skill keeps only the README quickstart, the request it sends from the bundled assets, and its own additions (marked).
 The Framework cookbook and this example pin `nvcr.io/nim/nvidia/cosmos3:2.2.0`.
 
@@ -439,7 +439,7 @@ curl -fsS "http://127.0.0.1:${NIM_PORT}/v1/metadata" | python3 -m json.tool   # 
 Request (api-reference.md): one JSON object to `POST /v1/infer`; "Every request must set `model_mode`" and the server "rejects
 unknown fields" (HTTP 422, strict JSON types). Image-to-Video is `model_mode` `image2video` plus `input_reference` as a data URL
 (generation.md). The skill's request from the bundled assets (compact-JSON `prompt` / `negative_prompt` as for the other backends,
-payloads.md § 9.1) is the request of the cookbook's [`cookbooks/cosmos3/nim/examples/i2v.py`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/nim/examples/i2v.py) at smoke size (`"256"` / 25 frames are a skill choice; cookbook
+payloads.md § 9.1) is the request of the cookbook's [`cookbooks/cosmos3/nim/examples/i2v.py`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/nim/examples/i2v.py) at smoke size (`"256"` / 25 frames are a skill choice; cookbook
 defaults `720` / 189). Run it from this skill directory (the one with `assets/`) as ONE script call with a long timeout — the first
 request may include compilation (`NIM_ENABLE_TORCH_COMPILE` default `true`, configuration.md); do not retry a quiet connection (generation.md):
 
@@ -485,7 +485,7 @@ The full cookbook content for a backend (every model size, text-to-video, image/
 conditioning, audio, multi-GPU, the complete request contracts and helper code) lives in
 `references/`, migrated 1:1 from the notebooks — read the matching file and
 `references/payloads.md` before the first command (see the top). Do not look for the notebooks; these files replace them
-(Variant 7: the NIM cookbook in [`cookbooks/cosmos3/nim/`](https://github.com/NVIDIA/cosmos-framework/tree/main/.agents/skills/cookbooks/cosmos3/nim) replaced that notebook upstream — see its row).
+(Variant 7: the NIM cookbook in [`cookbooks/cosmos3/nim/`](https://github.com/NVIDIA/cosmos-framework/tree/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/nim) replaced that notebook upstream — see its row).
 
 | File                                                              | Backend                                                                                                                                                     |
 | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -498,7 +498,7 @@ conditioning, audio, multi-GPU, the complete request contracts and helper code) 
 | `references/trt-llm.md`                                           | Variant 5 — TensorRT-LLM                                                                                                                                    |
 | [`references/fp8-trt-llm.md`](references/fp8-trt-llm.md)          | TensorRT-LLM FP8 — base Nano/Super and distilled Super Text2Image-4Step and Image2Video-4Step                                                               |
 | `references/distilled-trt-llm.md`                                 | Variant 6 — distilled 4-step students                                                                                                                       |
-| [`cookbooks/cosmos3/nim/`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/nim/README.md) | Variant 7 — NIM: the Cosmos3 NIM cookbook (deployment, generation, api-reference, operations); its skill is `cosmos3-inference-nim`; not part of this skill |
+| [`cookbooks/cosmos3/nim/`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/nim/README.md) | Variant 7 — NIM: the Cosmos3 NIM cookbook (deployment, generation, api-reference, operations); its skill is `cosmos3-inference-nim`; not part of this skill |
 
 Origin: the `.agents/skills/cookbooks/cosmos3/generator/audiovisual` notebooks and README of the public cosmos-framework
 repository (Variant 7: the `cosmos3/nim/` cookbook pages); superseded by this skill.
@@ -507,8 +507,8 @@ repository (Variant 7: the `cosmos3/nim/` cookbook pages); superseded by this sk
 
 | Skill                                  | When to use                           |
 | -------------------------------------- | ------------------------------------- |
-| [`cosmos3-setup/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-setup/SKILL.md)            | Framework environment for Variant 2   |
-| [`cosmos3-inference/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-inference/SKILL.md)        | Framework-native inference reference  |
-| [`cosmos3-env-troubleshoot/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-env-troubleshoot/SKILL.md) | CUDA/import/server failures           |
-| [`cosmos3-skill-authoring/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-skill-authoring/SKILL.md)  | Editing this skill's eval cases       |
+| [`cosmos3-setup/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-setup/SKILL.md)            | Framework environment for Variant 2   |
+| [`cosmos3-inference/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-inference/SKILL.md)        | Framework-native inference reference  |
+| [`cosmos3-env-troubleshoot/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-env-troubleshoot/SKILL.md) | CUDA/import/server failures           |
+| [`cosmos3-skill-authoring/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-skill-authoring/SKILL.md)  | Editing this skill's eval cases       |
 | `../cosmos3-inference-nim/SKILL.md`    | Operating the Cosmos3 NIM (Variant 7) |

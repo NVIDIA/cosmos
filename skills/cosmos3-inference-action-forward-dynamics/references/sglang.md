@@ -52,7 +52,7 @@ curl http://localhost:30000/v1/models
 To serve Cosmos3-Nano in FP8, you can either:
 
 - Download the prebuilt FP8 checkpoint from Hugging Face: `nvidia/Cosmos3-Nano-FP8`.
-- Quantize a checkpoint yourself by following the [quantization guide](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-quantization/SKILL.md).
+- Quantize a checkpoint yourself by following the [quantization guide](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-quantization/SKILL.md).
 
 To serve the prebuilt checkpoint, pass its Hugging Face ID to `--model-path`:
 
