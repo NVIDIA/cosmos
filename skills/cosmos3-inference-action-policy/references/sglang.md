@@ -34,7 +34,7 @@ export COSMOS3_REPO="$COSMOS_FRAMEWORK_ROOT"
 
 This must be the framework checkout that contains the `cosmos_framework/` Python package—not this `cosmos` cookbook repository, a model directory, or the `packages/cosmos3` model sources. The server container mounts this checkout at `/workspace/cosmos-framework`.
 
-> **Skill note (not in the source):** for a guardrail-free run (no access to the gated `nvidia/Cosmos-1.0-Guardrail`) add `-e SGLANG_DISABLE_COSMOS3_GUARDRAILS=1 \` after the `PYTHONPATH` line (SKILL.md's Variant 3 block carries it, plus `-e HF_TOKEN \`); without it the server exits at startup with `GatedRepoError 401` and `/v1/models` never answers (eval 2026-11-08, Cosmos3-Nano-Policy-DROID).
+> **Skill note (not in the source):** the `-e SGLANG_DISABLE_COSMOS3_GUARDRAILS=1` and `-e HF_TOKEN` lines below are skill additions, the same two lines SKILL.md's Variant 3 block carries. Without the first (no access to the gated `nvidia/Cosmos-1.0-Guardrail`) the server exits at startup with `GatedRepoError 401` and `/v1/models` never answers (eval 2026-11-08, Cosmos3-Nano-Policy-DROID); without the second anonymous Hub downloads are rate-limited. Every other line is the notebook's.
 
 ```bash
 docker rm -f cosmos3-sglang-policy-notebook 2>/dev/null || true
@@ -43,6 +43,8 @@ docker run -d --init --name cosmos3-sglang-policy-notebook \
   --runtime nvidia --gpus '"device=0"' \
   -e CUDA_DEVICE_ORDER=PCI_BUS_ID \
   -e PYTHONPATH=/workspace/cosmos-framework \
+  -e SGLANG_DISABLE_COSMOS3_GUARDRAILS=1 \
+  -e HF_TOKEN \
   -v "$COSMOS3_REPO:/workspace/cosmos-framework:ro" \
   -v $SGLANG_HF_CACHE:/root/.cache/huggingface \
   -v "$PWD:/workspace" \
