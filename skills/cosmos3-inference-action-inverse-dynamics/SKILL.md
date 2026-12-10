@@ -25,7 +25,7 @@ From the directory containing this `SKILL.md`, set these once in the shell that 
 Use an absolute path to your separate [Cosmos Framework checkout](https://github.com/NVIDIA/cosmos-framework) for Framework inference, pose helpers or the larger cookbook datasets.
 
 In the evaluation sandbox the skill lives in `/app/cosmos/skills/`. For a case requiring Framework, set `COSMOS_FRAMEWORK_ROOT=/app/repo` and clone a fresh runtime there if needed:
-`git clone --depth 1 https://github.com/NVIDIA/cosmos-framework.git "$COSMOS_FRAMEWORK_ROOT"`. Use your own checkout path outside the sandbox.
+`git clone --filter=blob:none https://github.com/NVIDIA/cosmos-framework.git "$COSMOS_FRAMEWORK_ROOT" && git -C "$COSMOS_FRAMEWORK_ROOT" checkout 2af37d506d47d9d8b6652ef174afffeda5cf316a` (the cosmos-framework revision this skill was validated with). Use your own checkout path outside the sandbox.
 
 ```bash
 export SKILL_DIR="$(pwd -P)"
@@ -173,7 +173,7 @@ functions"; § 6 AV Inverse Dynamics: spec, run, visualize; § 7–13 the robot 
 (`https://github.com/NVIDIA/cosmos-framework.git`), `COSMOS3_UV_GROUP` (`cu130-train`; "use cu128-train for a CUDA
 12.x driver"), `COSMOS3_OUTPUT_ROOT`, `COSMOS3_CHECKPOINT_PATH` ("defaults to Cosmos3-Nano"), `HF_HOME`,
 `CUDA_VISIBLE_DEVICES`. Clone or reuse the checkout with the § 3 cell (`git clone "$COSMOS3_GIT_URL" "$COSMOS3_REPO"`
-unless `$COSMOS3_REPO/.git` exists), then install with the § 4 cell (`export GIT_LFS_SKIP_SMUDGE=1`, `cd "$COSMOS3_REPO"`,
+unless `$COSMOS3_REPO/.git` exists; a new clone is checked out at `COSMOS_FRAMEWORK_REV`, the validated revision), then install with the § 4 cell (`export GIT_LFS_SKIP_SMUDGE=1`, `cd "$COSMOS3_REPO"`,
 `uv sync --all-extras --group="$COSMOS3_UV_GROUP"` — "May take several minutes"; skill note, not in the source: it aborts with `Required uv
 version ==0.11.29 does not match the running version` on any other uv — put Variant 1's uv guard first in the same call (the `uv --version … || { curl … install.sh | env UV_INSTALL_DIR="$HOME/.local/bin" sh; …; }` line at the end of its export block), not `uv self update`, which a package-installed uv refuses), each as ONE shell call with those variables exported.
 

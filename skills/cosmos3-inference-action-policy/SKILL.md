@@ -30,7 +30,7 @@ From the directory containing this `SKILL.md`, set these once in the shell that 
 Use an absolute path to your separate [Cosmos Framework checkout](https://github.com/NVIDIA/cosmos-framework) for Framework inference, pose helpers or the larger cookbook datasets.
 
 In the evaluation sandbox the skill lives in `/app/cosmos/skills/`. For a case requiring Framework, set `COSMOS_FRAMEWORK_ROOT=/app/repo` and clone a fresh runtime there if needed:
-`git clone --depth 1 https://github.com/NVIDIA/cosmos-framework.git "$COSMOS_FRAMEWORK_ROOT"`. Use your own checkout path outside the sandbox.
+`git clone --filter=blob:none https://github.com/NVIDIA/cosmos-framework.git "$COSMOS_FRAMEWORK_ROOT" && git -C "$COSMOS_FRAMEWORK_ROOT" checkout 2af37d506d47d9d8b6652ef174afffeda5cf316a` (the cosmos-framework revision this skill was validated with). Use your own checkout path outside the sandbox.
 
 ```bash
 export SKILL_DIR="$(pwd -P)"

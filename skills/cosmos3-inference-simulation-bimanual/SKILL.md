@@ -34,7 +34,7 @@ export FRAMEWORK_DIR="${COSMOS_FRAMEWORK_ROOT:-${FRAMEWORK_DIR:-$HOME/cosmos-fra
 export COSMOS_FRAMEWORK_ROOT="$FRAMEWORK_DIR"
 ```
 
-If the native runtime is missing, clone it with `git clone https://github.com/NVIDIA/cosmos-framework.git "$FRAMEWORK_DIR"`.
+If the native runtime is missing, clone it at the cosmos-framework revision this skill was validated with: `git clone https://github.com/NVIDIA/cosmos-framework.git "$FRAMEWORK_DIR" && git -C "$FRAMEWORK_DIR" checkout 2af37d506d47d9d8b6652ef174afffeda5cf316a`.
 
 The guide and server clients are under `references/`; SGLang imports `scripts/bimanual_helpers.py` from the skill. All backends download the published examples from Hugging Face. Native inference writes under the specified working directory. Set `COSMOS3_OUTPUT_DIR` (vLLM-Omni) or `BIMANUAL_OUTPUT_DIR` (SGLang) for a writable client output folder.
 

@@ -24,9 +24,13 @@ The NIM clients, deployment guide and locked client environment live in the [Cos
 
 ```bash
 export COSMOS_FRAMEWORK_ROOT="${COSMOS_FRAMEWORK_ROOT:-${COSMOS3_REPO:-$HOME/cosmos-framework}}"
+COSMOS_FRAMEWORK_REV="${COSMOS_FRAMEWORK_REV:-2af37d506d47d9d8b6652ef174afffeda5cf316a}"  # cosmos-framework revision this skill was validated with
 if [ ! -e "$COSMOS_FRAMEWORK_ROOT/.git" ]; then
   GIT_LFS_SKIP_SMUDGE=1 git clone https://github.com/NVIDIA/cosmos-framework.git "$COSMOS_FRAMEWORK_ROOT"
+  GIT_LFS_SKIP_SMUDGE=1 git -C "$COSMOS_FRAMEWORK_ROOT" checkout --quiet "$COSMOS_FRAMEWORK_REV"
 fi
+[ "$(git -C "$COSMOS_FRAMEWORK_ROOT" rev-parse HEAD)" = "$COSMOS_FRAMEWORK_REV" ] \
+  || echo "WARNING: $COSMOS_FRAMEWORK_ROOT is not at the validated cosmos-framework revision $COSMOS_FRAMEWORK_REV" >&2
 cd "$COSMOS_FRAMEWORK_ROOT/.agents/skills/cookbooks/cosmos3/nim"
 ```
 

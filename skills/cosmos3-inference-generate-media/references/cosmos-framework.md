@@ -143,10 +143,13 @@ os.environ.setdefault("COSMOS3_IMAGE_MASTER_PORT", free_local_port())
 
 ## 3. Clone or Reuse Cosmos Framework
 
+> **Skill note (not in the source):** a new clone is checked out at the cosmos-framework revision this skill was validated with (`COSMOS_FRAMEWORK_REV`, defaulted in the cell). An existing checkout is left as is; the cell warns when it is at a different revision. Set `COSMOS_FRAMEWORK_REV` before the cell to use another revision.
+
 ```bash
 set -euo pipefail
 
 mkdir -p "$(dirname "$COSMOS3_REPO")"
+COSMOS_FRAMEWORK_REV="${COSMOS_FRAMEWORK_REV:-2af37d506d47d9d8b6652ef174afffeda5cf316a}"  # cosmos-framework revision this skill was validated with
 
 if [ -f "$COSMOS3_REPO/pyproject.toml" ] && [ -d "$COSMOS3_REPO/cosmos_framework" ]; then
   echo "Using existing framework checkout: $COSMOS3_REPO"
@@ -157,9 +160,13 @@ elif [ -e "$COSMOS3_REPO" ]; then
 else
   echo "Cloning $COSMOS3_GIT_URL into $COSMOS3_REPO"
   git clone "$COSMOS3_GIT_URL" "$COSMOS3_REPO"
+  git -C "$COSMOS3_REPO" checkout --quiet "$COSMOS_FRAMEWORK_REV"
 fi
 
 cd "$COSMOS3_REPO"
+if [ -d .git ] && [ "$(git rev-parse HEAD)" != "$COSMOS_FRAMEWORK_REV" ]; then
+  echo "WARNING: $COSMOS3_REPO is at $(git rev-parse --short HEAD), not the validated revision $COSMOS_FRAMEWORK_REV" >&2
+fi
 git status --short --branch
 git remote -v
 ```

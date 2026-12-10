@@ -29,6 +29,7 @@ From a dedicated checkout of the public repository:
 ```bash
 git clone https://github.com/NVIDIA/cosmos-framework.git
 cd cosmos-framework
+git checkout 2af37d506d47d9d8b6652ef174afffeda5cf316a  # cosmos-framework revision this skill was validated with
 git lfs install --local
 export UV_CACHE_DIR="${UV_CACHE_DIR:-$PWD/.uv-cache}"
 uvx --from 'uv==0.11.29' uv lock --check

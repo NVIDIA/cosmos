@@ -44,7 +44,7 @@ export FRAMEWORK_DIR="${COSMOS_FRAMEWORK_ROOT:-${FRAMEWORK_DIR:-$HOME/cosmos-fra
 export COSMOS_FRAMEWORK_ROOT="$FRAMEWORK_DIR"
 ```
 
-If the native runtime is missing, clone it with `git clone https://github.com/NVIDIA/cosmos-framework.git "$FRAMEWORK_DIR"`.
+If the native runtime is missing, clone it at the cosmos-framework revision this skill was validated with: `git clone https://github.com/NVIDIA/cosmos-framework.git "$FRAMEWORK_DIR" && git -C "$FRAMEWORK_DIR" checkout 2af37d506d47d9d8b6652ef174afffeda5cf316a`.
 
 - Native inference uses the skill's `assets/sample_args.json` defaults and `scripts/prepare_hf_sample.py` to prepare inputs. It writes requests under `$SIM_TRANSFER_OUTPUT/requests` and results under `$SIM_TRANSFER_OUTPUT/generated` (`SIM_TRANSFER_LONG_OUTPUT` for example1).
 - Served inference uses [vLLM-Omni](references/vllm-omni.md) or [SGLang](references/sglang.md). Both download example2 into a writable output directory. Set `COSMOS3_OUTPUT_DIR` (vLLM-Omni) or `TRANSFER_OUTPUT_DIR` (SGLang) to an absolute path shared by the client and the server. Each server command below mounts that directory at its host path for the request's control videos.
