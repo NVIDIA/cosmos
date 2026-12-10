@@ -66,7 +66,6 @@ class Action:
     Output: type[BaseModel]
     run: Callable[[Context, Any, Any], Awaitable[BaseModel]]
     summary: str = ""
-    resume: Callable[[Context, Any, Any], Awaitable[BaseModel]] | None = None
 
 
 class Tool:

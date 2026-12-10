@@ -57,24 +57,20 @@ def test_rejected_calls_and_readiness_create_no_jobs(disk, runtime, invoke):
     assert not (runtime.home / "traces").exists()
 
 
-def test_conditional_writes_race_and_old_attempt_is_fenced(runtime):
+def test_terminal_writes_race_and_observations_deduplicate(runtime):
     store = runtime.jobstore
-    job, _ = store.create("workflow", {})
-
-    def finish(status):
-        return JobStore(store.path).finish(job.job_id, 1, status).status
-
+    job, _ = store.create("echo", {})
+    assert store.observe(job.job_id, "progress", {"step": 1}, "step:1")
+    assert not store.observe(job.job_id, "progress", {"step": 2}, "step:1")
     with ThreadPoolExecutor(2) as pool:
-        statuses = list(pool.map(finish, ["failed", "cancelled"]))
+        statuses = list(
+            pool.map(
+                lambda status: JobStore(store.path).finish(job.job_id, status).status,
+                ["failed", "cancelled"],
+            )
+        )
     assert len(set(statuses)) == 1
-    with ThreadPoolExecutor(2) as pool:
-        winners = list(pool.map(lambda _: JobStore(store.path).resume(job.job_id)[1], range(2)))
-    assert sorted(winners) == [False, True]
-    assert store.get(job.job_id).attempt == 2
-    assert store.finish(job.job_id, 1, "completed", result={"stale": True}).status == "running"
-    assert not store.observe(job.job_id, 1, "progress", {"stale": True})
-    assert store.observe(job.job_id, 2, "progress", {"step": 1}, "step:2:1")
-    assert not store.observe(job.job_id, 2, "progress", {"step": 2}, "step:2:1")
+    assert not store.observe(job.job_id, "progress", {"late": True})
     assert store.observations(job.job_id)[0]["data"] == {"step": 1}
 
 
@@ -93,17 +89,17 @@ def test_idempotent_submissions_race(runtime):
         store.create("echo", {"text": "changed"}, key="race")
 
 
-def test_claim_live_dead_and_remote_runners(runtime, monkeypatch):
+def test_runner_conditional_write_requires_dead_or_unset_process(runtime, monkeypatch):
     from cosmos_toolkit import jobs
 
     store = runtime.jobstore
     job, _ = store.create("echo", {})
-    assert store.claim(job.job_id, 1)
-    assert not store.claim(job.job_id, 1)
+    assert store.set_runner(job.job_id)
+    assert not store.set_runner(job.job_id)
     monkeypatch.setattr(jobs, "runner_alive", lambda runner: False)
-    assert store.claim(job.job_id, 1)
+    assert store.set_runner(job.job_id)
     monkeypatch.setattr(jobs, "runner_alive", lambda runner: True)
-    assert not store.claim(job.job_id, 1)
+    assert not store.set_runner(job.job_id)
 
 
 def make_slow(disk, *, remote=False, confirmed=False):
@@ -155,15 +151,21 @@ def test_killed_runner_is_unknown_and_keeps_backend_id(disk, runtime, invoke):
     make_slow(disk, remote=True)
     job = payload(invoke("echo", "--text", "slow", "--async"))["job"]
     deadline = time.monotonic() + 5
-    while not runtime.jobstore.dispatched(runtime.jobstore.get(job["job_id"])):
+    while not any(
+        o["data"].get("backend_request_id") == "backend-123"
+        for o in runtime.jobstore.observations(job["job_id"])
+    ):
         assert time.monotonic() < deadline
         time.sleep(0.02)
     os.kill(job["runner"]["pid"], signal.SIGKILL)
     assert wait_terminal(runtime.jobstore, job["job_id"]).status == "unknown"
-    assert runtime.jobstore.observations(job["job_id"])
+    assert any(
+        o["data"].get("backend_request_id") == "backend-123"
+        for o in runtime.jobstore.observations(job["job_id"])
+    )
 
 
-def test_async_survives_submitter_exit_and_uses_frozen_settings(disk, runtime, monkeypatch):
+def test_async_survives_submitter_exit(disk, runtime, monkeypatch):
     code = (
         (disk / "__init__.py")
         .read_text()
@@ -248,37 +250,6 @@ def test_nested_calls_share_trace_and_parent(disk, runtime):
     assert child.trace_id == parent.trace_id
 
 
-def test_explicit_resume_continues_same_job_and_retains_observations(disk, runtime, invoke):
-    (
-        disk / "__init__.py"
-    ).write_text("""from cosmos_toolkit import Action, Empty, Tool, ToolkitError
-class Input(Empty):
-    text: str
-class Output(Empty):
-    text: str
-async def run(ctx, inputs, settings):
-    ctx.observe("progress", {"step": "downloaded"})
-    raise ToolkitError("interrupted", "Try explicit resume")
-async def resume(ctx, inputs, settings):
-    assert any(o["data"].get("step") == "downloaded" for o in ctx.jobstore.observations(ctx.job_id))
-    return Output(text=inputs.text)
-class Echo(Tool):
-    name = "echo"
-    summary = "Resumable example"
-    actions = {"run": Action(Input, Output, run, resume=resume)}
-""")
-    response = invoke("echo", "run", "--text", "x")
-    assert response.exit_code == 1
-    job_id = json.loads(response.stdout)["job"]["job_id"]
-    payload(invoke("jobs", "resume", job_id))
-    job = wait_terminal(runtime.jobstore, job_id)
-    assert job.status == "completed"
-    assert job.attempt == 2
-    assert job.result == {"text": "x"}
-    assert len(runtime.jobstore.list()) == 1
-    assert any(o["attempt"] == 1 for o in runtime.jobstore.observations(job_id))
-
-
 def test_runner_launch_failure_records_failed(disk, runtime, invoke, monkeypatch):
     from cosmos_toolkit import execution
 
@@ -348,3 +319,83 @@ def test_detached_runner_acknowledges_before_slow_plugin_import(disk, runtime, i
     job = wait_terminal(runtime.jobstore, response["job"]["job_id"])
     assert job.status == "completed"
     assert job.result == {"text": "cold"}
+
+
+def test_cancel_and_runner_attachment_are_atomic(runtime, monkeypatch):
+    store = runtime.jobstore
+    original_kill = os.kill
+    signals = []
+
+    def kill(pid, sig):
+        if sig == 0:
+            return original_kill(pid, sig)
+        signals.append((pid, sig))
+
+    monkeypatch.setattr(os, "kill", kill)
+    for _ in range(8):
+        job, _ = store.create("echo", {})
+        with ThreadPoolExecutor(2) as pool:
+            attached = pool.submit(store.set_runner, job.job_id)
+            cancelled = pool.submit(store.cancel, job.job_id)
+            owns_runner, result = attached.result(), cancelled.result()
+        assert not (owns_runner and result.status == "cancelled")
+        if owns_runner:
+            assert signals[-1] == (os.getpid(), signal.SIGTERM)
+        else:
+            assert result.status == "cancelled"
+
+
+def test_force_cancel_foreign_runner_records_unknown(runtime, invoke):
+    store = runtime.jobstore
+    job, _ = store.create("echo", {})
+    with store.connection() as db:
+        job.runner = {"pid": 123, "host": "previous-container-host", "started": "old"}
+        store._save(db, job)
+    assert invoke("jobs", "cancel", job.job_id).exit_code == 1
+    result = payload(invoke("jobs", "cancel", "--force", job.job_id))["result"]
+    assert result["status"] == "unknown"
+    assert result["runner"] is None
+
+
+def test_sigterm_still_cancels_parent_after_nested_call(disk, runtime, invoke):
+    path = disk / "__init__.py"
+    code = path.read_text().replace("from pydantic", "import asyncio\nfrom pydantic", 1)
+    code = code.replace('    name = "echo"', '    name = "echo"\n    local_only = True')
+    code = code.replace(
+        "        return Output(text=",
+        """        if inputs.count > 1:
+            from cosmos_toolkit.dispatch import execute
+            await execute(ctx.runtime, "echo", inputs={"text": inputs.text, "count": 1})
+            ctx.observe("progress", {"child_done": True})
+            await asyncio.sleep(30)
+        return Output(text=""",
+    )
+    path.write_text(code)
+    record = payload(invoke("echo", "--text", "x", "--count", "2", "--async"))["job"]
+    deadline = time.monotonic() + 5
+    while not any(
+        o["data"].get("child_done") for o in runtime.jobstore.observations(record["job_id"])
+    ):
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+    os.kill(record["runner"]["pid"], signal.SIGTERM)
+    assert wait_terminal(runtime.jobstore, record["job_id"]).status == "cancelled"
+
+
+def test_runner_uses_submitted_settings_with_a_different_child_environment(
+    disk, runtime, invoke, monkeypatch
+):
+    from cosmos_toolkit import execution
+
+    spawn = execution.spawn_runner
+
+    def altered_environment(*args, **kwargs):
+        kwargs["env"]["COSMOS_ECHO_PREFIX"] = "child:"
+        return spawn(*args, **kwargs)
+
+    monkeypatch.setattr(execution, "spawn_runner", altered_environment)
+    monkeypatch.setenv("COSMOS_ECHO_PREFIX", "submitted:")
+    response = payload(invoke("echo", "--text", "x", "--async"))
+    assert wait_terminal(runtime.jobstore, response["job"]["job_id"]).result == {
+        "text": "submitted:x"
+    }

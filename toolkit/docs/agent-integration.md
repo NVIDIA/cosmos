@@ -91,7 +91,6 @@ cosmos jobs list
 cosmos jobs get JOB_ID
 cosmos jobs wait JOB_ID --timeout 60
 cosmos jobs cancel JOB_ID
-cosmos jobs resume JOB_ID
 ```
 
 Use the actual installed tool in place of `guide`; it is just an offline example.
@@ -120,8 +119,8 @@ or configuration source and resolved when the runner starts.
 `Tool.default_timeout`, and callers can override it with `--timeout`. Execution `--timeout` stops
 the action; it exits 9 and records `failed` when stopped safely, or `unknown` when
 the remote outcome is unconfirmed. SIGTERM/Ctrl-C use the same cancellation rule.
-`jobs cancel` persists a cancellation request and the runner polls it; inspect or
-wait for its terminal state. A foreign-host runner is never signalled. Process
+`jobs cancel` sends SIGTERM to a live local runner; inspect or wait for its
+terminal state. Runner checks and a terminal cancellation write are serialized. A foreign-host runner is never signalled. Process
 start identity prevents PID reuse from being mistaken for the original runner.
 An unreachable backend cannot be inferred to have stopped merely because the
 runner stopped.
@@ -141,17 +140,14 @@ calls through `dispatch.execute` automatically inherit `parent_id` and `trace_id
 
 SQLite WAL requires one host and local storage; known network filesystems are
 refused. Transactions serialize idempotency, ownership, observation deduplication,
-terminal races and resume. Attempt numbers fence stale writes after resume.
-Atomic tools cannot resume. An action must explicitly provide `Action(...,
-resume=callback)`; that callback reads prior observations and reuses completed
-work. Resume keeps the job ID and history, clears the former runner and advances
-the attempt once. A changed implementation/schema is rejected. This is a recovery
-seam for plugin workflows, not a new built-in workflow engine.
+terminal and cancellation races. Atomic tool calls cannot resume. Workflow resume belongs with a multi-step
+workflow implementation that can reuse completed steps. `jobs cancel --force ID`
+records `unknown` for an unreachable runner without signalling a foreign process.
 
 ## Retained traces and NeMo Relay
 
 Every executed call writes metadata-only JSONL under
-`COSMOS_HOME/traces/<job_id>.jsonl`. Events carry job/parent/trace IDs, attempt,
+`COSMOS_HOME/traces/<job_id>.jsonl`. Events carry job/parent/trace IDs,
 tool, time and status. Inputs, outputs, prompts, exception text and media are not
 sent to telemetry. Job facts separately retain inputs, redacted settings, outputs
 and backend IDs for recovery; protect the Cosmos home accordingly.
@@ -194,14 +190,14 @@ Exporter initialization/flush failures are logged and leave job results unchange
 local metadata traces continue. Export waits are bounded. Local trace write
 failures also log degraded coverage; they cannot fail an otherwise successful
 call. A killed process can leave an open Relay scope: the durable `unknown` job
-is authoritative. Files append across retries/resumes and are retained until
+is authoritative. Files append across calls and are retained until
 explicitly archived/deleted; automatic rotation and a retention policy are not
 implemented. Local trace files are independent of Relay availability.
 
 ## Verification and limits
 
 Tests use temporary Cosmos/harness homes and real subprocesses.
-They cover idempotency races, terminal/resume races, stale writers, duplicate
+They cover idempotency races, terminal and runner/cancel races, duplicate
 observations, detached execution, shell exit, killed runners, cancel confirmation,
 execution versus wait deadlines, retained parent/child traces, settings snapshots,
 secret references, exporter failures and setup preservation/rollback. Packaging

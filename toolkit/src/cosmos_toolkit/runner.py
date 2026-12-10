@@ -15,18 +15,15 @@ from .runtime import Runtime
 def main() -> None:
     runtime = Runtime()
     job = runtime.jobstore.get(sys.argv[1])
-    if not runtime.jobstore.claim(job.job_id, job.attempt):
+    if not runtime.jobstore.set_runner(job.job_id):
         return
     try:
         tool = resolve(runtime, job.input["tool"])
         action = tool.commands()[job.input["action"]]
-        asyncio.run(
-            run_job(runtime, job, tool, action, resume="--resume" in sys.argv[2:], claimed=True)
-        )
+        asyncio.run(run_job(runtime, job, tool, action, claimed=True))
     except (Exception, SystemExit) as exc:
         runtime.jobstore.finish(
             job.job_id,
-            job.attempt,
             "failed",
             error={
                 "code": "runner_start",

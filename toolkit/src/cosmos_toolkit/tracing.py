@@ -26,7 +26,6 @@ class Trace:
             "job_id": job.job_id,
             "parent_id": job.parent_id,
             "trace_id": job.trace_id,
-            "attempt": job.attempt,
             "tool": job.type,
         }
         self.relay: Any = None

@@ -11,7 +11,6 @@ import inspect
 import json
 import os
 import signal
-import socket
 import subprocess
 import sys
 import time
@@ -21,7 +20,7 @@ from subprocess import Popen as spawn_runner
 from typing import Any
 
 from .contracts import Action, Context, Tool, ToolkitError
-from .jobs import Job, JobStore, runner_alive
+from .jobs import Job, JobStore
 from .runtime import Runtime
 from .tracing import Trace
 
@@ -50,15 +49,15 @@ class Execution:
     def observe(self, kind: str, data: dict[str, Any], record_id: str | None = None) -> bool:
         from .dispatch import public
 
-        written = self.store.observe(
-            self.job.job_id, self.job.attempt, kind, public(data), record_id
-        )
+        written = self.store.observe(self.job.job_id, kind, public(data), record_id)
         if written:
             self.trace.event("observation")  # Arbitrary observation content is never telemetry.
         return written
 
     def dispatch(self, backend_request_id: str | None = None) -> None:
-        self.observe("dispatch", {}, f"dispatch:{self.job.attempt}")
+        self.observe("dispatch", {}, "dispatch")
+        if self.store.get(self.job.job_id).status != "running":
+            raise ToolkitError("cancelled", "Job stopped before backend dispatch", 130)
         if backend_request_id:
             self.observe("backend_request", {"backend_request_id": backend_request_id})
 
@@ -72,17 +71,17 @@ async def run_job(
     tool: Tool,
     action: Action,
     *,
-    resume: bool = False,
     claimed: bool = False,
 ) -> Job:
     from .dispatch import public
 
     store = runtime.jobstore
-    if not claimed and not store.claim(job.job_id, job.attempt):
+    if not claimed and not store.set_runner(job.job_id):
         return store.get(job.job_id)
     job = store.get(job.job_id)
     trace = Trace(runtime.home, job)
     execution = Execution(store, job, trace)
+    outermost = CURRENT_JOB.get() is None
     token = CURRENT_JOB.set(job)
     # Replace SIGTERM only in a real main-thread event loop; restore before returning.
     loop = asyncio.get_running_loop()
@@ -90,22 +89,19 @@ async def run_job(
     previous = signal.getsignal(signal.SIGTERM)
     installed = False
     try:
-        loop.add_signal_handler(signal.SIGTERM, task.cancel)
-        installed = True
+        if outermost:
+            loop.add_signal_handler(signal.SIGTERM, task.cancel)
+            installed = True
     except (RuntimeError, ValueError, NotImplementedError):
         pass
-    cancellation = None
     try:
         await trace.start()
-        cancellation = asyncio.create_task(watch_cancel(execution, task))
         if job.input.get("definition") != action_signature(action):
             raise ToolkitError("invalid_input", "Action definition changed since submission", 2)
         parsed = action.Input.model_validate(job.input["inputs"], by_name=True, by_alias=False)
         # Environment/config changes never change a submitted call's effective settings.
         settings = runtime.restore_settings(tool, job.input["settings"])
-        function = action.resume if resume else action.run
-        if function is None:
-            raise ToolkitError("not_resumable", "This action has no resume implementation", 2)
+        function = action.run
         remaining = job.deadline - time.time() if job.deadline else None
         if remaining is not None and remaining <= 0:
             raise TimeoutError
@@ -122,14 +118,13 @@ async def run_job(
             output.model_dump(mode="python"), by_name=True, by_alias=False
         )
         result = public(output)
-        job = store.finish(job.job_id, job.attempt, "completed", result=result)
+        job = store.finish(job.job_id, "completed", result=result)
     except (asyncio.CancelledError, KeyboardInterrupt, TimeoutError) as exc:
         uncertain = store.dispatched(job) and not execution.cancel_confirmed
         timeout = isinstance(exc, TimeoutError)
         status = "unknown" if uncertain else "failed" if timeout else "cancelled"
         job = store.finish(
             job.job_id,
-            job.attempt,
             status,
             error={
                 "code": "timeout" if timeout else "cancelled",
@@ -146,7 +141,6 @@ async def run_job(
         )
         job = store.finish(
             job.job_id,
-            job.attempt,
             "unknown" if not isinstance(exc, ToolkitError) and store.dispatched(job) else "failed",
             error={
                 "code": code,
@@ -155,10 +149,6 @@ async def run_job(
             },
         )
     finally:
-        if cancellation is not None:
-            cancellation.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await cancellation
         await trace.end(store.get(job.job_id).status)
         CURRENT_JOB.reset(token)
         if installed:
@@ -167,7 +157,7 @@ async def run_job(
     return job
 
 
-def launch(runtime: Runtime, job: Job, *, resume: bool = False) -> Job:
+def launch(runtime: Runtime, job: Job) -> Job:
     """Child receives only a job ID. Secrets and user payloads never enter argv."""
     env = {**os.environ, "COSMOS_HOME": str(runtime.home.resolve())}
     if runtime.catalog_override:
@@ -179,8 +169,6 @@ def launch(runtime: Runtime, job: Job, *, resume: bool = False) -> Job:
         )
         with os.fdopen(descriptor, "ab") as log:
             argv = [sys.executable, "-m", "cosmos_toolkit.runner", job.job_id]
-            if resume:
-                argv.append("--resume")
             process = spawn_runner(
                 argv,
                 env=env,
@@ -210,7 +198,6 @@ def launch(runtime: Runtime, job: Job, *, resume: bool = False) -> Job:
         )
         return runtime.jobstore.finish(
             job.job_id,
-            job.attempt,
             "unknown" if uncertain else "failed",
             error={
                 "code": "runner_start",
@@ -222,7 +209,6 @@ def launch(runtime: Runtime, job: Job, *, resume: bool = False) -> Job:
         Trace(runtime.home, job).event("runner_start_failed", status="failed")
         return runtime.jobstore.finish(
             job.job_id,
-            job.attempt,
             "failed",
             error={
                 "code": "runner_start",
@@ -232,27 +218,5 @@ def launch(runtime: Runtime, job: Job, *, resume: bool = False) -> Job:
         )
 
 
-def cancel(runtime: Runtime, job_id: str) -> Job:
-    store = runtime.jobstore
-    job = store.get(job_id)
-    if job.status != "running":
-        return job
-    if job.runner and job.runner["host"] != socket.gethostname():
-        raise ToolkitError("remote_runner", f"Runner belongs to host {job.runner['host']}")
-    # Durable cancellation is polled by the runner, avoiding PID-reuse signal races.
-    store.observe(job_id, job.attempt, "cancel_requested", {}, f"cancel:{job.attempt}")
-    if job.runner and runner_alive(job.runner):
-        return job
-    return store.finish(job_id, job.attempt, "unknown" if store.dispatched(job) else "cancelled")
-
-
-async def watch_cancel(execution: Execution, owner: asyncio.Task) -> None:
-    """A durable flag works even when a harness cannot signal another process."""
-    while True:
-        await asyncio.sleep(0.1)
-        if any(
-            o["record_type"] == "cancel_requested" and o["attempt"] == execution.job.attempt
-            for o in execution.store.observations(execution.job.job_id)
-        ):
-            owner.cancel()
-            return
+def cancel(runtime: Runtime, job_id: str, *, force: bool = False) -> Job:
+    return runtime.jobstore.cancel(job_id, force=force)

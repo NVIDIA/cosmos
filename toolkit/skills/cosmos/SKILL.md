@@ -34,8 +34,8 @@ Keep arguments in argv arrays; serialize user content into one `--json` argument
 5. `jobs wait --timeout` stops waiting only. `jobs cancel ID` requests cancellation;
    poll until terminal. `unknown` means the backend outcome is uncertain: inspect
    observations/request IDs and ask the user before submitting replacement work.
-   Reusing an idempotency key reattaches without dispatching again. `jobs resume ID`
-   works only for actions that explicitly implement resume; atomic calls cannot resume.
+   Reusing an idempotency key reattaches without dispatching again. Atomic calls
+   cannot resume; workflow-level resume is deferred to the workflow implementation.
 6. Report observed status, output file locations, and any unresolved blockers.
    Traces are under `COSMOS_HOME/traces`; they contain metadata, not user media or
    prompts. Optional NeMo Relay export uses `COSMOS_RELAY_CONFIG` and the traces extra.

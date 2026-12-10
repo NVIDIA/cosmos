@@ -17,7 +17,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import ConfigDict, Field
 
 from .contracts import Empty, ToolkitError
 
@@ -60,6 +60,7 @@ def runner_alive(runner: dict[str, Any]) -> bool:
 
 
 class Job(Empty):
+    model_config = ConfigDict(extra="ignore")  # Read pre-release records with retired fields.
     job_id: str
     trace_id: str
     parent_id: str | None = None
@@ -69,7 +70,6 @@ class Job(Empty):
     result: Any = None
     error: dict[str, Any] | None = None
     runner: dict[str, Any] | None = None
-    attempt: int = 1
     created_at: float = Field(default_factory=time.time)
     updated_at: float = Field(default_factory=time.time)
     deadline: float | None = None
@@ -118,18 +118,18 @@ class JobStore:
                     job_id TEXT PRIMARY KEY, idempotency_key TEXT UNIQUE, document TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS observations (
-                    job_id TEXT NOT NULL, record_id TEXT NOT NULL, attempt INTEGER NOT NULL,
+                    job_id TEXT NOT NULL, record_id TEXT NOT NULL,
                     record_type TEXT NOT NULL, data TEXT NOT NULL, created_at REAL NOT NULL,
                     PRIMARY KEY (job_id, record_id), FOREIGN KEY(job_id) REFERENCES jobs(job_id)
                 );
             """)
 
     @contextlib.contextmanager
-    def connection(self) -> Iterator[sqlite3.Connection]:
+    def connection(self, *, write: bool = True) -> Iterator[sqlite3.Connection]:
         db = sqlite3.connect(self.path, timeout=10, isolation_level=None)
         try:
             db.execute("PRAGMA foreign_keys=ON")
-            db.execute("BEGIN IMMEDIATE")
+            db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
             yield db
             db.commit()
         except BaseException:
@@ -193,11 +193,11 @@ class JobStore:
         return job
 
     def get(self, job_id: str) -> Job:
-        with self.connection() as db:
+        with self.connection(write=False) as db:
             return self._get(db, job_id)
 
     def list(self, limit: int = 100) -> list[Job]:
-        with self.connection() as db:
+        with self.connection(write=False) as db:
             return [
                 Job.model_validate_json(row[0])
                 for row in db.execute(
@@ -205,10 +205,10 @@ class JobStore:
                 )
             ]
 
-    def claim(self, job_id: str, attempt: int) -> bool:
+    def set_runner(self, job_id: str) -> bool:
         with self.connection() as db:
             job = self._get(db, job_id)
-            if job.status != "running" or job.attempt != attempt:
+            if job.status != "running":
                 return False
             if job.runner and runner_alive(job.runner):
                 return False
@@ -216,12 +216,12 @@ class JobStore:
             self._save(db, job)
             return True
 
-    def finish(self, job_id: str, attempt: int, status: Status, **changes: Any) -> Job:
+    def finish(self, job_id: str, status: Status, **changes: Any) -> Job:
         if status not in TERMINAL:
             raise ValueError("finish requires a terminal state")
         with self.connection() as db:
             job = self._get(db, job_id)
-            if job.status == "running" and job.attempt == attempt:
+            if job.status == "running":
                 job.status = status
                 job.runner = None
                 for name in ("result", "error"):
@@ -230,76 +230,100 @@ class JobStore:
                 self._save(db, job)
             return job
 
-    def resume(self, job_id: str) -> tuple[Job, bool]:
-        with self.connection() as db:
-            job = self._get(db, job_id)
-            if job.status not in {"failed", "cancelled", "unknown"}:
-                return job, False
-            if job.runner and runner_alive(job.runner):
-                raise ToolkitError("busy", "Previous runner is still alive", 3)
-            job.status = "running"
-            job.attempt += 1
-            job.runner = None
-            job.error = None
-            job.result = None
-            job.deadline = time.time() + job.timeout if job.timeout else None
-            return self._save(db, job), True
-
     def observe(
         self,
         job_id: str,
-        attempt: int,
         kind: str,
         data: dict[str, Any],
         record_id: str | None = None,
     ) -> bool:
         with self.connection() as db:
             job = self._get(db, job_id)
-            if job.status != "running" or job.attempt != attempt:
+            if job.status != "running":
                 return False
+            columns = "job_id, record_id, record_type, data, created_at"
+            values = (job_id, record_id or uuid.uuid4().hex, kind, json.dumps(data), time.time())
+            # Preserve facts in pre-release databases that still have the old NOT NULL column.
+            if "attempt" in {row[1] for row in db.execute("PRAGMA table_info(observations)")}:
+                columns += ", attempt"
+                values += (1,)
+            placeholders = ",".join("?" for _ in values)
             cursor = db.execute(
-                "INSERT OR IGNORE INTO observations VALUES (?, ?, ?, ?, ?, ?)",
-                (
-                    job_id,
-                    record_id or uuid.uuid4().hex,
-                    attempt,
-                    kind,
-                    json.dumps(data),
-                    time.time(),
-                ),
+                f"INSERT OR IGNORE INTO observations ({columns}) VALUES ({placeholders})",
+                values,
             )
             return cursor.rowcount == 1
 
     def observations(self, job_id: str) -> list[dict[str, Any]]:
-        with self.connection() as db:
+        with self.connection(write=False) as db:
             self._get(db, job_id)
             return [
                 {
                     "record_id": r[0],
-                    "attempt": r[1],
-                    "record_type": r[2],
-                    "data": json.loads(r[3]),
-                    "created_at": r[4],
+                    "record_type": r[1],
+                    "data": json.loads(r[2]),
+                    "created_at": r[3],
                 }
                 for r in db.execute(
-                    "SELECT record_id, attempt, record_type, data, created_at FROM observations "
+                    "SELECT record_id, record_type, data, created_at FROM observations "
                     "WHERE job_id=? ORDER BY rowid",
                     (job_id,),
                 )
             ]
 
-    def dispatched(self, job: Job) -> bool:
-        return any(
-            r["attempt"] == job.attempt and r["record_type"] == "dispatch"
-            for r in self.observations(job.job_id)
+    @staticmethod
+    def _dispatched(db: sqlite3.Connection, job_id: str) -> bool:
+        return (
+            db.execute(
+                "SELECT 1 FROM observations WHERE job_id=? AND record_type='dispatch' LIMIT 1",
+                (job_id,),
+            ).fetchone()
+            is not None
         )
+
+    def dispatched(self, job: Job) -> bool:
+        with self.connection(write=False) as db:
+            return self._dispatched(db, job.job_id)
+
+    def cancel(self, job_id: str, *, force: bool = False) -> Job:
+        import signal
+
+        with self.connection() as db:
+            job = self._get(db, job_id)
+            if job.status != "running":
+                return job
+            if not force and job.runner:
+                if job.runner["host"] != socket.gethostname():
+                    raise ToolkitError(
+                        "remote_runner",
+                        "Runner is on another host; use jobs cancel --force to record unknown",
+                    )
+                if runner_alive(job.runner):
+                    try:
+                        os.kill(job.runner["pid"], signal.SIGTERM)
+                        return job
+                    except ProcessLookupError:
+                        pass
+                    except PermissionError as exc:
+                        raise ToolkitError(
+                            "runner_signal",
+                            "Cannot signal runner; use jobs cancel --force to record unknown",
+                        ) from exc
+            job.status = "unknown" if force or self._dispatched(db, job_id) else "cancelled"
+            job.error = {
+                "code": "unknown" if force else "cancelled",
+                "message": "Operator recorded an uncertain outcome"
+                if force
+                else "Runner is stopped",
+            }
+            job.runner = None
+            return self._save(db, job)
 
     def reconcile(self, job_id: str) -> Job:
         job = self.get(job_id)
         if job.status == "running" and job.runner and not runner_alive(job.runner):
             return self.finish(
                 job_id,
-                job.attempt,
                 "unknown",
                 error={
                     "code": "runner_lost",
@@ -310,7 +334,6 @@ class JobStore:
         if job.status == "running" and job.runner is None and time.time() - job.updated_at > 30:
             return self.finish(
                 job_id,
-                job.attempt,
                 "unknown",
                 error={
                     "code": "runner_lost",

@@ -18,7 +18,7 @@ def commands() -> click.Group:
 
     @click.group("jobs")
     def jobs() -> None:
-        """List, inspect, wait, cancel or explicitly resume a durable execution."""
+        """List, inspect, wait or cancel a durable execution."""
 
     @jobs.command("list")
     @click.option("--limit", type=click.IntRange(1, 1000), default=100)
@@ -63,36 +63,14 @@ def commands() -> click.Group:
 
     @jobs.command("cancel")
     @click.argument("job_id")
+    @click.option(
+        "--force", is_flag=True, help="Record unknown without signalling an unreachable runner"
+    )
     @click.pass_obj
-    def cancelling(runtime: Runtime, job_id: str) -> None:
+    def cancelling(runtime: Runtime, job_id: str, force: bool) -> None:
         from .execution import cancel
 
-        cancel(runtime, job_id)
-        emit({"ok": True, "result": output(runtime, job_id)})
-
-    @jobs.command("resume")
-    @click.argument("job_id")
-    @click.pass_obj
-    def resume(runtime: Runtime, job_id: str) -> None:
-        from .discovery import resolve
-        from .execution import action_signature, launch
-
-        job = runtime.jobstore.get(job_id)
-        tool = resolve(runtime, job.input["tool"])
-        action = tool.commands().get(job.input["action"])
-        if action is None or action.resume is None:
-            raise ToolkitError(
-                "not_resumable", "Atomic calls cannot resume; explicitly submit a new call", 2
-            )
-        if job.input.get("definition") != action_signature(action):
-            raise ToolkitError("invalid_input", "Action definition changed since submission", 2)
-        # Definition changes cannot accidentally run against an old input/settings schema.
-        action.Input.model_validate(job.input["inputs"], by_name=True, by_alias=False)
-        runtime.restore_settings(tool, job.input["settings"])
-        job, resumed = runtime.jobstore.resume(job_id)
-        if not resumed:
-            raise ToolkitError("conflict", "Job is not in a resumable state", 3)
-        launch(runtime, job, resume=True)
+        cancel(runtime, job_id, force=force)
         emit({"ok": True, "result": output(runtime, job_id)})
 
     return jobs
