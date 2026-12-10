@@ -3,8 +3,8 @@
 
 # Agent integration
 
-This extends PR #409's direct CLI and shared dispatcher. It implements the durable
-call and onboarding portions of the draft design (§4, §5, §7 and §8). Model serving
+The CLI uses one dispatcher for typed tool execution, durable jobs and harness
+onboarding. Model serving
 remains in [Cosmos Framework](https://github.com/NVIDIA/cosmos-framework). No GPU,
 CUDA or model download is needed to install the toolkit.
 
@@ -36,7 +36,7 @@ registration rolls back links created by that attempt. Ownership is recorded in
 `COSMOS_HOME/setup.json`. No permission policy is widened. Restart the harness or
 start a new conversation to discover the skill.
 
-This follows PR #409's **CLI transport**: setup does not claim to install an MCP
+The integration uses **CLI transport**: setup does not claim to install an MCP
 server. Hermes, OpenHands and DeepSeek registration interfaces are not qualified.
 Codex CLI and desktop discovery still require acceptance in the target releases.
 Codex skill directories follow the [official skill installation reference](https://developers.openai.com/api/reference/cli).
@@ -80,7 +80,7 @@ probe write no jobs or call traces. Check must not send inference; probe may.
 
 Every validated tool/action invocation, including management actions, first writes
 a job to `COSMOS_HOME/jobs.sqlite3`. Default `COSMOS_HOME` is `~/.cosmos`.
-PR #409's synchronous `result` remains the tool output; a sibling `job` contains
+For synchronous calls, `result` is the tool output; a sibling `job` contains
 the durable record. Human-readable output keeps its original rendering. Python
 `dispatch.execute` uses the same pipeline and still returns synchronous output.
 

@@ -23,6 +23,9 @@ dev = ["pytest>=8,<10", "ruff>=0.9,<1"]
 [tool.hatch.build.targets.wheel]
 packages = ["src/cosmos_toolkit"]
 
+[tool.hatch.build.targets.wheel.force-include]
+"skills/cosmos/SKILL.md" = "cosmos_toolkit/assets/cosmos/SKILL.md"
+
 [tool.hatch.build.targets.sdist]
 include = ["/src", "/tests", "/examples", "/skills", "/docs", "/catalog.json", "/README.md", "/LICENSE"]
 

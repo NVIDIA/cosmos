@@ -26,7 +26,8 @@ def test_registration_idempotent_packaged_and_preserves_settings(runtime, tmp_pa
         assert skill.is_symlink()
         assert (skill / "SKILL.md").is_file()
         assert (
-            "site-packages" in result["source"] or "src/cosmos_toolkit/assets" in result["source"]
+            "site-packages" in result["source"]
+            or Path(result["source"]) == Path(__file__).parents[1] / "skills" / "cosmos"
         )
     assert settings.read_text() == 'model = "user-choice"\n'
     assert not (runtime.home / "jobs.sqlite3").exists()

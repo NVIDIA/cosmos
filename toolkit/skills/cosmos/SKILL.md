@@ -29,7 +29,7 @@ Keep arguments in argv arrays; serialize user content into one `--json` argument
 4. Run the first task with the selected plugin. Use `--async` for video generation
    and other long calls, and a stable `--idempotency-key` for each intended call.
    Save `job.job_id` from the JSON response and reattach using `cosmos jobs wait ID`
-   or `cosmos jobs get ID`. `result` retains PR #409's ordinary tool output for sync
+   or `cosmos jobs get ID`. `result` is the tool output for synchronous
    calls; `job` carries durable status, results, observations and trace correlation.
 5. `jobs wait --timeout` stops waiting only. `jobs cancel ID` requests cancellation;
    poll until terminal. `unknown` means the backend outcome is uncertain: inspect

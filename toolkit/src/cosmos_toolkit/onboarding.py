@@ -27,6 +27,9 @@ HOSTS = {"codex": ".agents", "claude-code": ".claude"}
 
 def register(runtime: Runtime, hosts: list[str], home: Path) -> list[dict[str, Any]]:
     source = Path(str(files("cosmos_toolkit").joinpath("assets/cosmos"))).resolve()
+    if not (source / "SKILL.md").is_file():
+        # Editable installs use the same source file that Hatch includes in the wheel.
+        source = Path(__file__).resolve().parents[2] / "skills" / "cosmos"
     registrations = []
     changed: list[tuple[Path, str | None]] = []
     manifest = runtime.home / "setup.json"
