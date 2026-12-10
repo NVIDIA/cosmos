@@ -200,7 +200,7 @@ and data files are plain blobs). Skill note (not in the source): sizes are the L
 Skill note (not in the source): materialising a non-vendored example. Either run
 `git lfs install && git -C "$COSMOS_FRAMEWORK_ROOT" lfs pull --include=".agents/skills/cookbooks/cosmos3/generator/action/assets/<example>/**"` in a
 framework checkout with git-lfs installed, or download each LFS object from the public repository at the pinned commit,
-`https://media.githubusercontent.com/media/NVIDIA/cosmos-framework/bbd4a67c3cf54cc6699464ad1259f3a0f6537da9/.agents/skills/cookbooks/cosmos3/generator/action/assets/<path>`
+`https://media.githubusercontent.com/media/NVIDIA/cosmos-framework/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/generator/action/assets/<path>`
 (the pointer file names the object's `oid sha256` and `size`; check both; verified 2026-11-07 at this commit: `videos/av_1.mp4`
 fetched from that URL answered HTTP 200 with 1,639,407 bytes and the pointer's sha256), into the same relative path of the
 cookbook's `assets/` directory so the example's meta and data files sit beside it; then point the notebook's `resolve_input(...)`,

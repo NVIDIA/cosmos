@@ -91,7 +91,7 @@ Skill note (not in the source): materialising a non-vendored example. The LeRobo
 plain git blobs present in every checkout; only the media are LFS objects. Either run
 `git -C "$COSMOS_FRAMEWORK_ROOT" lfs pull --include=".agents/skills/cookbooks/cosmos3/generator/action/assets/<example>/**"` in a checkout with git-lfs
 installed, or download each LFS object from the public repository at the pinned commit,
-`https://media.githubusercontent.com/media/NVIDIA/cosmos-framework/bbd4a67c3cf54cc6699464ad1259f3a0f6537da9/<path>`
+`https://media.githubusercontent.com/media/NVIDIA/cosmos-framework/2af37d506d47d9d8b6652ef174afffeda5cf316a/<path>`
 (`<path>` = the file's repository path under `.agents/skills/cookbooks/cosmos3/generator/action/assets/`), into the same
 relative layout; then point the notebook's `resolve_input(...)` / `asset_path(...)` / dataset `root` at the materialised
 directory (the Variant 2 and 4 DROID cells also accept `COSMOS3_DROID_ROOT`).

@@ -93,7 +93,7 @@ Skill note (not in the source): three clips are NOT vendored (git-LFS objects ab
 Localization) and `temporal_localization_2.mp4` (3.5 MiB; Event Timeline, Timestamp Query, Interval Question). They stay
 in the cookbook's [`cookbooks/cosmos3/reasoner/assets/`](https://github.com/NVIDIA/cosmos-framework/tree/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/reasoner/assets) as LFS pointers:
 `git lfs pull --include=".agents/skills/cookbooks/cosmos3/reasoner/assets/<file>"` from the checkout root (git-lfs installed), or download the LFS object from the public repository at the pinned commit,
-`https://media.githubusercontent.com/media/NVIDIA/cosmos-framework/bbd4a67c3cf54cc6699464ad1259f3a0f6537da9/.agents/skills/cookbooks/cosmos3/reasoner/assets/<file>`,
+`https://media.githubusercontent.com/media/NVIDIA/cosmos-framework/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/reasoner/assets/<file>`,
 then copy it into this skill's `assets/` under its own name, where `asset_path("<file>")` expects it.
 
 ## Model sizes vs GPU
