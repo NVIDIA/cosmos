@@ -5,14 +5,14 @@ SPDX-License-Identifier: OpenMDW-1.1 -->
 
 Start from what you want to achieve. Every recipe here uses Cosmos models or Cosmos Framework to help you reach an objective.
 
-Entries marked *Coming soon* are proposed recipes under review; their links open the tracking PRs. They are not yet available on `main`, and their scope and hardware requirements may change.
+Entries marked *Coming soon* are still under development and validation. Links will be added when the recipes are ready.
 
 <!--
 Maintainer notes (not rendered):
 - Every URL lives once, in the link block at the bottom. Update the definition there when a recipe moves.
 - The inference entries below link to skills/ in NVIDIA/cosmos. Framework recipes keep their tracked URLs.
-- Replace a recipe's Coming soon label only after its entry files are on the owning repository’s `main`.
-- Available entries link to published recipes; Coming soon entries link to tracking PRs, not unmerged branch files.
+- Replace a recipe's Coming soon label only after its entry files are on the owning repository’s `main` and validation is complete.
+- Available entries link to published recipes. Keep Coming soon entries unlinked until they are ready.
 - One short name per recipe. The section supplies the verb.
 - Industry and GPU-budget codes are the legend's codes, nothing else. Use the same codes in each skill's
   metadata so agents can filter on them.
@@ -62,10 +62,7 @@ Maintainer notes (not rendered):
 | **[Autoregressive bimanual simulation][sim-bimanual]**<br><sub>Build interactive neural simulator for robot policy· [Try example checkpoint][try-bimanual]</sub> | `ROB` | `M` |
 | **[Autoregressive sim-to-real transfer][sim-transfer]**<br><sub>Build autoregressive sim-to-real transfer model · [Try example checkpoint][try-sim-transfer]</sub> | `ROB` | `M` |
 | **[Robot failure generation][failuregen]**<br><sub>Generate and review candidate YAM bimanual failure videos from transferred actions</sub> | `ROB` | `M` |
-| **[Surgical simulation][surgical-pr]**<br><sub>*Coming soon* · Post-train Cosmos-H forward dynamics on SutureBot and evaluate held-out clips</sub> | `MED` | `M` |
-| **[LIBERO neural simulator][robotics-pr]**<br><sub>*Coming soon* · Post-train forward/inverse dynamics and measure held-out video fidelity</sub> | `ROB` | `S` `M` |
-| **[AgiBot bimanual replay][robotics-pr]**<br><sub>*Coming soon* · Evaluate Sim-Bimanual on recorded actions against frozen-frame and wrong-action controls</sub> | `ROB` | `S` |
-| **[11-camera driving example][auto-11-camera-pr]**<br><sub>*Coming soon* · Transfer-Auto WSM controls, generated reference views and LiDAR assets</sub> | `AV` |  |
+| **Surgical simulation**<br><sub>*Coming soon* · Post-train Cosmos-H forward dynamics on SutureBot and evaluate held-out clips</sub> | `MED` | `M` |
 
 ## Post-training
 
@@ -79,11 +76,11 @@ Maintainer notes (not rendered):
 | **[Robot-video question answering][robovqa-sft]**<br><sub>Fine-tune Qwen3-VL-8B on RoboVQA with Cosmos Framework; score before and after</sub> | `ROB` | `M` |
 | **[Reasoner AutoML][automl]**<br><sub>Search SFT hyperparameters or optimize prompts against a fixed checkpoint</sub> | `ANY` | `M` |
 | **[Worker safety][worker-safety]**<br><sub>Post-train the Cosmos3-Edge reasoner on iSafetyBench with full SFT or LoRA; classify industrial hazards</sub> | `MFG` | `S` |
-| **[Action Policy (Light)][robotics-pr]**<br><sub>*Coming soon* · Post-train a Nano LIBERO-10 policy on one 256 GB GPU and evaluate it closed-loop</sub> | `ROB` | `S` `M` |
-| **[Edge action policy][edge-policy-pr]**<br><sub>*Coming soon* · Post-train Cosmos3-Edge on LIBERO-10 and evaluate manipulation success</sub> | `ROB` | `M` |
-| **[LiDAR tokenizer][lidar-train-pr]**<br><sub>*Coming soon* · Continue tokenizer training on measured LiDAR; evaluate and export adapted weights</sub> | `AV` |  |
-| **[Windows-on-Arm reasoner][windows-pr]**<br><sub>*Coming soon* · Native RTX Spark LoRA SFT, export and video-QA evaluation</sub> | `ANY` |  |
-| **[QLoRA][qlora-pr]**<br><sub>*Coming soon* · Experimental one-GPU post-training for Qwen3-VL, Alpamayo-R1 and GR00T N1.7</sub> | `ANY` `AV` `ROB` | `S` |
+| **Action Policy (Light)**<br><sub>*Coming soon* · Post-train a Nano LIBERO-10 policy on one 256 GB GPU and evaluate it closed-loop</sub> | `ROB` | `S` `M` |
+| **Edge action policy**<br><sub>*Coming soon* · Post-train Cosmos3-Edge on LIBERO-10 and evaluate manipulation success</sub> | `ROB` | `M` |
+| **LiDAR tokenizer**<br><sub>*Coming soon* · Continue tokenizer training on measured LiDAR; evaluate and export adapted weights</sub> | `AV` |  |
+| **Windows-on-Arm reasoner**<br><sub>*Coming soon* · Native RTX Spark LoRA SFT, export and video-QA evaluation</sub> | `ANY` |  |
+| **QLoRA**<br><sub>*Coming soon* · Experimental one-GPU post-training for Qwen3-VL, Alpamayo-R1 and GR00T N1.7</sub> | `ANY` `AV` `ROB` | `S` |
 
 ## Distillation
 
@@ -96,8 +93,8 @@ Maintainer notes (not rendered):
 | Recipe | Industry | GPU budget |
 | --- | :-: | :-: |
 | **[Quantization][quantization]**<br><sub>FP8 export: Edge/Nano/Super video and Super base/4-step images; NVFP4 export: Nano/Super video</sub> | `ANY` | `S` `M` |
-| **[Transfer-Auto FP8][transfer-fp8-pr]**<br><sub>*Coming soon* · Calibrate and export a multiview video/LiDAR checkpoint through native inference</sub> | `AV` |  |
-| **[Transfer-Auto INT8][transfer-int8-pr]**<br><sub>*Coming soon* · Export SmoothQuant INT8 checkpoints with a mixed-precision inference policy</sub> | `AV` |  |
+| **Transfer-Auto FP8**<br><sub>*Coming soon* · Calibrate and export a multiview video/LiDAR checkpoint through native inference</sub> | `AV` |  |
+| **Transfer-Auto INT8**<br><sub>*Coming soon* · Export SmoothQuant INT8 checkpoints with a mixed-precision inference policy</sub> | `AV` |  |
 
 ## Evaluation
 
@@ -105,8 +102,8 @@ Maintainer notes (not rendered):
 | --- | :-: | :-: |
 | **Generation**<br><sub>[PAI-Bench-G][paibench-g] video · [PAI-Bench-C][paibench-c] controlled video · [PhysicsIQ][physics-iq] physics · [UniGenBench][unigenbench] images · [RBench][rbench] robotics</sub> | `ANY` `ROB` | `M` |
 | **Reasoning**<br><sub>[TAR & VANTAGE][vlmevalkit] with VLMEvalKit, on any OpenAI-compatible endpoint</sub> | `INFRA` | `S` |
-| **[Custom-rig adherence][rig-eval-pr]**<br><sub>*Coming soon* · Compare requested-rig and fitted geometry errors on generated multiview video</sub> | `AV` |  |
-| **[LiDAR reconstruction and generation][lidar-eval-pr]**<br><sub>*Coming soon* · Score reconstruction, distribution, temporal and object-level metrics</sub> | `AV` |  |
+| **Custom-rig adherence**<br><sub>*Coming soon* · Compare requested-rig and fitted geometry errors on generated multiview video</sub> | `AV` |  |
+| **LiDAR reconstruction and generation**<br><sub>*Coming soon* · Score reconstruction, distribution, temporal and object-level metrics</sub> | `AV` |  |
 
 ---
 
@@ -142,14 +139,3 @@ Maintainer notes (not rendered):
 [automl]: https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos-automl/SKILL.md
 [biotrove]: https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-sim-transfer-biotrove-habitat/SKILL.md
 [worker-safety]: https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-edge-worker-safety/SKILL.md
-[surgical-pr]: https://github.com/NVIDIA/cosmos-framework/pull/420
-[robotics-pr]: https://github.com/NVIDIA/cosmos-framework/pull/391
-[auto-11-camera-pr]: https://github.com/NVIDIA/cosmos/pull/436
-[edge-policy-pr]: https://github.com/NVIDIA/cosmos-framework/pull/278
-[lidar-train-pr]: https://github.com/NVIDIA/cosmos-framework/pull/378
-[windows-pr]: https://github.com/NVIDIA/cosmos-framework/pull/413
-[qlora-pr]: https://github.com/NVIDIA/cosmos-framework/pull/405
-[transfer-fp8-pr]: https://github.com/NVIDIA/cosmos-framework/pull/437
-[transfer-int8-pr]: https://github.com/NVIDIA/cosmos-framework/pull/441
-[rig-eval-pr]: https://github.com/NVIDIA/cosmos-framework/pull/463
-[lidar-eval-pr]: https://github.com/NVIDIA/cosmos-framework/pull/433
