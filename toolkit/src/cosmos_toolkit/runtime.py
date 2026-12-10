@@ -46,6 +46,17 @@ def atomic_write(path: Path, text: str) -> None:
         Path(temporary).unlink(missing_ok=True)
 
 
+def environment_value(annotation: Any, raw: str) -> Any:
+    """Use identical environment parsing at submission and runner restoration."""
+    text_types = (str, SecretStr, SecretBytes)
+    if annotation in text_types or any(t in text_types for t in get_args(annotation)):
+        return raw
+    try:
+        return json.loads(raw)
+    except ValueError:
+        return raw
+
+
 class Runtime:
     def __init__(self, home: Path | None = None, catalog: str | None = None):
         self.home = home or Path(os.environ.get("COSMOS_HOME", "~/.cosmos")).expanduser()
@@ -83,11 +94,9 @@ class Runtime:
             if ref["source"] == "env":
                 if variable not in os.environ:
                     raise ToolkitError("configuration", f"Missing secret reference {variable}", 3)
-                raw = os.environ[variable]
-                try:
-                    values[name] = json.loads(raw) if raw[:1] in {"{", "["} else raw
-                except ValueError:
-                    values[name] = raw
+                values[name] = environment_value(
+                    tool.Settings.model_fields[name].annotation, os.environ[variable]
+                )
             else:
                 configured = self.config().settings.get(tool.name, {})
                 if name in configured:
@@ -148,16 +157,9 @@ class Runtime:
         for field in tool.Settings.model_fields:
             variable = f"COSMOS_{tool.name}_{field}".upper().replace("-", "_")
             if variable in os.environ:
-                raw = os.environ[variable]
-                annotation = tool.Settings.model_fields[field].annotation
-                text_types = (str, SecretStr, SecretBytes)
-                if annotation in text_types or any(t in text_types for t in get_args(annotation)):
-                    values[field] = raw
-                else:
-                    try:
-                        values[field] = json.loads(raw)
-                    except ValueError:
-                        values[field] = raw
+                values[field] = environment_value(
+                    tool.Settings.model_fields[field].annotation, os.environ[variable]
+                )
         values.update(overrides)
         if set(values) - tool.Settings.model_fields.keys():
             raise ToolkitError("configuration", f"Unknown settings for {tool.name!r}", 3)

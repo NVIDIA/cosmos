@@ -303,3 +303,31 @@ def test_secret_settings_are_references_not_values(disk, runtime, invoke, monkey
     assert snapshot["token"] == {"$cosmos_secret": {"field": "token", "source": "env"}}
     assert "do-not-store-credential" not in json.dumps(response)
     assert b"do-not-store-credential" not in runtime.jobstore.path.read_bytes()
+
+
+@pytest.mark.parametrize("annotation", ["SecretStr", "SecretBytes"])
+@pytest.mark.parametrize("value", ['{"type":"service_account"}', '["credential"]'])
+@pytest.mark.parametrize("detached", [False, True])
+def test_json_shaped_secret_survives_restore(
+    disk, runtime, invoke, monkeypatch, annotation, value, detached
+):
+    path = disk / "__init__.py"
+    expected = value.encode() if annotation == "SecretBytes" else value
+    path.write_text(
+        path.read_text()
+        .replace("from pydantic import BaseModel", f"from pydantic import BaseModel, {annotation}")
+        .replace('prefix: str = ""', f'prefix: str = ""\n    token: {annotation}')
+        .replace(
+            "return Output(text=settings.prefix + inputs.text * inputs.count)",
+            f'return Output(text="accepted" if settings.token.get_secret_value() == {expected!r}'
+            ' else "wrong")',
+        )
+    )
+    monkeypatch.setenv("COSMOS_ECHO_TOKEN", value)
+    args = ["echo", "--text", "x"] + (["--async"] if detached else [])
+    response = payload(invoke(*args))
+    job = wait_terminal(runtime.jobstore, response["job"]["job_id"])
+    assert job.status == "completed"
+    assert job.result == {"text": "accepted"}
+    assert value not in json.dumps(job.input)
+
