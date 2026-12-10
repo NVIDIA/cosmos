@@ -368,7 +368,7 @@ lerobot_video_utils.decode_video_frames = decode_video_frames_av
 if str(COSMOS3_REPO) not in sys.path:
     sys.path.insert(0, str(COSMOS3_REPO))
 from cosmos_framework.data.generator.action.action_normalization import denormalize_action
-from cosmos_framework.data.generator.action.utils.pose_utils import pose_rel_to_abs
+from cosmos_framework.datasets.generator.action.utils.pose_utils import pose_rel_to_abs
 
 # frustum: apex + image-rectangle corners (camera +Z forward), and their edges
 _FRUSTUM = np.array([[0, 0, 0], [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]], float)

@@ -140,7 +140,7 @@ The action input is prepared in a JSON file, which can be converted from camera 
 ```python
 if str(COSMOS3_FRAMEWORK_PATH) not in sys.path:
     sys.path.insert(0, str(COSMOS3_FRAMEWORK_PATH))
-from cosmos_framework.data.generator.action.utils.pose_utils import pose_rel_to_abs
+from cosmos_framework.datasets.generator.action.utils.pose_utils import pose_rel_to_abs
 
 poses_abs = np.array([...]) # [T, 4, 4], camera-to-world transformation in opencv convention, unit in meter
 poses_rel = pose_abs_to_rel(
@@ -214,7 +214,7 @@ import os
 # path before importing `cosmos_framework`.
 if str(COSMOS3_FRAMEWORK_PATH) not in sys.path:
     sys.path.insert(0, str(COSMOS3_FRAMEWORK_PATH))
-from cosmos_framework.data.generator.action.utils.pose_utils import pose_rel_to_abs
+from cosmos_framework.datasets.generator.action.utils.pose_utils import pose_rel_to_abs
 
 # frustum: apex + image-rectangle corners (camera +Z forward), and their edges
 _FRUSTUM = np.array([[0, 0, 0], [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]], float)

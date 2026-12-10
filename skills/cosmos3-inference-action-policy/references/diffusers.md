@@ -315,7 +315,7 @@ from cosmos_framework.data.generator.action.action_normalization import (
     denormalize_action,
     load_action_stats,
 )
-from cosmos_framework.data.generator.action.utils.pose_utils import pose_rel_to_abs
+from cosmos_framework.datasets.generator.action.utils.pose_utils import pose_rel_to_abs
 
 
 _FRUSTUM = np.array(

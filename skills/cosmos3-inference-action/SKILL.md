@@ -136,7 +136,7 @@ DROID vector to 12D or 18D, for example, is not supported by the released checkp
 A custom action layout requires a compatible registered embodiment/domain and model weights trained for that action
 representation. Some dataset-defined domains, such as hand pose and LIBERO, can resolve their width from dataset
 configuration for forward dynamics; this does not make arbitrary widths interchangeable within a trained domain. See the
-[Cosmos Framework action-domain registry](https://github.com/NVIDIA/cosmos-framework/blob/main/cosmos_framework/data/generator/action/utils/domain_utils.py)
+[Cosmos Framework action-domain registry](https://github.com/NVIDIA/cosmos-framework/blob/main/cosmos_framework/datasets/generator/action/utils/domain_utils.py)
 for the currently registered canonical widths." Samples "can be inspected interactively in the
 [Cosmos3 Action Viewer](https://huggingface.co/spaces/nvidia/Cosmos3-Action-Viewer) Hugging Face Space."
 

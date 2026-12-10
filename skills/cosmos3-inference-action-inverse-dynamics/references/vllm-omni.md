@@ -411,7 +411,7 @@ from mpl_toolkits.mplot3d.art3d import Line3DCollection
 # path before importing `cosmos_framework`.
 if str(COSMOS3_REPO) not in sys.path:
     sys.path.insert(0, str(COSMOS3_REPO))
-from cosmos_framework.data.generator.action.utils.pose_utils import pose_rel_to_abs
+from cosmos_framework.datasets.generator.action.utils.pose_utils import pose_rel_to_abs
 
 # frustum: apex + image-rectangle corners (camera +Z forward), and their edges
 _FRUSTUM = np.array([[0, 0, 0], [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]], float)
@@ -486,7 +486,7 @@ for record in records:
     outputs = json.loads((id_output_dir / name / "sample_outputs.json").read_text())
     poses_rel = np.array(outputs["outputs"][0]["content"]["action"])  # [T-1, 9] = [translation(3), rot6d(6)]
 
-    # AV action convention (see cosmos_framework/data/generator/action/utils/pose_utils.py):
+    # AV action convention (see cosmos_framework/datasets/generator/action/utils/pose_utils.py):
     # rot6d rotation, backward_framewise, translation_scale = 1.35.
     poses_abs = pose_rel_to_abs(
         poses_rel,

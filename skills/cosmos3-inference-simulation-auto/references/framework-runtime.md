@@ -41,7 +41,7 @@ because the environment is a container.
 .venv/bin/python - <<'PY'
 import cv2
 import torch
-from cosmos_framework.utils.generator.torchcodec_dependencies import load_torchcodec
+from cosmos_framework.runtime.io.torchcodec_dependencies import load_torchcodec
 
 print(f"torch={torch.__version__}, CUDA build={torch.version.cuda}, OpenCV={cv2.__version__}")
 torch.cuda.init()
