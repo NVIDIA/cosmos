@@ -47,7 +47,7 @@ model tools is not ready to execute model inference. Plugins implement `check`
 and `probe`; an absent probe is an explicit blocker. The optional guide plugin is
 not required to discover or invoke another tool.
 
-## Existing and local model endpoints
+## Local model deployment
 
 Serve the selected model using the maintained
 [Framework serving recipes](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md)
@@ -57,24 +57,10 @@ container versions and gated model access. Setup does not download weights or
 start a serving container; the onboarding agent follows those recipes after the
 developer opts in.
 
-Register an endpoint after it starts:
-
-```bash
-cosmos setup --no-install --host codex --local \
-  --endpoint http://localhost:8000/v1 --model YOUR_ADVERTISED_MODEL_ID
-```
-
-For authenticated endpoints, add `--api-key-env VARIABLE_NAME`. The stored profile
-contains an environment reference, never the key. Setup checks `GET /models`,
-authentication and the advertised model ID, without following redirects or sending
-inference. It distinguishes secret, authentication, endpoint and model blockers.
-`inference_verified: false` is intentional: metadata does not prove inference.
-
-Endpoint profiles are connection metadata in `config.json` under `endpoints.local`
-or `endpoints.default`. They do not silently override arbitrary plugin settings.
-The onboarding agent inspects the selected model plugin's actual settings schema,
-binds the endpoint/model using that contract, runs its check/probe and executes
-the first task. No inference plugin ships in PR #409 or this change.
+The onboarding agent follows the selected model plugin's help and settings schema
+to configure the endpoint and credentials, then runs that tool's readiness check
+and authorized probe. Model connection settings belong to the plugin that uses
+them; setup only registers the harness skill and provides the Framework handoff.
 
 ## Readiness
 
@@ -214,7 +200,7 @@ implemented. Local trace files are independent of Relay availability.
 
 ## Verification and limits
 
-Tests use temporary Cosmos/harness homes, mock endpoints and real subprocesses.
+Tests use temporary Cosmos/harness homes and real subprocesses.
 They cover idempotency races, terminal/resume races, stale writers, duplicate
 observations, detached execution, shell exit, killed runners, cancel confirmation,
 execution versus wait deadlines, retained parent/child traces, settings snapshots,

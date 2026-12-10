@@ -26,23 +26,17 @@ Keep arguments in argv arrays; serialize user content into one `--json` argument
    Check GPU memory, driver, runtime, model access and disk. Explain downloads and
    launch commands before execution; get opt-in for weights and serving. Do not
    invent image tags or GPU requirements. Hosted endpoints need no local weights.
-4. Register an existing endpoint using `cosmos setup --no-install --endpoint <base-url>
-   --model <advertised-id>` (include `/v1` in an OpenAI-compatible base URL).
-   Credentials use `--api-key-env <VARIABLE>`, never literal values in arguments.
-   Setup's endpoint metadata check does not send inference. The endpoint profile is
-   connection metadata; install a model plugin and use its actual settings schema
-   to bind that profile or set its URL/model. Never claim inference before a probe.
-5. Run the first task with the selected plugin. Use `--async` for video generation
+4. Run the first task with the selected plugin. Use `--async` for video generation
    and other long calls, and a stable `--idempotency-key` for each intended call.
    Save `job.job_id` from the JSON response and reattach using `cosmos jobs wait ID`
    or `cosmos jobs get ID`. `result` retains PR #409's ordinary tool output for sync
    calls; `job` carries durable status, results, observations and trace correlation.
-6. `jobs wait --timeout` stops waiting only. `jobs cancel ID` requests cancellation;
+5. `jobs wait --timeout` stops waiting only. `jobs cancel ID` requests cancellation;
    poll until terminal. `unknown` means the backend outcome is uncertain: inspect
    observations/request IDs and ask the user before submitting replacement work.
    Reusing an idempotency key reattaches without dispatching again. `jobs resume ID`
    works only for actions that explicitly implement resume; atomic calls cannot resume.
-7. Report observed status, output file locations, and any unresolved blockers.
+6. Report observed status, output file locations, and any unresolved blockers.
    Traces are under `COSMOS_HOME/traces`; they contain metadata, not user media or
    prompts. Optional NeMo Relay export uses `COSMOS_RELAY_CONFIG` and the traces extra.
 

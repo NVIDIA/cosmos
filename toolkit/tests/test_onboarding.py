@@ -5,11 +5,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import httpx
 import pytest
 
 from cosmos_toolkit import ToolkitError
-from cosmos_toolkit.onboarding import endpoint_check, register
+from cosmos_toolkit.onboarding import register
+from cosmos_toolkit.runtime import Config
 
 
 def test_registration_idempotent_packaged_and_preserves_settings(runtime, tmp_path):
@@ -55,90 +55,21 @@ def test_user_symlink_is_never_replaced(runtime, tmp_path):
     assert target.readlink() == tmp_path / "missing-user-directory"
 
 
-def mock_endpoint(monkeypatch, response):
-    def handler(request):
-        assert request.method == "GET"
-        assert str(request.url) == "http://localhost:8000/v1/models"
-        return response(request) if callable(response) else httpx.Response(200, json=response)
-
-    client = httpx.Client
-    monkeypatch.setattr(
-        "cosmos_toolkit.onboarding.httpx.Client",
-        lambda **kwargs: client(transport=httpx.MockTransport(handler), **kwargs),
-    )
-
-
-def test_endpoint_metadata_and_secret_references(runtime, tmp_path, monkeypatch, invoke):
-    monkeypatch.setattr(Path, "home", lambda: tmp_path / "user")
-    monkeypatch.setenv("UNIT_MODEL_KEY", "never-persist-key")
-
-    def response(request):
-        assert request.headers["Authorization"] == "Bearer never-persist-key"
-        return httpx.Response(200, json={"data": [{"id": "test-model"}]})
-
-    mock_endpoint(monkeypatch, response)
-    arguments = (
-        "setup",
-        "--no-install",
-        "--host",
-        "codex",
-        "--endpoint",
-        "http://localhost:8000/v1",
-        "--model",
-        "test-model",
-        "--api-key-env",
-        "UNIT_MODEL_KEY",
-        "--local",
-    )
-    for _ in range(2):
-        result = invoke(*arguments)
-        assert result.exit_code == 0, result.output
-        data = json.loads(result.stdout)["result"]
-        assert data["endpoint"]["ready"]
-        assert not data["endpoint"]["inference_verified"]
-    assert runtime.config().endpoints["local"]["api_key"] == {"env": "UNIT_MODEL_KEY"}
-    assert "never-persist-key" not in runtime.config_path.read_text()
-    assert not (runtime.home / "jobs.sqlite3").exists()
-
-
-@pytest.mark.parametrize("status,code", [(401, "auth"), (500, "endpoint"), (302, "endpoint")])
-def test_endpoint_blockers_no_inference(monkeypatch, status, code):
-    mock_endpoint(monkeypatch, lambda request: httpx.Response(status))
-    result = endpoint_check("http://localhost:8000/v1", "test-model")
-    assert not result["ready"]
-    assert result["blockers"][0]["code"] == code
-    assert result["blockers"][0]["next_action"]
-
-
-def test_endpoint_missing_model_and_key(monkeypatch):
-    mock_endpoint(monkeypatch, {"data": [{"id": "other"}]})
-    assert endpoint_check("http://localhost:8000/v1", "missing")["blockers"][0]["code"] == "model"
-    assert (
-        endpoint_check("http://localhost:8000/v1", "other", "UNSET_UNIT_KEY")["blockers"][0]["code"]
-        == "secret"
-    )
-    with pytest.raises(ToolkitError):
-        endpoint_check("https://secret:credential@example.com/v1", "other")
-
-
-def test_failed_endpoint_setup_reports_blocker_and_keeps_config(
+def test_setup_registers_harness_and_preserves_tool_settings(
     runtime, tmp_path, monkeypatch, invoke
 ):
     monkeypatch.setattr(Path, "home", lambda: tmp_path / "user")
-    mock_endpoint(monkeypatch, {"data": []})
-    result = invoke(
-        "setup",
-        "--no-install",
-        "--host",
-        "codex",
-        "--endpoint",
-        "http://localhost:8000/v1",
-        "--model",
-        "missing",
-    )
-    assert result.exit_code == 3
-    assert not json.loads(result.stdout)["ok"]
-    assert not runtime.config_path.exists()
+    runtime.save(Config(settings={"generate": {"base_url": "http://localhost:8000/v1"}}))
+    original = runtime.config_path.read_bytes()
+
+    result = invoke("setup", "--no-install", "--host", "codex", "--local")
+
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.stdout)["result"]
+    assert Path(data["registrations"][0]["skill"]).is_symlink()
+    assert data["framework_serving"].startswith("https://github.com/NVIDIA/cosmos-framework/")
+    assert runtime.config_path.read_bytes() == original
+    assert not (runtime.home / "jobs.sqlite3").exists()
 
 
 def test_setup_does_not_guess_a_package_source(invoke):

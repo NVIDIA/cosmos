@@ -29,7 +29,6 @@ class PluginState(BaseModel):
 class Config(BaseModel):
     model_config = ConfigDict(extra="forbid")
     catalog: str | None = None
-    endpoints: dict[str, dict[str, Any]] = Field(default_factory=dict)
     plugins: dict[str, PluginState] = Field(default_factory=dict)
     settings: dict[str, dict[str, Any]] = Field(default_factory=dict)
 

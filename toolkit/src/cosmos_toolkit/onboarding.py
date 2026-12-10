@@ -13,10 +13,8 @@ import sys
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
 
 import click
-import httpx
 
 from . import __version__
 from .contracts import ToolkitError
@@ -25,71 +23,6 @@ from .runtime import Runtime, atomic_write
 FRAMEWORK = "https://github.com/NVIDIA/cosmos-framework"
 SERVING = FRAMEWORK + "/blob/main/.agents/skills/cookbooks/cosmos3/README.md"
 HOSTS = {"codex": ".agents", "claude-code": ".claude"}
-
-
-def endpoint_check(url: str, model: str | None, api_key_env: str | None = None) -> dict[str, Any]:
-    """Metadata only: no prompt, inference, model download, secret or job record."""
-    parsed = urlsplit(url)
-    if (
-        parsed.scheme not in {"http", "https"}
-        or not parsed.hostname
-        or parsed.username
-        or parsed.password
-    ):
-        raise ToolkitError(
-            "invalid_input", "Endpoint must be an HTTP(S) URL without credentials", 2
-        )
-    if parsed.query or parsed.fragment:
-        raise ToolkitError(
-            "invalid_input", "Endpoint cannot contain query parameters or fragments", 2
-        )
-    headers = {}
-    if api_key_env:
-        if not os.environ.get(api_key_env):
-            return {
-                "ready": False,
-                "blockers": [
-                    {
-                        "code": "secret",
-                        "message": f"Missing {api_key_env}",
-                        "next_action": "Set the environment secret and rerun setup",
-                    }
-                ],
-            }
-        headers["Authorization"] = "Bearer " + os.environ[api_key_env]
-    try:
-        with httpx.Client(timeout=5, follow_redirects=False) as client:
-            response = client.get(url.rstrip("/") + "/models", headers=headers)
-            if response.status_code in {401, 403}:
-                raise ToolkitError("auth", "Endpoint rejected authentication", 3)
-            response.raise_for_status()
-            models = [entry["id"] for entry in response.json()["data"]]
-        if not model or model not in models:
-            return {
-                "ready": False,
-                "models": models,
-                "blockers": [
-                    {
-                        "code": "model",
-                        "message": "Select a model advertised by the endpoint",
-                        "next_action": "Rerun setup with --model using an advertised model ID",
-                    }
-                ],
-            }
-        return {"ready": True, "model": model, "inference_verified": False, "blockers": []}
-    except (httpx.HTTPError, ValueError, KeyError, TypeError, ToolkitError) as exc:
-        return {
-            "ready": False,
-            "blockers": [
-                {
-                    "code": exc.code if isinstance(exc, ToolkitError) else "endpoint",
-                    "message": str(exc)
-                    if isinstance(exc, ToolkitError)
-                    else "Cannot read endpoint model metadata",
-                    "next_action": "Check the endpoint URL, credentials and Framework serving logs",
-                }
-            ],
-        }
 
 
 def register(runtime: Runtime, hosts: list[str], home: Path) -> list[dict[str, Any]]:
@@ -186,9 +119,6 @@ def setup_command() -> click.Command:
         "--source", help="Explicit trusted package path/URL/spec for persistent uv installation"
     )
     @click.option("--no-install", is_flag=True, help="Use an already persistent CLI environment")
-    @click.option("--endpoint", help="Existing OpenAI-compatible API base URL, including /v1")
-    @click.option("--model", help="Exact model ID advertised by the endpoint")
-    @click.option("--api-key-env", help="Environment variable holding endpoint credentials")
     @click.option(
         "--local", "local_models", is_flag=True, help="Show Framework local-deployment handoff"
     )
@@ -198,9 +128,6 @@ def setup_command() -> click.Command:
         host: tuple[str, ...],
         source: str | None,
         no_install: bool,
-        endpoint: str | None,
-        model: str | None,
-        api_key_env: str | None,
         local_models: bool,
     ) -> None:
         """Register Cosmos with installed harnesses, then hand off to agent onboarding."""
@@ -232,13 +159,6 @@ def setup_command() -> click.Command:
                 args = [str(executable), "setup", "--no-install"]
                 for name in host:
                     args.extend(["--host", name])
-                for flag, value in (
-                    ("--endpoint", endpoint),
-                    ("--model", model),
-                    ("--api-key-env", api_key_env),
-                ):
-                    if value:
-                        args.extend([flag, value])
                 if local_models:
                     args.append("--local")
                 result = subprocess.run(args, check=False)
@@ -262,22 +182,7 @@ def setup_command() -> click.Command:
                 "No supported harness detected; select --host codex or claude-code",
                 3,
             )
-        if (model or api_key_env) and not endpoint:
-            raise ToolkitError("invalid_input", "--model and --api-key-env require --endpoint", 2)
-        endpoint_result = endpoint_check(endpoint, model, api_key_env) if endpoint else None
-        # Validate existing endpoint configuration before changing registrations.
-        if endpoint and endpoint_result["ready"]:
-            runtime.config()
         registrations = register(runtime, list(dict.fromkeys(hosts)), home)
-        if endpoint and endpoint_result["ready"]:
-            with runtime.locked():
-                config = runtime.config()
-                config.endpoints["local" if local_models else "default"] = {
-                    "url": endpoint,
-                    "model": model,
-                    "api_key": {"env": api_key_env} if api_key_env else None,
-                }
-                runtime.save(config)
         readiness = asyncio.run(probe_tools(runtime))
         cli_path = str(Path(sys.executable).with_name("cosmos"))
         result = {
@@ -286,7 +191,6 @@ def setup_command() -> click.Command:
             "ready": bool(readiness) and all(tool["ready"] for tool in readiness),
             "executable": cli_path,
             "registrations": registrations,
-            "endpoint": endpoint_result,
             "framework_serving": SERVING,
             "local_deployment": "opt-in; follow Framework serving recipes"
             if local_models
@@ -295,8 +199,6 @@ def setup_command() -> click.Command:
             "discover installed tools, check and probe the selected tool, then run the first task",
             "path_action": "Ensure the executable directory is on the harness PATH",
         }
-        emit({"ok": endpoint_result is None or endpoint_result["ready"], "result": result})
-        if endpoint_result and not endpoint_result["ready"]:
-            raise click.exceptions.Exit(3)
+        emit({"ok": True, "result": result})
 
     return setup

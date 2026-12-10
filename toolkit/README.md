@@ -44,7 +44,7 @@ Run `uv run --project toolkit cosmos setup --source "$PWD/toolkit"` to install a
 persistent CLI and register its packaged skill with detected Codex and Claude Code
 installations. Use `--host` to limit registration. No manual file copying is needed.
 The harness must have the reported executable on PATH; start a new conversation
-after registration. [Setup and local endpoint details](docs/agent-integration.md#one-setup-command).
+after registration. [Setup and local deployment guidance](docs/agent-integration.md#one-setup-command).
 
 ## The agent interface
 
