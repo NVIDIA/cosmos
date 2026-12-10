@@ -5,8 +5,6 @@ SPDX-License-Identifier: OpenMDW-1.1 -->
 
 Start from what you want to achieve. Every recipe here uses Cosmos models or Cosmos Framework to help you reach an objective.
 
-Entries marked *Coming soon* are still under development and validation. Links will be added when the recipes are ready.
-
 <!--
 Maintainer notes (not rendered):
 - Every URL lives once, in the link block at the bottom. Update the definition there when a recipe moves.
@@ -87,7 +85,7 @@ Maintainer notes (not rendered):
 
 | Recipe | Industry | GPU budget |
 | --- | :-: | :-: |
-| **[Quantization][quantization]**<br><sub>FP8 export: Edge/Nano/Super video, Super text-to-image and image-to-video (base/4-step), and Nano Transfer-Auto (multiview video/LiDAR); NVFP4 export: Nano/Super video</sub> | `ANY` | `S` `M` |
+| **[Quantization][quantization]**<br><sub>FP8 export: Cosmos 3 Edge/Nano/Super video, Super text-to-image and image-to-video (base/4-step), and Cosmos3-Nano-Transfer-Auto (multiview video/LiDAR); NVFP4 export: Nano/Super video</sub> | `ANY` | `S` `M` |
 
 ## Evaluation
 
