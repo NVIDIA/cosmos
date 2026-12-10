@@ -96,8 +96,6 @@ Maintainer notes (not rendered):
 | --- | :-: | :-: |
 | **Generation**<br><sub>[PAI-Bench-G][paibench-g] video · [PAI-Bench-C][paibench-c] controlled video · [PhysicsIQ][physics-iq] physics · [UniGenBench][unigenbench] images · [RBench][rbench] robotics</sub> | `ANY` `ROB` | `M` |
 | **Reasoning**<br><sub>[TAR & VANTAGE][vlmevalkit] with VLMEvalKit, on any OpenAI-compatible endpoint</sub> | `INFRA` | `S` |
-| **Custom-rig adherence**<br><sub>*Coming soon* · Compare requested-rig and fitted geometry errors on generated multiview video</sub> | `AV` |  |
-| **LiDAR reconstruction and generation**<br><sub>*Coming soon* · Score reconstruction, distribution, temporal and object-level metrics</sub> | `AV` |  |
 
 ---
 
