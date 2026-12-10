@@ -76,11 +76,6 @@ Maintainer notes (not rendered):
 | **[Robot-video question answering][robovqa-sft]**<br><sub>Fine-tune Qwen3-VL-8B on RoboVQA with Cosmos Framework; score before and after</sub> | `ROB` | `M` |
 | **[Reasoner AutoML][automl]**<br><sub>Search SFT hyperparameters or optimize prompts against a fixed checkpoint</sub> | `ANY` | `M` |
 | **[Worker safety][worker-safety]**<br><sub>Post-train the Cosmos3-Edge reasoner on iSafetyBench with full SFT or LoRA; classify industrial hazards</sub> | `MFG` | `S` |
-| **Action Policy (Light)**<br><sub>*Coming soon* · Post-train a Nano LIBERO-10 policy on one 256 GB GPU and evaluate it closed-loop</sub> | `ROB` | `S` `M` |
-| **Edge action policy**<br><sub>*Coming soon* · Post-train Cosmos3-Edge on LIBERO-10 and evaluate manipulation success</sub> | `ROB` | `M` |
-| **LiDAR tokenizer**<br><sub>*Coming soon* · Continue tokenizer training on measured LiDAR; evaluate and export adapted weights</sub> | `AV` |  |
-| **Windows-on-Arm reasoner**<br><sub>*Coming soon* · Native RTX Spark LoRA SFT, export and video-QA evaluation</sub> | `ANY` |  |
-| **QLoRA**<br><sub>*Coming soon* · Experimental one-GPU post-training for Qwen3-VL, Alpamayo-R1 and GR00T N1.7</sub> | `ANY` `AV` `ROB` | `S` |
 
 ## Distillation
 
@@ -94,7 +89,6 @@ Maintainer notes (not rendered):
 | --- | :-: | :-: |
 | **[Quantization][quantization]**<br><sub>FP8 export: Edge/Nano/Super video and Super base/4-step images; NVFP4 export: Nano/Super video</sub> | `ANY` | `S` `M` |
 | **Transfer-Auto FP8**<br><sub>*Coming soon* · Calibrate and export a multiview video/LiDAR checkpoint through native inference</sub> | `AV` |  |
-| **Transfer-Auto INT8**<br><sub>*Coming soon* · Export SmoothQuant INT8 checkpoints with a mixed-precision inference policy</sub> | `AV` |  |
 
 ## Evaluation
 
