@@ -144,6 +144,8 @@ def command(runtime: Runtime, tool: Tool, name: str, action: Action) -> click.Co
                 _value(raw, model.model_fields[key].annotation) if isinstance(raw, str) else raw
             )
         if checking or probing:
+            if asynchronous or idempotency_key is not None or timeout is not None:
+                raise ToolkitError("invalid_input", "Execution flags do not apply to readiness", 2)
             if inputs:
                 raise ToolkitError(
                     "invalid_input", "Readiness accepts settings, not action inputs", 2

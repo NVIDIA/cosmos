@@ -60,7 +60,10 @@ def flush_exporters(timeout: float = 1, *, close: bool = False) -> bool:
         _queue.put_nowait(((), close, barrier))
     except queue.Full:
         return False
-    return barrier.wait(timeout)
+    flushed = barrier.wait(timeout)
+    if not flushed:
+        logger.warning("Trace exporter flush timed out; telemetry may be incomplete")
+    return flushed
 
 
 atexit.register(flush_exporters, close=True)

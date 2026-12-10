@@ -73,3 +73,38 @@ def test_read_transaction_does_not_block_observations(runtime):
     with store.connection(write=False) as db:
         db.execute("SELECT * FROM jobs").fetchall()
         assert store.observe(job.job_id, "progress", {"step": 1})
+
+
+def test_old_records_and_observations_remain_readable(runtime):
+    import json
+
+    store = runtime.jobstore
+    job, _ = store.create("echo", {})
+    with store.connection() as db:
+        db.execute("ALTER TABLE observations ADD COLUMN attempt INTEGER NOT NULL DEFAULT 1")
+        old = job.model_dump()
+        old["attempt"] = 1
+        db.execute("UPDATE jobs SET document=? WHERE job_id=?", (json.dumps(old), job.job_id))
+    assert store.observe(job.job_id, "progress", {"step": 1})
+    assert store.observations(job.job_id)[0]["data"] == {"step": 1}
+    assert "attempt" not in store.record(job.job_id)
+
+
+def test_reused_pid_is_not_signalled(runtime, monkeypatch):
+    import os
+    import socket
+
+    from cosmos_toolkit import jobs
+
+    store = runtime.jobstore
+    job, _ = store.create("echo", {})
+    with store.connection() as db:
+        job.runner = {
+            "pid": os.getpid(),
+            "host": socket.gethostname(),
+            "started": "previous-process",
+        }
+        store._save(db, job)
+    monkeypatch.setattr(jobs, "process_identity", lambda _: "replacement-process")
+    monkeypatch.setattr(os, "kill", lambda *a: pytest.fail("Do not signal a reused PID"))
+    assert store.cancel(job.job_id).status == "cancelled"

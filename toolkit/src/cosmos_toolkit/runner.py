@@ -20,7 +20,7 @@ def main() -> None:
     try:
         tool = resolve(runtime, job.input["tool"])
         action = tool.commands()[job.input["action"]]
-        asyncio.run(run_job(runtime, job, tool, action, claimed=True))
+        asyncio.run(run_job(runtime, job, tool, action, runner_registered=True))
     except (Exception, SystemExit) as exc:
         runtime.jobstore.finish(
             job.job_id,

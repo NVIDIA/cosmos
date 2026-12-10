@@ -73,12 +73,12 @@ async def run_job(
     tool: Tool,
     action: Action,
     *,
-    claimed: bool = False,
+    runner_registered: bool = False,
 ) -> Job:
     from .dispatch import call_action
 
     store = runtime.jobstore
-    if not claimed and not store.set_runner(job.job_id):
+    if not runner_registered and not store.set_runner(job.job_id):
         return store.get(job.job_id)
     job = store.get(job.job_id)
     trace = Trace(runtime.home, job)
