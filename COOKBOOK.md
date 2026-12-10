@@ -111,9 +111,9 @@ Maintainer notes (not rendered):
 [ft-policy]: https://nvda.ws/4yAmivs
 [ft-fd]: https://nvda.ws/4jA1AIw
 [distill]: https://nvda.ws/487r6O2
-[paibench-g]: https://nvda.ws/4ze9JXK
-[paibench-c]: https://nvda.ws/4z9nsPW
-[physics-iq]: https://nvda.ws/4i7hIyB
-[unigenbench]: https://nvda.ws/4z8byWu
-[rbench]: https://nvda.ws/4z7zVU4
-[vlmevalkit]: https://nvda.ws/47DwqIW
+[paibench-g]: https://nvda.ws/4jCX8ai
+[paibench-c]: https://nvda.ws/3WaXpcJ
+[physics-iq]: https://nvda.ws/3VOBs31
+[unigenbench]: https://nvda.ws/4ACcEun
+[rbench]: https://nvda.ws/3WmyAup
+[vlmevalkit]: https://nvda.ws/3Xu4uW8

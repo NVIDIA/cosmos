@@ -89,7 +89,7 @@ The recipes are supported by the Cosmos platform, including [Cosmos Framework](h
   <tr><td><b>Serve an OpenAI-compatible API</b></td><td><a href="https://nvda.ws/4hUq6Tm">Serving guide:</a> vLLM, vLLM-Omni, or NIM</td><td>30 min</td></tr>
   <tr><td><b>Post-train on my own data:</b> SFT, LoRA, distill</td><td><a href="COOKBOOK.md#post-training">Post-train</a> and <a href="COOKBOOK.md#distillation">distill</a> recipes</td><td>hours</td></tr>
   <tr><td><b>Explore agent-runnable notebooks</b></td><td><a href="COOKBOOK.md">Cookbook</a></td><td>browse</td></tr>
-  <tr><td><b>Evaluate a model</b></td><td><a href="https://nvda.ws/3Uho0nx">Evaluation suites:</a> PAIBench, Physics-IQ, VLMEvalKit</td><td>hours</td></tr>
+  <tr><td><b>Evaluate a model</b></td><td><a href="https://nvda.ws/4AGwXXC">Evaluation suites:</a> PAIBench, Physics-IQ, VLMEvalKit</td><td>hours</td></tr>
   <tr><td><b>Check latency &amp; throughput</b></td><td><a href="docs/reference/inference_benchmarks.md">Performance benchmarks</a></td><td>browse</td></tr>
 </table>
 
