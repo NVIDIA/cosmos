@@ -90,6 +90,18 @@ invent these from arbitrary settings. Capability values and their provenance
 belong in the hook result; core reports no guessed model limits. Help, check and
 probe write no jobs or call traces. Check must not send inference; probe may.
 
+The built-in `vlm` and `generate` checks read the endpoint's metadata routes:
+`/v1/models`, then a NIM's `/v1/metadata` and `/v1/version`, or vLLM's `/version`.
+They report the server and its version, whether it serves the configured model, and
+the model's `max_model_len` and revision when the server gives them. vLLM and
+vLLM-Omni answer alike, so the server name is a best guess. An endpoint that does not
+answer, or does not serve the model, is a blocker. With no backend set, the check
+suggests one from the server it finds and never selects it. The result names the config
+file and gives the settings as a block to paste. `generate` capabilities come from the
+Cosmos3 checkpoints in the generate-media recipe: none edits images, so `image-edit`
+with a Cosmos3 model is refused before the request. Their jobs record the same server
+details as a `server` observation, so each result names what it ran against.
+
 ## Durable calls
 
 Every validated tool/action invocation, including management actions, first writes

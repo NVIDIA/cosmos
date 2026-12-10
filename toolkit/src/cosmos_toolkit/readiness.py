@@ -33,13 +33,20 @@ async def check(
                 result["probe"] = await tool.probe(Context(runtime), settings)
         result["ready"] = not result["blockers"]
     except (Exception, SystemExit) as exc:
+        code = exc.code if isinstance(exc, ToolkitError) else "readiness"
+        action = f"Inspect cosmos {tool.name} --help and its configured dependencies"
+        if code == "configuration":
+            action = (
+                f"Set them under settings.{tool.name} in {runtime.config_path}, as "
+                f"COSMOS_{tool.name.upper()}_<FIELD>, or as flags; see cosmos {tool.name} --help"
+            )
         result["blockers"].append(
             {
-                "code": exc.code if isinstance(exc, ToolkitError) else "readiness",
+                "code": code,
                 "message": str(exc)
                 if isinstance(exc, ToolkitError)
                 else f"Check failed ({type(exc).__name__})",
-                "next_action": f"Inspect cosmos {tool.name} --help and its configured dependencies",
+                "next_action": action,
             }
         )
     return result

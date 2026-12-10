@@ -66,6 +66,7 @@ Use `--video-url-mode upload` (default) for client-only URLs. Local files and WS
 
 To edit a local or HTTPS image, configure an editing model and its full
 `/v1/images/edits` endpoint. The action defaults to the image edits protocol.
+No Cosmos3 checkpoint edits images, so the action refuses a Cosmos3 model before the request.
 
 ```bash
 cosmos generate image-edit --backend openai.images.edits --endpoint "$EDIT_ENDPOINT" --model "$EDIT_MODEL" \
@@ -197,6 +198,13 @@ string `code` for finer distinctions.
 Set `COSMOS_VLM_ENDPOINT` to the full chat completions URL and `COSMOS_VLM_MODEL`
 to the served model ID. An authenticated endpoint uses `COSMOS_VLM_API_KEY` or a
 secret reference in `settings.vlm.api_key` in `config.json`.
+
+`cosmos vlm --check` and `cosmos generate --check` ask the endpoint about itself, with no
+inference: the server and its version, whether it serves the model, and the model's
+context limit (`max_model_len`) when the server gives it. They name the config file and
+print the settings as a block to paste. With no backend set, they suggest one from the
+server they find, without selecting it. Each `vlm` and `generate` job records the same
+details as a `server` observation (`cosmos jobs get JOB_ID`).
 
 ```bash
 cosmos vlm --prompt "Describe a Newton’s cradle."

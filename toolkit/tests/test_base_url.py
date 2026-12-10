@@ -98,6 +98,15 @@ def test_check_counts_per_call_settings(invoke, monkeypatch):
     missing = invoke("vlm", "--check")
     assert missing.exit_code == 3
     assert "endpoint" in json.loads(missing.output)["result"]["blockers"][0]["message"]
+    # --check now reads the endpoint's model list, so the flags' endpoint must answer.
+    client = httpx.AsyncClient
+
+    def serve(request):
+        assert str(request.url).startswith("http://h:8000/")
+        return httpx.Response(200, json={"data": [{"id": "m"}]})
+
+    transport = httpx.MockTransport(serve)
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(transport=transport, **kw))
     given = invoke("vlm", "--check", "--endpoint", "http://h:8000/v1", "--model", "m")
     assert given.exit_code == 0, given.output
     assert json.loads(given.output)["result"]["ready"] is True

@@ -28,6 +28,7 @@ include = ["/src", "/tests", "/examples", "/skills", "/docs", "/catalog.json", "
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["server_record: let jobs read the endpoint metadata routes (see tests/conftest.py)"]
 
 [tool.ruff]
 target-version = "py311"

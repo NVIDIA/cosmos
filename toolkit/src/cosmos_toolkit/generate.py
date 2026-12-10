@@ -20,7 +20,7 @@ from pydantic import (
     model_validator,
 )
 
-from . import nim_generate
+from . import endpoint_info, nim_generate
 from .async_video import open_video
 from .contracts import Action, Context, Empty, Tool, ToolkitError
 from .generate_http import check_status, endpoint_headers
@@ -206,6 +206,7 @@ async def generate_video(
     try:
         async with httpx.AsyncClient(timeout=None, headers=headers) as client:
             async with video_request(ctx, inputs, settings) as (fields, files):
+                await endpoint_info.record(ctx, settings.endpoint, settings.api_key, settings.model)
                 async with open_video(ctx, client, settings, fields, files) as video:
                     response, request_id, model, observed = video
                     status = response.status_code
@@ -233,10 +234,12 @@ async def generate_video(
 async def image_edit(ctx: Context, inputs: EditImage, settings: Settings) -> Generated:
     if settings.backend not in {None, "openai.images.edits"}:
         raise ToolkitError("invalid_input", "Image editing requires an image edits backend", 2)
+    endpoint_info.refuse_unsupported(settings.model, "image-edit")
     try:
         path = await source_file(ctx, inputs.image, "image")
         if inputs.output and inputs.output.expanduser().resolve() == path.resolve():
             raise ToolkitError("invalid_input", "Input and output must be different files", 2)
+        await endpoint_info.record(ctx, settings.endpoint, settings.api_key, settings.model)
         headers = endpoint_headers("application/json", settings.api_key)
         async with httpx.AsyncClient(timeout=None, headers=headers) as client:
             chunks, mime, model, request_id, observed = await edit_response(
@@ -285,6 +288,7 @@ async def text_to_image(ctx: Context, inputs: TextToImage, settings: Settings) -
         # TensorRT-LLM takes the checkpoint's flow schedule and rejects the field with HTTP 422.
         raise ToolkitError("invalid_input", "TensorRT-LLM takes no --flow-shift", 2)
     try:
+        await endpoint_info.record(ctx, settings.endpoint, settings.api_key, settings.model)
         headers = endpoint_headers("application/json", settings.api_key)
         async with httpx.AsyncClient(timeout=None, headers=headers) as client:
             if settings.backend == "nim":
@@ -364,6 +368,7 @@ async def nim_video_payload(ctx, inputs, settings):
 async def generate_nim(ctx, inputs, settings):
     try:
         body = await nim_video_payload(ctx, inputs, settings)
+        await endpoint_info.record(ctx, settings.endpoint, settings.api_key, settings.model)
         async with httpx.AsyncClient(timeout=None) as client:
             result, model, request_id = await nim_generate.request_result(
                 ctx, client, settings, body
@@ -398,6 +403,32 @@ class Generate(Tool):
         ),
         "transfer": Action(Transfer, Generated, generate_video, "Apply a video control"),
     }
+
+    async def check(self, ctx: Context, settings: Settings) -> dict[str, Any]:
+        info = await endpoint_info.describe(settings.endpoint, settings.api_key, settings.model)
+        backend: dict[str, Any] = {"value": settings.backend, "configured": bool(settings.backend)}
+        suggested = settings.backend
+        found = " ".join(filter(None, (info["name"], info["version"])))
+        file = ctx.runtime.config_path
+        if info["name"] == "nim" and settings.backend != "nim":
+            suggested = "nim"
+            backend["advice"] = (
+                f"The server looks like {found}. Set settings.generate.backend to nim in {file}, "
+                "or COSMOS_GENERATE_BACKEND=nim, with the endpoint at its /v1/infer URL"
+            )
+        elif info["name"] == "vllm" and settings.backend == "nim":
+            suggested = None
+            backend["advice"] = (
+                f"The server looks like {found}, not a NIM. Remove settings.generate.backend "
+                f"from {file}, or set an openai.* backend"
+            )
+        capabilities = endpoint_info.capabilities(info["model"])
+        source = None
+        if capabilities:
+            source = "the generate-media recipe's Cosmos3 checkpoints; unlisted actions are tried"
+        return endpoint_info.report(
+            ctx, "generate", settings, info, capabilities, source, backend, suggested
+        )
 
 
 GENERATE_TOOL = Generate()

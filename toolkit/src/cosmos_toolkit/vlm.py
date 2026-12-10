@@ -10,7 +10,7 @@ from typing import Any, Literal
 import httpx
 from pydantic import BaseModel, Field, HttpUrl, PositiveInt, SecretStr, ValidationError
 
-from . import media
+from . import endpoint_info, media
 from .backend_errors import backend_error
 from .contracts import Context, Empty, Tool, ToolkitError
 from .generate_http import openai_url
@@ -234,7 +234,28 @@ class Vlm(Tool):
     Output = ChatOutput
     Settings = VlmSettings
 
+    async def check(self, ctx: Context, settings: VlmSettings) -> dict[str, Any]:
+        info = await endpoint_info.describe(settings.endpoint, settings.api_key, settings.model)
+        configured = "backend" in settings.model_fields_set
+        detected = {"vllm": "vllm", "nim": "cosmos_reason_nim"}.get(info["name"])
+        backend: dict[str, Any] = {"value": settings.backend, "configured": configured}
+        suggested = settings.backend
+        if not configured and detected and detected != settings.backend:
+            suggested = detected
+            found = " ".join(filter(None, (info["name"], info["version"])))
+            backend["advice"] = (
+                f"The server looks like {found}. Set settings.vlm.backend to {detected} in "
+                f"{ctx.runtime.config_path}, or COSMOS_VLM_BACKEND={detected}, "
+                "for server-side --fps"
+            )
+        capabilities = {"fps": settings.backend != "openai"}
+        source = "the backend setting: server-side --fps needs vllm or cosmos_reason_nim"
+        return endpoint_info.report(
+            ctx, "vlm", settings, info, capabilities, source, backend, suggested
+        )
+
     async def execute(self, ctx: Context, inputs: ChatInput, settings: VlmSettings) -> ChatOutput:
+        await endpoint_info.record(ctx, settings.endpoint, settings.api_key, settings.model)
         return await ctx.vlm.chat(**inputs.model_dump(), settings=settings)
 
 
