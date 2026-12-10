@@ -94,30 +94,14 @@ export COSMOS_INTERNAL=0 COSMOS_TRAINING=1 WANDB_MODE=disabled
 
 ### 1. Select the matched inference checkpoint
 
-Download the [Sim-Transfer release](https://huggingface.co/nvidia/Cosmos3-Nano-Sim-Transfer),
-the matching [Nano text tokenizer](https://huggingface.co/nvidia/Cosmos3-Nano/tree/e59a53c25979a090fa8706c9acc0c254a6e89b92/text_tokenizer)
-and the [Wan video VAE](https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B/blob/921dbaf3f1674a56f47e83fb80a34bac8a8f203e/Wan2.2_VAE.pth).
+Download the [Sim-Transfer release](https://huggingface.co/nvidia/Cosmos3-Nano-Sim-Transfer).
+It ships its own text tokenizer (`text_tokenizer/`) and video VAE (`vae/`).
 
 The commands use your Hugging Face login:
 
 ```bash
 export SIM_TRANSFER_CHECKPOINT="$(hf download nvidia/Cosmos3-Nano-Sim-Transfer \
   --revision main --exclude 'assets/*')"
-export SIM_TRANSFER_TOKENIZER_SNAPSHOT="$(hf download nvidia/Cosmos3-Nano \
-  --revision e59a53c25979a090fa8706c9acc0c254a6e89b92 --include 'text_tokenizer/*')"
-export SIM_TRANSFER_TEXT_TOKENIZER="$SIM_TRANSFER_TOKENIZER_SNAPSHOT/text_tokenizer"
-export SIM_TRANSFER_VAE="$(hf download Wan-AI/Wan2.2-TI2V-5B Wan2.2_VAE.pth \
-  --revision 921dbaf3f1674a56f47e83fb80a34bac8a8f203e)"
-SIM_TRANSFER_RESOURCE_OVERRIDES=(
-  model.config.tokenizer.bucket_name=
-  model.config.tokenizer.object_store_credential_path_pretrained=
-  "model.config.tokenizer.vae_path=$SIM_TRANSFER_VAE"
-  model.config.vlm_config.tokenizer.config_variant=hf
-  "model.config.vlm_config.tokenizer.pretrained_model_name=$SIM_TRANSFER_TEXT_TOKENIZER"
-  model.config.vlm_config.pretrained_weights.enabled=False
-  model.config.teacher_forcing_frames_per_chunk=1
-  model.config.kv_cache_dtype=null
-)
 SIM_TRANSFER_CHECKPOINT_ARGS=(
   --checkpoint-path "$SIM_TRANSFER_CHECKPOINT"
   --config-file "$SIM_TRANSFER_CHECKPOINT/config.json"
@@ -125,10 +109,12 @@ SIM_TRANSFER_CHECKPOINT_ARGS=(
 )
 ```
 
-These overrides select the downloaded HF tokenizer and VAE.
-`kv_cache_dtype=null` selects BF16 cache storage. Load the release
-directory with its own configuration; the export already contains its selected
-weights and needs no EMA flag.
+Load the release directory with its own configuration; the export already
+contains its selected weights and needs no EMA flag. Its `config.json` already
+selects BF16 K/V cache storage (`kv_cache_dtype: null`) and one latent per
+autoregressive step (`teacher_forcing_frames_per_chunk: 1`).
+
+> **Skill note (not in the source):** the source also downloaded the Nano text tokenizer (`nvidia/Cosmos3-Nano` revision `e59a53c2…`, `text_tokenizer/`) and the Wan2.2 VAE (`Wan-AI/Wan2.2-TI2V-5B` revision `921dbaf3…`, `Wan2.2_VAE.pth`) and passed them with `--experiment-overrides` (`SIM_TRANSFER_RESOURCE_OVERRIDES`). Cosmos Framework at the revision this skill pins rejects those overrides ("The supplied model configuration differs from the selected checkpoint. Only resolution and precision may differ") and loads the tokenizer and VAE from the release directory itself, so this skill drops both downloads and the overrides from every command.
 
 > **Skill note (not in the source):** the Stage 3 DCP route that followed here in the source (a checkpoint from your own training run) is the section [Run inference from your trained checkpoint](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-transfer/SKILL.md#run-inference-from-your-trained-checkpoint) of the Sim-Transfer post-training skill. Its block reads variables of the training shell and replaces only the checkpoint argument array above.
 
@@ -170,7 +156,6 @@ python -m cosmos_framework.scripts.inference \
   -i "$SIM_TRANSFER_OUTPUT/requests/depth.json" \
   -o "$SIM_TRANSFER_OUTPUT/generated/depth" \
   "${SIM_TRANSFER_CHECKPOINT_ARGS[@]}" \
-  --experiment-overrides "${SIM_TRANSFER_RESOURCE_OVERRIDES[@]}" \
   --defaults-file "$SIM_TRANSFER_SKILL/assets/sample_args.json" \
   --autoregressive=True \
   --cp-size 1 --cfgp-size 1 --dp-shard-size 1 --dp-replicate-size 1 \
@@ -190,9 +175,9 @@ example2 requests.
 #### Use optimized inference
 
 Enable `torch.compile` and CUDA Graphs together for causal Stage 3 inference.
-Use the checkpoint and HF resource arrays above, including
-`model.config.kv_cache_dtype=null` for BF16 cache storage and
-`model.config.teacher_forcing_frames_per_chunk=1` for one latent per step.
+Use the checkpoint array above; the release configuration already selects
+BF16 cache storage (`kv_cache_dtype: null`) and one latent per step
+(`teacher_forcing_frames_per_chunk: 1`).
 The command below runs on one GPU, compiles the language decoder blocks,
 and uses block CUDA Graphs with the standard autoregressive path:
 
@@ -202,7 +187,6 @@ python -m cosmos_framework.scripts.inference \
   -i "$SIM_TRANSFER_OUTPUT/requests/depth.json" \
   -o "$SIM_TRANSFER_OUTPUT/generated/optimized/depth" \
   "${SIM_TRANSFER_CHECKPOINT_ARGS[@]}" \
-  --experiment-overrides "${SIM_TRANSFER_RESOURCE_OVERRIDES[@]}" \
   --defaults-file "$SIM_TRANSFER_SKILL/assets/sample_args.json" \
   --autoregressive=True \
   --cp-size 1 --cfgp-size 1 --dp-shard-size 1 --dp-replicate-size 1 \
@@ -255,7 +239,7 @@ only for long-rollout inference with depth or segmentation. Its controls contain
 The preparation step extracts the `prompt` string from its upsampled JSON
 envelope and writes two requests. It creates no training-input row.
 
-Use the checkpoint and resource arrays above. Keep a separate destination so
+Use the checkpoint array above. Keep a separate destination so
 the example2 workflow remains available:
 
 ```bash
@@ -272,7 +256,6 @@ for modality in depth seg; do
     -i "$SIM_TRANSFER_LONG_OUTPUT/requests/$modality.json" \
     -o "$SIM_TRANSFER_LONG_OUTPUT/generated/$modality" \
     "${SIM_TRANSFER_CHECKPOINT_ARGS[@]}" \
-    --experiment-overrides "${SIM_TRANSFER_RESOURCE_OVERRIDES[@]}" \
     --defaults-file "$SIM_TRANSFER_SKILL/assets/sample_args.json" \
     --autoregressive=True \
     --cp-size 1 --cfgp-size 1 --dp-shard-size 1 --dp-replicate-size 1 \

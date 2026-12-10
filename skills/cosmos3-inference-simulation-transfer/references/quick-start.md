@@ -31,7 +31,6 @@ for modality in edge blur depth seg; do
     -i "$SIM_TRANSFER_OUTPUT/requests/$modality.json" \
     -o "$SIM_TRANSFER_OUTPUT/generated/$modality" \
     "${SIM_TRANSFER_CHECKPOINT_ARGS[@]}" \
-    --experiment-overrides "${SIM_TRANSFER_RESOURCE_OVERRIDES[@]}" \
     --defaults-file "$SIM_TRANSFER_SKILL/assets/sample_args.json" \
     --autoregressive=True \
     --cp-size 1 --cfgp-size 1 --dp-shard-size 1 --dp-replicate-size 1 \
