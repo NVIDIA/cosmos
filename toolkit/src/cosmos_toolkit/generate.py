@@ -27,6 +27,7 @@ from .generate_http import check_status, endpoint_headers
 from .image_edits import (
     FLOW_SHIFT,
     GUIDANCE,
+    SIZE,
     EditImage,
     TextToImage,
     edit_response,
@@ -92,7 +93,7 @@ class VideoInput(Empty):
     num_inference_steps: PositiveInt | None = None
     guidance_scale: float | None = Field(None, allow_inf_nan=False, description=GUIDANCE)
     flow_shift: float | None = Field(None, allow_inf_nan=False, description=FLOW_SHIFT)
-    size: str | None = None
+    size: str | None = Field(None, description=SIZE)
     negative_prompt: str | None = None
     extra_params: dict[str, Any] | None = Field(
         None,
@@ -159,6 +160,8 @@ async def video_request(ctx, inputs, settings):
     sent = set(VideoInput.model_fields) - {"output", "extra_params"}
     fields = inputs.model_dump(include=sent, exclude_none=True)
     fields["model"] = settings.model
+    if inputs.size:
+        fields["size"] = nim_generate.pixels(inputs.size)
     extra = dict(inputs.extra_params or {})
     with ExitStack() as stack:
         refs = {}

@@ -91,6 +91,11 @@ as the `extra_params` form field for model-specific options, for example
 control options; entries you pass replace them, as in `{"edge": {"control_path": ...}}`.
 The nim backend rejects `--extra-params`.
 
+`--size` takes `WIDTHxHEIGHT`, or a Cosmos3 tier: `256`, `480` or `720` for 16:9, or a tier
+key such as `256_4_3` (aspects `16_9`, `1_1`, `9_16`, `4_3`, `3_4`). The OpenAI-compatible
+backends send a tier as its pixels (`256` is `320x192`); any other text is refused before
+the request.
+
 All Generate actions share the configured endpoint, backend and model. Set the video deployment as the default and override the editing deployment on individual calls. If the deployments use different credentials, set `COSMOS_GENERATE_API_KEY` for each command. In `config.json`, `settings.generate.api_key` accepts `{"env": "MODEL_KEY"}` or `{"file": "/run/secrets/model-key"}`.
 
 ### Native NIM generation

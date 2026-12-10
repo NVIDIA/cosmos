@@ -137,6 +137,51 @@ def test_guidance_flow_shift_and_extra_params(invoke, tmp_path, monkeypatch, com
         assert f'name="{name}"\r\n\r\n{value}\r\n'.encode() in sent[0]
 
 
+@pytest.mark.parametrize(
+    ("size", "sent"),
+    [
+        ("256", b"320x192"),
+        ("720", b"1280x720"),
+        ("480_3_4", b"544x736"),
+        ("336x256", b"336x256"),
+        ("big", None),
+        ("256_2_1", None),
+        ("0x192", None),
+    ],
+)
+def test_video_size_tiers(invoke, monkeypatch, size, sent):
+    from email import policy
+    from email.parser import BytesParser
+
+    # A tier or tier key becomes its pixels; any other text is refused before sending.
+    sizes = []
+
+    def serve(req):
+        header = f"Content-Type: {req.headers['content-type']}\r\n\r\n".encode()
+        parts = BytesParser(policy=policy.default).parsebytes(header + req.content)
+        names = {p.get_param("name", header="Content-Disposition"): p for p in parts.iter_parts()}
+        sizes.append(names["size"].get_payload(decode=True))
+        return httpx.Response(
+            200, content=b"\0\0\0\x18ftypisom", headers={"Content-Type": "video/mp4"}
+        )
+
+    mock_video_endpoint(monkeypatch, serve)
+    reply = invoke("generate", "predict", "--prompt", "roll", "--size", size)
+    if sent is None:
+        assert reply.exit_code == 2, reply.output
+        assert f"Unsupported size: {size}" in json.loads(reply.stdout)["error"]["message"]
+        assert not sizes
+    else:
+        assert reply.exit_code == 0, reply.output
+        assert sizes == [sent]
+
+
+def test_size_help_names_the_tiers(invoke):
+    reply = invoke("generate", "predict", "--help")
+    assert reply.exit_code == 0, reply.output
+    assert "WIDTHxHEIGHT, or a Cosmos3 tier" in " ".join(reply.output.split())
+
+
 @pytest.mark.parametrize("action", ["predict", "transfer"])
 @pytest.mark.parametrize("mime", ["application/octet-stream", None, "video/mp4", "text/html"])
 @pytest.mark.parametrize("valid", [True, False])

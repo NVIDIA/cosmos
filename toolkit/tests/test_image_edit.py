@@ -48,7 +48,22 @@ def test_input_guards(edit_cli):
     assert call(forbidden, "--backend", "openai.video.sync").exit_code == 2
     assert call(forbidden, "--backend", "openai.images.edits", action="image2video").exit_code == 2
     assert call(forbidden, "--output", str(image)).exit_code == 2
+    assert call(forbidden, "--size", "large").exit_code == 2
     assert image.read_bytes() == b"source"
+
+
+def test_edit_size_tier(edit_cli):
+    call, _, _ = edit_cli
+    sent = []
+
+    def serve(request):
+        sent.append(request.content)
+        png = b"\x89PNG\r\n\x1a\n" + bytes(12)
+        return httpx.Response(200, json={"data": [{"b64_json": base64.b64encode(png).decode()}]})
+
+    reply = call(serve, "--size", "720")
+    assert reply.exit_code == 0, reply.output
+    assert b'name="size"\r\n\r\n1280x720\r\n' in sent[0]
 
 
 @pytest.mark.parametrize(

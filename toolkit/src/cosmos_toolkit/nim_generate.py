@@ -3,18 +3,40 @@
 """Native synchronous /v1/infer for Cosmos3 video generation."""
 
 import base64
+import re
 
 from .contracts import ToolkitError
 from .generate_http import check_status, endpoint_headers
 from .outputs import source_file
 
 # Cosmos3 NIM's published resolution keys map to these exact output dimensions.
+# --size takes the same tiers and keys on the OpenAI-compatible backends too.
 _SIZES = {
     "256": ("320x192", "256x256", "192x320", "320x256", "256x320"),
     "480": ("832x480", "640x640", "480x832", "736x544", "544x736"),
     "720": ("1280x720", "960x960", "720x1280", "1104x832", "832x1104"),
 }
 _ASPECTS = ("16_9", "1_1", "9_16", "4_3", "3_4")
+# A bare tier means its 16:9 size, as in the generate-media recipe.
+_PIXELS = {tier: sizes[0] for tier, sizes in _SIZES.items()} | {
+    f"{tier}_{aspect}": pixels
+    for tier, sizes in _SIZES.items()
+    for aspect, pixels in zip(_ASPECTS, sizes, strict=True)
+}
+
+
+def pixels(size):
+    """The WIDTHxHEIGHT an OpenAI-compatible endpoint takes for --size."""
+    if re.fullmatch(r"[1-9][0-9]*x[1-9][0-9]*", size):
+        return size
+    if size in _PIXELS:
+        return _PIXELS[size]
+    raise ToolkitError(
+        "invalid_input",
+        f"Unsupported size: {size}. Use WIDTHxHEIGHT, a tier (256, 480 or 720, 16:9) "
+        "or a tier key such as 256_4_3",
+        2,
+    )
 
 
 def video_resolution(size):

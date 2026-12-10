@@ -182,6 +182,32 @@ def test_backend_guards(t2i_cli, tmp_path, action, backend, message):
     assert output.read_bytes() == b"previous"
 
 
+@pytest.mark.parametrize(
+    ("size", "sent"), [("256_1_1", "256x256"), ("480", "832x480"), ("1024x1024", "1024x1024")]
+)
+def test_openai_size_tiers(t2i_cli, size, sent):
+    call, _ = t2i_cli
+    sizes = []
+
+    def serve(request):
+        sizes.append(json.loads(request.content)["size"])
+        return httpx.Response(200, json={"data": [{"b64_json": b64(PNG)}]})
+
+    extra = ["--endpoint", "https://model.example/v1", "--model", "edge", "--size", size]
+    reply = call(serve, *extra)
+    assert reply.exit_code == 0, reply.output
+    assert sizes == [sent]
+
+
+def test_openai_unsupported_size(t2i_cli):
+    call, output = t2i_cli
+    extra = ["--endpoint", "https://model.example/v1", "--model", "edge", "--size", "720_16_10"]
+    reply = call(forbidden, *extra)
+    assert reply.exit_code == 2, reply.output
+    assert "Unsupported size: 720_16_10" in json.loads(reply.stdout)["error"]["message"]
+    assert output.read_bytes() == b"previous"
+
+
 def test_nim_unsupported_size(t2i_cli):
     call, output = t2i_cli
     extra = ["--backend", "nim", "--endpoint", "https://generator.test/v1/infer", "--size", "1x1"]

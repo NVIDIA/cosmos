@@ -10,16 +10,21 @@ from pydantic import Field, PositiveInt
 
 from .contracts import Empty, ToolkitError
 from .generate_http import check_status, openai_url
+from .nim_generate import pixels
 
 GUIDANCE = "Classifier-free guidance scale"
 FLOW_SHIFT = "Flow-matching timestep shift (not a TensorRT-LLM request field)"
+SIZE = (
+    "WIDTHxHEIGHT, or a Cosmos3 tier: 256, 480 or 720 (16:9), or a tier key such as "
+    "256_4_3 (16_9, 1_1, 9_16, 4_3, 3_4); nim takes only the tiers' sizes"
+)
 
 
 class EditImage(Empty):
     image: str = Field(min_length=1)
     prompt: str = Field(min_length=1)
     output: Path | None = None
-    size: str | None = None
+    size: str | None = Field(None, description=SIZE)
     seed: int | None = None
     num_inference_steps: PositiveInt | None = None
 
@@ -27,7 +32,7 @@ class EditImage(Empty):
 class TextToImage(Empty):
     prompt: str = Field(min_length=1)
     output: Path | None = None
-    size: str | None = None
+    size: str | None = Field(None, description=SIZE)
     seed: int | None = None
     num_inference_steps: PositiveInt | None = None
     guidance_scale: float | None = Field(None, allow_inf_nan=False, description=GUIDANCE)
@@ -76,6 +81,8 @@ async def edited_bytes(data):
 async def edit_response(ctx, client, settings, path, inputs):
     fields = inputs.model_dump(exclude={"image", "output"}, exclude_none=True)
     fields.update(model=settings.model, response_format="b64_json", n=1)
+    if inputs.size:
+        fields["size"] = pixels(inputs.size)
     with path.open("rb") as stream:
         ctx.backend_request()
         response = await client.post(
@@ -88,6 +95,8 @@ async def edit_response(ctx, client, settings, path, inputs):
 async def generation_response(ctx, client, settings, inputs):
     body = inputs.model_dump(exclude={"output"}, exclude_none=True)
     body.update(model=settings.model, response_format="b64_json", n=1)
+    if inputs.size:
+        body["size"] = pixels(inputs.size)
     if settings.backend == "trtllm.images.generations":
         # TensorRT-LLM runs video mode on this route unless output_type selects its image path.
         body = TRTLLM_IMAGE | body
