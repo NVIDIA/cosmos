@@ -87,8 +87,7 @@ Maintainer notes (not rendered):
 
 | Recipe | Industry | GPU budget |
 | --- | :-: | :-: |
-| **[Quantization][quantization]**<br><sub>FP8 export: Edge/Nano/Super video and Super base/4-step images; NVFP4 export: Nano/Super video</sub> | `ANY` | `S` `M` |
-| **Transfer-Auto FP8**<br><sub>*Coming soon* · Calibrate and export a multiview video/LiDAR checkpoint through native inference</sub> | `AV` |  |
+| **[Quantization][quantization]**<br><sub>FP8 export: Edge/Nano/Super video, Super text-to-image and image-to-video (base/4-step), and Nano Transfer-Auto (multiview video/LiDAR); NVFP4 export: Nano/Super video</sub> | `ANY` | `S` `M` |
 
 ## Evaluation
 
