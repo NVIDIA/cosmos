@@ -48,19 +48,19 @@ Maintainer notes (not rendered):
 | --- | :-: | :-: |
 | **[Generation][gen]**<br><sub>Text-to-image, text-to-video, image-to-video, video-to-video, with optional audio</sub> | `ANY` | `S` `M` |
 | **[Visual Reasoning][reason]**<br><sub>Captioning, VQA, grounding, temporal localization, physical plausibility</sub> | `ANY` `INFRA` | `S` `M` |
-| **[Action Policy][action]**<br><sub>Forward dynamics, inverse dynamics, policy</sub> | `AV` `ROB` | `S` |
+| **[Action][action]**<br><sub>Forward dynamics, inverse dynamics, policy</sub> | `AV` `ROB` | `S` |
 | **[Transfer][transfer]**<br><sub>Spatial controls: edge, blur, depth, segmentation, world-scenario map, multi-control</sub> | `ANY` `AV` | `S` `M` |
-| **[NIM deployment][nim]**<br><sub>Choose a run time (generation/reasoning), run accelerated inference from one container · [support matrix][nim-matrix]</sub> | `ANY` | `S` `M` |
-| **[Habitat augmentation][biotrove]**<br><sub>Turn specimen photographs into field-habitat video with Cosmos3-Nano-Sim-Transfer</sub> | `AG` | `S` |
+| **[NIM deployment][nim]**<br><sub>Deploy Generator or Reasoner from one container image · [support matrix][nim-matrix]</sub> | `ANY` | `S` `M` |
+| **[Habitat augmentation][biotrove]**<br><sub>Generate field-habitat video from specimen segmentation masks with Cosmos3-Nano-Sim-Transfer</sub> | `AG` | `S` |
 
 ## Simulation&nbsp;<a href="#simulation"><img src="assets/brand/badge-new.svg" alt="New"></a>
 
 | Recipe | Industry | GPU budget |
 | --- | :-: | :-: |
-| **[Multi-view multi-sensor driving SDG][transfer-auto]**<br><sub>Fine-tune Cosmos on driving data for multi-view + LiDAR joint generation · [Try example checkpoint][try-transfer-auto]</sub> | `AV` | `L` |
-| **[Autoregressive driving simulation][sim-auto]**<br><sub>Build autoregressive multi-view driving simulator · [Try example checkpoint][try-sim-auto]</sub> | `AV` | `M` |
-| **[Autoregressive bimanual simulation][sim-bimanual]**<br><sub>Build interactive neural simulator for robot policy· [Try example checkpoint][try-bimanual]</sub> | `ROB` | `M` |
-| **[Autoregressive sim-to-real transfer][sim-transfer]**<br><sub>Build autoregressive sim-to-real transfer model · [Try example checkpoint][try-sim-transfer]</sub> | `ROB` | `M` |
+| **[Multi-view multi-sensor driving SDG][transfer-auto]**<br><sub>Fine-tune Nano Transfer-Auto on paired driving data for synchronized multi-camera video with optional LiDAR · [Try example checkpoint][try-transfer-auto]</sub> | `AV` | `L` |
+| **[Autoregressive driving simulation][sim-auto]**<br><sub>Distill Transfer-Auto into a four-step autoregressive multi-camera driving simulator · [Try example checkpoint][try-sim-auto]</sub> | `AV` | `M` |
+| **[Autoregressive bimanual simulation][sim-bimanual]**<br><sub>Train an action-conditioned bimanual video simulator from Cosmos3-Nano · [Try example checkpoint][try-bimanual]</sub> | `ROB` | `M` |
+| **[Autoregressive sim-to-real transfer][sim-transfer]**<br><sub>Train and distill Sim-Transfer for autoregressive RGB video from spatial controls and captions · [Try example checkpoint][try-sim-transfer]</sub> | `ROB` | `M` |
 | **[Robot failure generation][failuregen]**<br><sub>Generate and review candidate YAM bimanual failure videos from transferred actions</sub> | `ROB` | `M` |
 | **Surgical simulation**<br><sub>*Coming soon* · Post-train Cosmos-H forward dynamics on SutureBot and evaluate held-out clips</sub> | `MED` | `M` |
 
@@ -68,12 +68,12 @@ Maintainer notes (not rendered):
 
 | Recipe | Industry | GPU budget |
 | --- | :-: | :-: |
-| **[Generation][ft-gen]**<br><sub>Post-train with your captioned video: full SFT or LoRA</sub> | `ANY` | `M` |
+| **[Generation][ft-gen]**<br><sub>Full SFT for Edge/Nano or LoRA for Super on captioned video</sub> | `ANY` | `M` |
 | **[Reasoning][ft-reason]**<br><sub>Alignment SFT and physical-plausibility SFT</sub> | `ANY` | `M` |
 | **[Action policy][ft-policy]**<br><sub>Post-train a policy, then evaluate it closed-loop: DROID, LIBERO, RoboCasa</sub> | `ROB` | `L` `XL` |
 | **[Forward dynamics][ft-fd]**<br><sub>Post-train a forward-dynamics model on DROID</sub> | `ROB` | `M` |
 | **[Vineyard LoRA][bonsai-vineyard]**<br><sub>Post-train on Bonsai vineyard video; compare base and tuned generation with image, depth or segmentation inputs</sub> | `AG` | `S` `M` |
-| **[Robot-video question answering][robovqa-sft]**<br><sub>Fine-tune Qwen3-VL-8B on RoboVQA with Cosmos Framework; score before and after</sub> | `ROB` | `M` |
+| **[Robot-video question answering][robovqa-sft]**<br><sub>Full SFT of Qwen3-VL-8B on RoboVQA with Cosmos Framework; score before and after</sub> | `ROB` | `M` |
 | **[Reasoner AutoML][automl]**<br><sub>Search SFT hyperparameters or optimize prompts against a fixed checkpoint</sub> | `ANY` | `M` |
 | **[Worker safety][worker-safety]**<br><sub>Post-train the Cosmos3-Edge reasoner on iSafetyBench with full SFT or LoRA; classify industrial hazards</sub> | `MFG` | `S` |
 
@@ -81,7 +81,7 @@ Maintainer notes (not rendered):
 
 | Recipe | Industry | GPU budget |
 | --- | :-: | :-: |
-| **[4-step students][distill]**<br><sub>4-step distillation guide, text-to-image, image-to-video</sub> | `ANY` | `L` |
+| **[4-step students][distill]**<br><sub>Six-iteration DMD2 training smoke runs for Super text-to-image and image-to-video 4-step students</sub> | `ANY` | `L` |
 
 ## Quantization
 
@@ -94,7 +94,7 @@ Maintainer notes (not rendered):
 | Benchmarks | Industry | GPU budget |
 | --- | :-: | :-: |
 | **Generation**<br><sub>[PAI-Bench-G][paibench-g] video · [PAI-Bench-C][paibench-c] controlled video · [PhysicsIQ][physics-iq] physics · [UniGenBench][unigenbench] images · [RBench][rbench] robotics</sub> | `ANY` `ROB` | `M` |
-| **Reasoning**<br><sub>[TAR & VANTAGE][vlmevalkit] with VLMEvalKit, on any OpenAI-compatible endpoint</sub> | `INFRA` | `S` |
+| **Reasoning**<br><sub>[TAR & VANTAGE][vlmevalkit] reference configs for VLMEvalKit and a compatible endpoint; datasets not yet public</sub> | `INFRA` | `S` |
 
 ---
 
