@@ -331,3 +331,20 @@ def test_json_shaped_secret_survives_restore(
     assert job.result == {"text": "accepted"}
     assert value not in json.dumps(job.input)
 
+
+def test_detached_runner_acknowledges_before_slow_plugin_import(disk, runtime, invoke, monkeypatch):
+    from cosmos_toolkit.discovery import resolve
+
+    path = disk / "__init__.py"
+    path.write_text(
+        'import os,time\nif os.environ.get("COSMOS_SLOW_IMPORT") == "1": time.sleep(6)\n'
+        + path.read_text()
+    )
+    resolve(runtime, "echo")
+    monkeypatch.setenv("COSMOS_SLOW_IMPORT", "1")
+    started = time.monotonic()
+    response = payload(invoke("echo", "--text", "cold", "--async"))
+    assert time.monotonic() - started < 5
+    job = wait_terminal(runtime.jobstore, response["job"]["job_id"])
+    assert job.status == "completed"
+    assert job.result == {"text": "cold"}

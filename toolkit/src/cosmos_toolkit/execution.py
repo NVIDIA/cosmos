@@ -67,12 +67,18 @@ class Execution:
 
 
 async def run_job(
-    runtime: Runtime, job: Job, tool: Tool, action: Action, *, resume: bool = False
+    runtime: Runtime,
+    job: Job,
+    tool: Tool,
+    action: Action,
+    *,
+    resume: bool = False,
+    claimed: bool = False,
 ) -> Job:
     from .dispatch import public
 
     store = runtime.jobstore
-    if not store.claim(job.job_id, job.attempt):
+    if not claimed and not store.claim(job.job_id, job.attempt):
         return store.get(job.job_id)
     job = store.get(job.job_id)
     trace = Trace(runtime.home, job)
