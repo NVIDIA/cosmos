@@ -40,9 +40,11 @@ Its description identifies Cosmos use cases; its body guides agents to discover
 tools, parameters and guide topics as needed through the CLI. Detailed usage stays
 in the plugin system.
 
-Run `uv run --project toolkit cosmos setup --source "$PWD/toolkit"` to install a
+After publishing the release, `uvx --from 'cosmos-toolkit==0.1.0' cosmos setup` installs a
 persistent CLI and register its packaged skill with detected Codex and Claude Code
 installations. Use `--host` to limit registration. No manual file copying is needed.
+For a checkout, use `uv run --project toolkit cosmos setup --source "$PWD/toolkit"`.
+Setup sends inference only with `--probe` and reports scoped permissions.
 The harness must have the reported executable on PATH; start a new conversation
 after registration. [Setup and local deployment guidance](docs/agent-integration.md#one-setup-command).
 

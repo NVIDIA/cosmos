@@ -32,6 +32,7 @@ def register(runtime: Runtime, hosts: list[str], home: Path) -> list[dict[str, A
         source = Path(__file__).resolve().parents[2] / "skills" / "cosmos"
     registrations = []
     changed: list[tuple[Path, str | None]] = []
+    permission_changes: dict[Path, str | None] = {}
     manifest = runtime.home / "setup.json"
     with runtime.locked():
         try:
@@ -63,6 +64,9 @@ def register(runtime: Runtime, hosts: list[str], home: Path) -> list[dict[str, A
                     finally:
                         temporary.unlink(missing_ok=True)
                     changed.append((target, old))
+                from .permissions import configure
+
+                permissions = configure(runtime, host, home, permission_changes)
                 owned[str(target)] = str(source)
                 registrations.append(
                     {
@@ -71,7 +75,7 @@ def register(runtime: Runtime, hosts: list[str], home: Path) -> list[dict[str, A
                         "source": str(source),
                         "reload": "Start a new conversation to discover the skill",
                         "transport": "cli",
-                        "permissions_written": [],
+                        "permissions_written": permissions,
                     }
                 )
             atomic_write(manifest, json.dumps(owned, indent=2) + "\n")
@@ -80,13 +84,18 @@ def register(runtime: Runtime, hosts: list[str], home: Path) -> list[dict[str, A
                 target.unlink(missing_ok=True)
                 if old is not None:
                     target.symlink_to(old, target_is_directory=True)
+            for path, previous_text in permission_changes.items():
+                if previous_text is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    atomic_write(path, previous_text)
             if previous:
                 atomic_write(manifest, json.dumps(previous, indent=2) + "\n")
             raise
     return registrations
 
 
-async def probe_tools(runtime: Runtime) -> list[dict[str, Any]]:
+async def check_tools(runtime: Runtime, *, probe: bool = False) -> list[dict[str, Any]]:
     from .discovery import discover, resolve
     from .readiness import check
 
@@ -95,7 +104,7 @@ async def probe_tools(runtime: Runtime) -> list[dict[str, Any]]:
     for name in names:
         try:
             tool = resolve(runtime, name)
-            results.append(await check(runtime, tool, probe=True))
+            results.append(await check(runtime, tool, probe=probe))
         except ToolkitError as exc:
             results.append(
                 {
@@ -121,6 +130,11 @@ def setup_command() -> click.Command:
     @click.option(
         "--source", help="Explicit trusted package path/URL/spec for persistent uv installation"
     )
+    @click.option(
+        "--probe",
+        is_flag=True,
+        help="Authorize a small end-to-end inference probe on each installed tool",
+    )
     @click.option("--no-install", is_flag=True, help="Use an already persistent CLI environment")
     @click.option(
         "--local", "local_models", is_flag=True, help="Show Framework local-deployment handoff"
@@ -131,20 +145,14 @@ def setup_command() -> click.Command:
         host: tuple[str, ...],
         source: str | None,
         no_install: bool,
+        probe: bool,
         local_models: bool,
     ) -> None:
         """Register Cosmos with installed harnesses, then hand off to agent onboarding."""
         from .cli import emit
 
         if not no_install:
-            # Requiring provenance avoids installing unrelated packages or guessing a release name.
-            if not source:
-                raise ToolkitError(
-                    "configuration",
-                    "Use --source with a trusted package path or pinned release; "
-                    "or --no-install for an already persistent environment",
-                    3,
-                )
+            source = source or f"cosmos-toolkit=={__version__}"
             uv = shutil.which("uv")
             if not uv:
                 raise ToolkitError("configuration", "Install uv, then rerun setup", 3)
@@ -164,6 +172,8 @@ def setup_command() -> click.Command:
                     args.extend(["--host", name])
                 if local_models:
                     args.append("--local")
+                if probe:
+                    args.append("--probe")
                 result = subprocess.run(args, check=False)
                 if result.returncode:
                     raise click.exceptions.Exit(result.returncode)
@@ -186,7 +196,7 @@ def setup_command() -> click.Command:
                 3,
             )
         registrations = register(runtime, list(dict.fromkeys(hosts)), home)
-        readiness = asyncio.run(probe_tools(runtime))
+        readiness = asyncio.run(check_tools(runtime, probe=probe))
         cli_path = str(Path(sys.executable).with_name("cosmos"))
         result = {
             "version": __version__,
@@ -202,6 +212,15 @@ def setup_command() -> click.Command:
             "discover installed tools, check and probe the selected tool, then run the first task",
             "path_action": "Ensure the executable directory is on the harness PATH",
         }
-        emit({"ok": True, "result": result})
+        blocked = bool(readiness) and not result["ready"]
+        response = {"ok": not blocked, "result": result}
+        if blocked:
+            response["error"] = {
+                "code": "configuration",
+                "message": "Harness registered; tool readiness is blocked",
+            }
+        emit(response)
+        if blocked:
+            raise click.exceptions.Exit(3)
 
     return setup

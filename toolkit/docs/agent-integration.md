@@ -10,30 +10,34 @@ CUDA or model download is needed to install the toolkit.
 
 ## One setup command
 
-From this checkout, install a persistent CLI and register the packaged onboarding
-skill with detected Codex and Claude Code installations:
+The release entry point installs and registers one pinned version:
 
 ```bash
-uv run --project toolkit cosmos setup --source "$PWD/toolkit"
+uvx --from 'cosmos-toolkit==0.1.0' cosmos setup
 ```
 
-Use `--host codex` or `--host claude-code` to limit registration. An already
-persistent CLI can use `cosmos setup --no-install`. Setup uses `uv tool install`
-for the persistent environment and then invokes that environment's CLI to
-register its own packaged skill. It does not link to an ephemeral `uvx` cache.
-Ensure the reported executable directory is on the harness process's PATH.
+This command requires publication of that release; the PR does not publish to
+PyPI. `setup` installs `cosmos-toolkit==<its-own-version>` into a persistent
+`uv tool` environment, then runs that installed CLI to register the packaged skill.
+The distribution is `cosmos-toolkit`, not the unrelated package named `cosmos`.
+For development, an explicit trusted source can override the release source:
+`uv run --project toolkit cosmos setup --source "$PWD/toolkit"`.
 
-For a release, pass a trusted, version-pinned wheel/package source with `--source`.
-The distribution is `cosmos-toolkit`; the command is `cosmos`. Do not install the
-unrelated PyPI distribution named `cosmos`. This branch does not establish PyPI
-ownership or advertise a published release.
+Use `--host codex` or `--host claude-code` to limit registration. An already
+persistent CLI can use `cosmos setup --no-install`. Ensure the reported executable
+directory is on the harness PATH, then start a new conversation.
 
 Setup registers a symlink to the installed package's skill under
 `~/.agents/skills/cosmos` (Codex) or `~/.claude/skills/cosmos` (Claude Code).
 The skill ships in wheels and source distributions. Reruns add no duplicates;
 existing user skills and unrelated harness settings are preserved. A failed
 registration rolls back links created by that attempt. Ownership is recorded in
-`COSMOS_HOME/setup.json`. No permission policy is widened. Restart the harness or
+`COSMOS_HOME/setup.json`. Setup writes a command-prefix rule under `~/.codex/rules/cosmos.rules`, or merges
+`Bash(cosmos:*)` and a scoped media-read entry into Claude Code's user settings.
+It preserves unrelated entries, reports every permission, and rolls back its
+writes when registration fails. Codex media access and endpoint network access
+are reported with `applied: false` and instructions for the active sandbox/provider
+policy. Setup never substitutes unrestricted network access for those grants. Restart the harness or
 start a new conversation to discover the skill.
 
 The integration uses **CLI transport**: setup does not claim to install an MCP
@@ -41,7 +45,8 @@ server. Hermes, OpenHands and DeepSeek registration interfaces are not qualified
 Codex CLI and desktop discovery still require acceptance in the target releases.
 Codex skill directories follow the [official skill installation reference](https://developers.openai.com/api/reference/cli).
 
-Setup probes installed plugin tools and reports readiness per tool. It keeps
+Setup checks installed plugin tools without sending inference. Add `--probe` to
+explicitly authorize a small end-to-end request for each installed tool. It keeps
 registration success separate from operational `ready`: an installation with no
 model tools is not ready to execute model inference. Plugins implement `check`
 and `probe`; an absent probe is an explicit blocker. The optional guide plugin is

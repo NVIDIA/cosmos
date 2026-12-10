@@ -19,6 +19,9 @@ Keep arguments in argv arrays; serialize user content into one `--json` argument
    Missing capabilities require a plugin; a recipe is not automatically a CLI tool.
 2. Run `cosmos <tool> --check`. Read its blockers and next actions. Run
    `cosmos <tool> --probe` only when the user has authorized a small inference call.
+   Setup uses check only by default; `cosmos setup --probe` authorizes probes on
+   every installed tool. Review any permissions reported with `applied: false` and
+   apply those scoped media/network grants through the harness/provider policy.
    A successful configuration check alone does not prove inference works.
 3. For local model deployment, follow the selected recipe in
    https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md
