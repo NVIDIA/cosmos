@@ -71,7 +71,7 @@ max_pixels=1280 * 28 * 28,
 
 ## Step 2. Evaluation
 
-**New!!!**  We integrated a new config system to enable more flexible evaluation settings. Check the [Document](/docs/en/ConfigSystem.md) or run `python run.py --help` for more details 🔥🔥🔥
+**New!!!**  We integrated a new config system to enable more flexible evaluation settings. Check the [Document](ConfigSystem.md) or run `python run.py --help` for more details 🔥🔥🔥
 
 We use `run.py` for evaluation. To use the script, you can use `$VLMEvalKit/run.py` or create a soft-link of the script (to use the script anywhere):
 
@@ -233,4 +233,4 @@ CUDA_VISIBLE_DEVICES=1,2,3 torchrun --nproc-per-node=3 run.py --data HallusionBe
 
 ### Using LMDeploy to Accelerate Evaluation and Inference
 
-You can refer this [doc](/docs/en/EvalByLMDeploy.md)
+You can refer this [doc](EvalByLMDeploy.md)
