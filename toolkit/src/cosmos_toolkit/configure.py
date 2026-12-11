@@ -280,7 +280,7 @@ def summary(runtime: Runtime, tool: str) -> str | None:
 def configure_command() -> click.Command:
     @click.command("configure")
     @click.option(
-        "--base-url",
+        "--endpoint",
         "url",
         required=True,
         help="The server's /v1 base URL, or one function's full route URL",
@@ -294,7 +294,7 @@ def configure_command() -> click.Command:
         """Bind a server's functions in config.yaml.
 
         Reads only the server's metadata routes, never inference: its models, version and
-        routes. --base-url takes its /v1 base URL, or one function's full route URL.
+        routes. --endpoint takes its /v1 base URL, or one function's full route URL.
         """
         from .cli import emit
 

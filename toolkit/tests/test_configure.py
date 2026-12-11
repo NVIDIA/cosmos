@@ -99,7 +99,7 @@ def mock(monkeypatch, spec, seen=None, prefix=""):
 
 
 def configure(invoke, url, *args):
-    reply = invoke("configure", "--base-url", url, *args)
+    reply = invoke("configure", "--endpoint", url, *args)
     return reply.exit_code, json.loads(reply.output)
 
 
@@ -500,17 +500,8 @@ def test_naming_without_a_route_list_and_by_owned_by(invoke, monkeypatch):
     )
 
 
-def test_base_url_names_an_endpoint_only_on_the_tools_configure_binds(disk, invoke):
-    # A plugin's own base_url input keeps its flag.
-    module = disk / "__init__.py"
-    source = module.read_text().replace(
-        'prefix: str = ""', 'prefix: str = ""\n    endpoint: str = ""'
-    )
-    source = source.replace("    text: str\n", "    text: str\n    base_url: str = ''\n")
-    source = source.replace(
-        "settings.prefix + inputs.text * inputs.count", "settings.endpoint + '|' + inputs.base_url"
-    )
-    module.write_text(source)
-    reply = invoke("echo", "--text", "x", "--base-url", "b", "--endpoint", "e")
-    assert reply.exit_code == 0, reply.output
-    assert json.loads(reply.stdout)["result"]["text"] == "e|b"
+def test_endpoint_is_the_only_url_flag(invoke):
+    # --endpoint names a server everywhere; there is no --base-url.
+    for args in (("configure",), ("vlm", "--check"), ("generate", "text2image", "--check")):
+        reply = invoke(*args, "--base-url", "http://h:8000/v1")
+        assert reply.exit_code == 2 and "--base-url" in reply.output, (args, reply.output)

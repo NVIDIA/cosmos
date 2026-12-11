@@ -23,7 +23,7 @@ def _step(runtime: Runtime, tool: Tool, code: str) -> str:
     env = f"COSMOS_{tool.name}".upper().replace("-", "_")
     fix = "Set them"
     if tool.name in ("generate", "vlm"):  # the tools cosmos configure binds
-        fix = "Run cosmos configure --base-url with the server's URL, or set them"
+        fix = "Run cosmos configure --endpoint with the server's URL, or set them"
     return (
         f"{fix} under settings.{tool.name} in {runtime.config_path} or as {env}_<FIELD>; "
         f"flags and {env}_<FIELD> override the file; see cosmos {tool.name} --help"

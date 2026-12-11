@@ -37,14 +37,14 @@ only reads metadata; it neither installs nor imports plugin code.
 
 ## Configure a server
 
-`cosmos configure --base-url URL` reads what a server says about itself and binds the
+`cosmos configure --endpoint URL` reads what a server says about itself and binds the
 functions it serves in `config.yaml`. It sends no inference: it reads `/v1/models`,
 `/v1/metadata` (a NIM's `model_type`), the version (`/version`, or `/v1/version` on a NIM)
 and the routes in `/openapi.json`.
 
 ```bash
-cosmos configure --base-url http://localhost:8000/v1   # a vLLM reasoner: vlm
-cosmos configure --base-url http://localhost:8001/v1   # vLLM-Omni: the generate actions
+cosmos configure --endpoint http://localhost:8000/v1   # a vLLM reasoner: vlm
+cosmos configure --endpoint http://localhost:8001/v1   # vLLM-Omni: the generate actions
 cosmos --help                                          # what is configured
 cosmos generate --check
 ```
@@ -73,24 +73,24 @@ another server only when its model is known to run it (a Cosmos3 checkpoint that
 server is a NIM, or the model bound there is known not to run it; the others are listed under
 `skipped`. A full route URL binds only the functions that post to it, from any server:
 configure an image-editing deployment beside Cosmos3 with
-`--base-url http://localhost:8002/v1/images/edits`, or a chat model on vLLM-Omni with its
+`--endpoint http://localhost:8002/v1/images/edits`, or a chat model on vLLM-Omni with its
 `/v1/chat/completions` URL. A server other than a NIM that publishes no `/openapi.json` takes
 one full route URL at a time; `/v1/videos/sync` binds `image2video`, `predict` and `transfer`
 at once. The vLLM and vLLM-Omni readings were checked against live servers (vLLM 0.21.0,
 vLLM-Omni 0.31.0); the TensorRT-LLM and NIM ones follow `trtllm-serve`'s source and the Cosmos3
 NIM recipe, untested against live servers.
 
-Calls use the configuration with no discovery. `--backend`, `--endpoint` (on `vlm` and
-`generate`, also `--base-url`) and `--model` override it for one call, as
-`COSMOS_<TOOL>_<FIELD>` does for every call; configure's result names any of those set in the
-environment. A flag that overrides the endpoint keeps the API key in `config.yaml`, which then
-goes to that endpoint. A full route URL is posted to as given, whatever the backend.
+Calls use the configuration with no discovery. `--backend`, `--endpoint` and `--model`
+override it for one call, as `COSMOS_<TOOL>_<FIELD>` does for every call; configure's result
+names any of those set in the environment. No check compares a backend with the routes the
+server serves. A flag that overrides the endpoint keeps the API key in `config.yaml`, which
+then goes to that endpoint. A full route URL is posted to as given, whatever the backend.
 `cosmos <tool> --check` reports each configured function's status: see [Single-turn model
 chat](#single-turn-model-chat).
 
 ## Generate a video
 
-Run `cosmos configure --base-url` with the generator's URL, or set
+Run `cosmos configure --endpoint` with the generator's URL, or set
 `COSMOS_GENERATE_ENDPOINT` to its `/v1` base URL and `COSMOS_GENERATE_MODEL` to its model ID;
 both apply to every generate action, which adds its own route. When required, use
 `COSMOS_GENERATE_API_KEY`.
@@ -253,7 +253,7 @@ string `code` for finer distinctions.
 
 ## Single-turn model chat
 
-Run `cosmos configure --base-url` with the server's URL, or set `COSMOS_VLM_ENDPOINT` to
+Run `cosmos configure --endpoint` with the server's URL, or set `COSMOS_VLM_ENDPOINT` to
 the full chat completions URL and `COSMOS_VLM_MODEL` to the served model ID. An
 authenticated endpoint uses `COSMOS_VLM_API_KEY` or a secret reference in
 `settings.vlm.api_key` in `config.yaml`.

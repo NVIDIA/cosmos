@@ -28,7 +28,7 @@ Keep arguments in argv arrays; serialize user content into one `--json` argument
    Check GPU memory, driver, runtime, model access and disk. Explain downloads and
    launch commands before execution; get opt-in for weights and serving. Do not
    invent image tags or GPU requirements. Hosted endpoints need no local weights.
-4. Bind a running server to `vlm` and `generate` using `cosmos configure --base-url <url>`
+4. Bind a running server to `vlm` and `generate` using `cosmos configure --endpoint <url>`
    (its `/v1` base URL, or one function's full route URL; `--model <id>` when it lists
    several). It reads only metadata routes and writes the functions the server serves
    to `config.yaml`; `cosmos --help` shows them. A base URL can leave actions bound to

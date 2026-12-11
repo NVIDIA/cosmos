@@ -171,7 +171,7 @@ def report(
     file = str(ctx.runtime.config_path)
     env = f"COSMOS_{tool}".upper().replace("-", "_")
     overrides = f"flags and {env}_<FIELD> override the file"
-    configure = "run cosmos configure --base-url with the server's URL; " + overrides
+    configure = "run cosmos configure --endpoint with the server's URL; " + overrides
     # Never report credentials or query parameters.
     url = httpx.URL(str(settings.endpoint)).copy_with(userinfo=b"", query=None, fragment=None)
     blockers = []
@@ -183,7 +183,7 @@ def report(
             {
                 "code": "configuration",
                 "message": f"{url} has no /v1; calls post to it as given",
-                "next_action": f"Run cosmos configure --base-url {base}, or set the endpoint "
+                "next_action": f"Run cosmos configure --endpoint {base}, or set the endpoint "
                 f"in {file} to {base}; " + overrides,
             }
         )
@@ -201,7 +201,7 @@ def report(
             {
                 "code": "auth",
                 "message": f"{info['url']} {verb}",
-                "next_action": f"Run cosmos configure --base-url {url} --api-key-env NAME with "
+                "next_action": f"Run cosmos configure --endpoint {url} --api-key-env NAME with "
                 f'the key in NAME, or set api_key in {file} as {{"env": "NAME"}} or '
                 f'{{"file": "PATH"}}; {env}_API_KEY sets one key for every function',
             }

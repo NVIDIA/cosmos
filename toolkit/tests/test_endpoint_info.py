@@ -173,7 +173,7 @@ def test_vlm_check_reports_the_binding(invoke, monkeypatch, runtime):
 def test_check_drops_credentials(invoke, monkeypatch):
     mock(monkeypatch, vllm())
     endpoint = "http://u:s3cr3t@h:8000/v1?key=t0ken"
-    reply = invoke("vlm", "--check", "--base-url", endpoint, "--model", MODEL)
+    reply = invoke("vlm", "--check", "--endpoint", endpoint, "--model", MODEL)
     assert reply.exit_code == 0, reply.output
     assert "s3cr3t" not in reply.output and "t0ken" not in reply.output
     assert json.loads(reply.output)["result"]["endpoint"] == "http://h:8000/v1"
@@ -200,7 +200,7 @@ def test_vlm_check_blockers(invoke, monkeypatch, tmp_path):
         "http://h:8000 requires an API key",
     )
     assert blocker["next_action"].startswith(
-        "Run cosmos configure --base-url http://h:8000/v1 --api-key-env NAME"
+        "Run cosmos configure --endpoint http://h:8000/v1 --api-key-env NAME"
     )
     assert "set api_key in" in blocker["next_action"]
     assert blocker["next_action"].endswith("COSMOS_VLM_API_KEY sets one key for every function")
@@ -258,7 +258,7 @@ def test_check_blocks_an_endpoint_without_v1(invoke, monkeypatch, endpoint, serv
     assert code == 3 and [b["code"] for b in result["blockers"]] == ["configuration"]
     assert blocker["message"].startswith(endpoint)
     assert blocker["message"].endswith(" has no /v1; calls post to it as given")
-    assert blocker["next_action"].startswith(f"Run cosmos configure --base-url {base}, or set")
+    assert blocker["next_action"].startswith(f"Run cosmos configure --endpoint {base}, or set")
 
 
 def test_check_cannot_vet_a_route_url_without_v1(invoke, monkeypatch):
@@ -273,7 +273,7 @@ def test_missing_settings_name_configure_and_the_config_file(invoke, monkeypatch
     monkeypatch.delenv("COSMOS_VLM_ENDPOINT", raising=False)
     monkeypatch.delenv("COSMOS_VLM_MODEL", raising=False)
     blocker = json.loads(invoke("vlm", "--check").output)["result"]["blockers"][0]
-    assert blocker["next_action"].startswith("Run cosmos configure --base-url")
+    assert blocker["next_action"].startswith("Run cosmos configure --endpoint")
     assert str(tmp_path / "home" / "config.yaml") in blocker["next_action"]
     assert "COSMOS_VLM_<FIELD>" in blocker["next_action"]
 

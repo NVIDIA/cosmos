@@ -72,7 +72,7 @@ inference. It distinguishes secret, authentication, endpoint and model blockers.
 
 Endpoint profiles are connection metadata in `config.yaml` under `endpoints.local`
 or `endpoints.default`. They do not silently override arbitrary plugin settings.
-For the built-in `vlm` and `generate` tools, `cosmos configure --base-url URL` reads
+For the built-in `vlm` and `generate` tools, `cosmos configure --endpoint URL` reads
 the server's metadata routes and binds the functions it serves in their settings. A base
 URL takes an action bound to another server only when its model is known to run it, the
 server is a NIM, or the model bound there is known not to run it; the result lists the
