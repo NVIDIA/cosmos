@@ -74,11 +74,14 @@ server is a NIM, or the model bound there is known not to run it; the others are
 `skipped`. A full route URL binds only the functions that post to it, from any server:
 configure an image-editing deployment beside Cosmos3 with
 `--endpoint http://localhost:8002/v1/images/edits`, or a chat model on vLLM-Omni with its
-`/v1/chat/completions` URL. A server other than a NIM that publishes no `/openapi.json` takes
-one full route URL at a time; `/v1/videos/sync` binds `image2video`, `predict` and `transfer`
-at once. The vLLM and vLLM-Omni readings were checked against live servers (vLLM 0.21.0,
-vLLM-Omni 0.31.0); the TensorRT-LLM and NIM ones follow `trtllm-serve`'s source and the Cosmos3
-NIM recipe, untested against live servers.
+`/v1/chat/completions` URL. For a server other than a NIM, configure reads the POST routes in
+`/openapi.json`: a `/v1` base URL binds, in one run, what the table gives for those routes, less
+what the rules above skip or hold. When `/openapi.json` gives no route list, such a server is
+configured once per route, with that route's full URL; `/v1/videos/sync` binds `image2video`,
+`predict` and `transfer` at once. The table was checked against live servers: vLLM 0.21.0,
+vLLM-Omni 0.31.0, TensorRT-LLM 1.4.0rc4 and the Cosmos3 NIM 2.2.0, except the
+`openai.video.async` fallback, which none of them needed. The rule for actions bound to another
+server was checked with two vLLM-Omni servers.
 
 Calls use the configuration with no discovery. `--backend`, `--endpoint` and `--model`
 override it for one call, as `COSMOS_<TOOL>_<FIELD>` does for every call; configure's result
@@ -118,6 +121,8 @@ For edge or blur, the model derives the control from the source. For WSM, add `-
 
 Set `COSMOS_GENERATE_VIDEO_URL_MODE=reference` to pass HTTPS source URLs to vLLM-Omni via `video_reference`.
 Use `--video-url-mode upload` (default) for client-only URLs. Local files and WSM control clips always upload.
+The video actions upload a source image or video as `input_reference`.
+TensorRT-LLM 1.4.0rc4 logs that field as deprecated in favor of `image_reference` and `video_reference`, though it still used an uploaded `image2video` image.
 
 To edit a local or HTTPS image, configure an editing model and its full
 `/v1/images/edits` endpoint. The action defaults to the image edits protocol.
@@ -303,6 +308,9 @@ cosmos vlm --backend vllm --fps 4 --video assets/demos/mp4/physics_newton_cradle
 
 The `openai` profile uses the endpoint's default sampling rate. The `vllm` and
 `cosmos_reason_nim` profiles send explicit `--fps` as `media_io_kwargs.video.fps`.
+On TensorRT-LLM, configure binds a reasoner with `openai`, which refuses `--fps`. With
+`--backend vllm --fps 2`, TensorRT-LLM 1.4.0rc4 accepted `media_io_kwargs.video.fps` and
+answered; whether it sampled at 2 fps was not checked.
 `requested_fps` records the request. Actual frame count, FPS and timestamps come
 from the backend's `effective` object. Omitted values are null and named in
 `effective.not_reported`. In live tests with both local and HTTPS video, neither vLLM nor
