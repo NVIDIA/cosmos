@@ -31,9 +31,18 @@ temperature=0.6
 
 For video inputs, the notebook uses frame sampling through `extra_body`:
 
+> **Skill note (not in the source):** The corrected sampling options below
+> match the media loader used by [`run_with_vllm.ipynb`](./vllm.md).
+
 ```python
-extra_body={"mm_processor_kwargs": {"fps": 4, "do_sample_frames": True}}
+extra_body={"media_io_kwargs": {"video": {"num_frames": -1, "fps": 4}}}
 ```
+
+For vLLM builds that enforce request-level multimodal trust (including
+vLLM 0.34.0), enable the server's `--trust-request-mm-kwargs` option for
+trusted clients. See [Run with vLLM](./reasoner-readme.md#run-with-vllm) for
+the complete native launch command, version-option check and Docker
+loopback-port guidance.
 
 ### System Prompt
 
