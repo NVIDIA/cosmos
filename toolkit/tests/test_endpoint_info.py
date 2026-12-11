@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: OpenMDW-1.1
-"""--check reads what the endpoint says about itself; jobs record it; Cosmos3 edits are refused."""
+"""--check reports the status of each configured binding; jobs record the server configure found."""
 
 import asyncio
 import base64
@@ -10,52 +10,36 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
-from cosmos_toolkit import endpoint_info
 from cosmos_toolkit.endpoint_info import capabilities, describe
+from cosmos_toolkit.runtime import Config
 
 MODEL = "nvidia/Cosmos3-Nano"
-SNAPSHOT = "/hub/models--nvidia--Cosmos3-Nano/snapshots/" + "a" * 40
 CLIENT = httpx.AsyncClient
 NANO = {"text2image": True, "predict": True, "image2video": True, "transfer": True}
 PNG = base64.b64encode(b"\x89PNG\r\n\x1a\n" + bytes(12)).decode("ascii")
+ACTIONS = ("image-edit", "image2video", "predict", "text2image", "transfer")
+STORED = {
+    "http://h:8000/v1": {
+        "name": "vllm",
+        "version": "0.21.0",
+        "models": {MODEL: {"max_model_len": 262144, "revision": "a" * 40}},
+    }
+}
 
 
-def vllm(models=(MODEL,), root=MODEL, seen=None, routes=None):
-    """A vLLM server: /v1/models with max_model_len, /version, and no NIM metadata."""
+def vllm(models=(MODEL,), seen=None, routes=None):
+    """A vLLM server: /v1/models with max_model_len, and the routes given."""
 
     def serve(request):
         path = request.url.path
         if seen is not None:
             seen.append(path)
         if path == "/v1/models":
-            data = [
-                {"id": m, "owned_by": "vllm", "root": root, "max_model_len": 262144} for m in models
-            ]
+            data = [{"id": m, "owned_by": "vllm", "max_model_len": 262144} for m in models]
             return httpx.Response(200, json={"object": "list", "data": data})
-        if path == "/version":
-            return httpx.Response(200, json={"version": "0.21.0"})
         if routes and path in routes:
             return routes[path](request)
         return httpx.Response(404, json={"detail": "Not Found"})
-
-    return serve
-
-
-def nim(kind="generator", models=(MODEL,), seen=None, owner="system"):
-    """A Cosmos3 NIM: /v1/models, /v1/metadata with its model_type, and /v1/version."""
-    route = "/v1/infer" if kind == "generator" else "/v1/chat/completions"
-    routes = {
-        "/v1/models": {"data": [{"id": m, "owned_by": owner} for m in models]},
-        "/v1/metadata": {"model_type": kind, "inference_endpoint": route},
-        "/v1/version": {"release": "2.2.0", "api": "1.0.0"},
-    }
-
-    def serve(request):
-        if seen is not None:
-            seen.append((request.url.path, request.headers.get("Authorization")))
-        if request.url.path in routes:
-            return httpx.Response(200, json=routes[request.url.path])
-        return httpx.Response(404)
 
     return serve
 
@@ -70,19 +54,6 @@ def under(prefix, serve):
         return serve(httpx.Request(request.method, request.url.copy_with(path=path[len(prefix) :])))
 
     return proxied
-
-
-def models(owner, metadata=None):
-    """A server that lists MODEL as owned_by owner, with /v1/metadata only when given."""
-
-    def serve(request):
-        if request.url.path == "/v1/models":
-            return httpx.Response(200, json={"data": [{"id": MODEL, "owned_by": owner}]})
-        if request.url.path == "/v1/metadata" and metadata is not None:
-            return httpx.Response(200, json=metadata)
-        return httpx.Response(404)
-
-    return serve
 
 
 def chat(request):
@@ -130,67 +101,29 @@ def test_other_models_have_no_known_capabilities(model):
     assert capabilities(model) == {}
 
 
-def test_describe_vllm(monkeypatch):
+def test_describe_reads_only_the_model_list(monkeypatch):
     seen = []
-    mock(monkeypatch, vllm(root=SNAPSHOT, seen=seen))
-    info = asyncio.run(describe("http://h:8000/v1/chat/completions", None, MODEL))
+    mock(monkeypatch, vllm(seen=seen))
+    info = asyncio.run(describe("http://h:8000/v1/chat/completions", SecretStr("k"), MODEL))
     assert info == {
         "url": "http://h:8000",
         "reachable": True,
         "key_rejected": False,
-        "name": "vllm",
-        "version": "0.21.0",
         "model": MODEL,
         "models": [MODEL],
         "served": True,
         "max_model_len": 262144,
-        "revision": "a" * 40,
-        "model_type": None,
     }
-    assert seen == ["/v1/models", "/v1/metadata", "/version"]
+    assert seen == ["/v1/models"]
 
 
-def test_describe_nim(monkeypatch):
-    seen = []
-    mock(monkeypatch, nim(models=("nvidia/cosmos3-generator",), seen=seen))
-    info = asyncio.run(describe("https://nim.test/v1/infer", SecretStr("k"), None))
-    assert (info["name"], info["version"], info["model_type"]) == ("nim", "2.2.0", "generator")
+def test_describe_takes_the_only_model_when_requests_name_none(monkeypatch):
+    mock(monkeypatch, vllm(models=("nvidia/cosmos3-generator",)))
+    info = asyncio.run(describe("https://nim.test/v1/infer", None, None))
     assert (info["model"], info["served"]) == ("nvidia/cosmos3-generator", True)
-    assert "inference_endpoint" not in info  # never reported: it may carry a query string
-    assert [path for path, _ in seen] == ["/v1/models", "/v1/metadata", "/v1/version"]
-    assert {auth for _, auth in seen} == {"Bearer k"}
-
-
-def test_describe_names_the_server_from_its_models(monkeypatch):
-    # Answering /version does not make a server vLLM; the owned_by of its models does.
-    def serve(request):
-        if request.url.path == "/v1/models":
-            return httpx.Response(200, json={"data": [{"id": "m", "owned_by": "tensorrt_llm"}]})
-        if request.url.path == "/version":
-            return httpx.Response(200, json={"version": "1.2.0"})
-        return httpx.Response(404)
-
-    mock(monkeypatch, serve)
-    info = asyncio.run(describe("http://h:8000/v1", None, "m"))
-    assert (info["name"], info["version"]) == ("tensorrt_llm", "1.2.0")
-
-
-def test_describe_names_a_nim_from_its_metadata(monkeypatch):
-    # A NIM whose models say owned_by vllm is still a NIM: /v1/metadata decides.
-    mock(monkeypatch, nim(owner="vllm"))
-    info = asyncio.run(describe("http://h:8000/v1", None, None))
-    assert (info["name"], info["model_type"], info["version"]) == ("nim", "generator", "2.2.0")
-
-
-def test_describe_keeps_what_earlier_routes_said(monkeypatch):
-    def serve(request):
-        if request.url.path == "/v1/models":
-            return httpx.Response(200, json={"data": [{"id": "other", "owned_by": "vllm"}]})
-        raise httpx.ReadTimeout("slow", request=request)
-
-    mock(monkeypatch, serve)
-    info = asyncio.run(describe("http://h:8000/v1", None, MODEL))
-    assert (info["models"], info["served"], info["version"]) == (["other"], False, None)
+    mock(monkeypatch, vllm(models=("a", "b")))
+    info = asyncio.run(describe("https://nim.test/v1/infer", None, None))
+    assert (info["model"], info["served"]) == (None, None)
 
 
 def test_describe_unreachable_and_credentials(monkeypatch):
@@ -199,51 +132,55 @@ def test_describe_unreachable_and_credentials(monkeypatch):
 
     mock(monkeypatch, refuse)
     info = asyncio.run(describe("https://user:pw@h.test/v1", None, MODEL))
-    assert info["reachable"] is False and info["name"] is None
-    assert info["url"] == "https://h.test"
+    assert info["reachable"] is False and info["url"] == "https://h.test"
 
 
-def test_vlm_check_reports_server_and_config(invoke, monkeypatch, tmp_path):
-    mock(monkeypatch, vllm())
+def test_vlm_check_reports_the_binding(invoke, monkeypatch, runtime):
+    seen = []
+    mock(monkeypatch, vllm(seen=seen))
     args = ["vlm", "--check", "--endpoint", "http://h:8000/v1", "--model", MODEL]
     code, result = check(invoke, *args)
-    assert code == 0
-    server = result["server"]
-    assert (server["name"], server["version"], server["max_model_len"]) == (
-        "vllm",
-        "0.21.0",
-        262144,
-    )
+    assert code == 0 and seen == ["/v1/models"]
     assert result["capabilities"] == {"fps": False}
-    assert result["backend"]["configured"] is False
-    assert "settings.vlm.backend to vllm" in result["backend"]["advice"]
-    assert result["config"]["file"] == str(tmp_path / "home" / "config.json")
-    block = {"endpoint": "http://h:8000/v1", "model": MODEL, "backend": "vllm"}
-    assert result["config"]["block"] == {"settings": {"vlm": block}}
+    assert (result["endpoint"], result["model"], result["backend"]) == (
+        "http://h:8000/v1",
+        MODEL,
+        "openai",
+    )
+    server = result["server"]
+    assert (server["reachable"], server["served"], server["max_model_len"]) == (True, True, 262144)
+    assert (server["name"], server["version"]) == (None, None)  # configure never saw it
+    assert not {"advice", "config", "functions"} & set(result)
 
-    chosen = json.loads(invoke(*args, "--backend", "vllm").output)["result"]
-    assert chosen["capabilities"] == {"fps": True} and "advice" not in chosen["backend"]
+    # The server configure stored is reported as stored; the check reads no more routes.
+    runtime.save(Config(servers=STORED))
+    code, result = check(invoke, *args, "--backend", "vllm")
+    assert (result["server"]["name"], result["server"]["version"]) == ("vllm", "0.21.0")
+    assert result["capabilities"] == {"fps": True} and seen == ["/v1/models"] * 2
     human = invoke(*args, "--human").output
     assert "max model len: 262144" in human and "version: 0.21.0" in human
 
 
-def test_check_block_drops_credentials(invoke, monkeypatch):
+def test_check_drops_credentials(invoke, monkeypatch):
     mock(monkeypatch, vllm())
     endpoint = "http://u:s3cr3t@h:8000/v1?key=t0ken"
-    reply = invoke("vlm", "--check", "--endpoint", endpoint, "--model", MODEL)
+    reply = invoke("vlm", "--check", "--base-url", endpoint, "--model", MODEL)
     assert reply.exit_code == 0, reply.output
     assert "s3cr3t" not in reply.output and "t0ken" not in reply.output
-    block = json.loads(reply.output)["result"]["config"]["block"]["settings"]["vlm"]
-    assert block["endpoint"] == "http://h:8000/v1"
+    assert json.loads(reply.output)["result"]["endpoint"] == "http://h:8000/v1"
 
 
-def test_vlm_check_blockers(invoke, monkeypatch):
+def test_vlm_check_blockers(invoke, monkeypatch, tmp_path):
     args = ["vlm", "--check", "--endpoint", "http://h:8000/v1", "--model", MODEL]
     mock(monkeypatch, vllm(models=("other/model",)))
     code, result = check(invoke, *args)
     blocker = result["blockers"][0]
     assert (code, blocker["code"]) == (3, "configuration")
-    assert "one of: other/model; flags and COSMOS_VLM_<FIELD> override" in blocker["next_action"]
+    file = tmp_path / "home" / "config.yaml"
+    assert blocker["next_action"] == (
+        f"Set the model in {file} to one of: other/model; flags and COSMOS_VLM_<FIELD> "
+        "override the file"
+    )
 
     mock(monkeypatch, lambda request: httpx.Response(401))
     code, result = check(invoke, *args)
@@ -265,7 +202,9 @@ def test_vlm_check_blockers(invoke, monkeypatch):
 
     mock(monkeypatch, refuse)
     code, result = check(invoke, *args)
-    assert (code, result["blockers"][0]["code"]) == (3, "unreachable")
+    blocker = result["blockers"][0]
+    assert (code, blocker["code"]) == (3, "unreachable")
+    assert blocker["next_action"].startswith("Start the server, or run cosmos configure")
 
 
 def timeout(request):
@@ -307,8 +246,7 @@ def test_check_blocks_an_endpoint_without_v1(invoke, monkeypatch, endpoint, serv
     assert code == 3 and [b["code"] for b in result["blockers"]] == ["configuration"]
     assert blocker["message"].startswith(endpoint)
     assert blocker["message"].endswith(" has no /v1; calls post to it as given")
-    assert f"to its /v1 base, {base}; flags" in blocker["next_action"]
-    assert result["config"]["block"]["settings"]["vlm"]["endpoint"] == base
+    assert blocker["next_action"].startswith(f"Run cosmos configure --base-url {base}, or set")
 
 
 def test_check_cannot_vet_a_route_url_without_v1(invoke, monkeypatch):
@@ -317,125 +255,57 @@ def test_check_cannot_vet_a_route_url_without_v1(invoke, monkeypatch):
     args = ["vlm", "--check", "--endpoint", "http://h:8000/fn/chat", "--model", MODEL]
     code, result = check(invoke, *args)
     assert (code, [b["code"] for b in result["blockers"]]) == (3, ["backend_error"])
-    assert result["config"]["block"]["settings"]["vlm"]["endpoint"] == "http://h:8000/fn/chat"
 
 
-def test_missing_settings_name_the_config_file(invoke, monkeypatch, tmp_path):
+def test_missing_settings_name_configure_and_the_config_file(invoke, monkeypatch, tmp_path):
     monkeypatch.delenv("COSMOS_VLM_ENDPOINT", raising=False)
     monkeypatch.delenv("COSMOS_VLM_MODEL", raising=False)
     blocker = json.loads(invoke("vlm", "--check").output)["result"]["blockers"][0]
-    assert str(tmp_path / "home" / "config.json") in blocker["next_action"]
+    assert blocker["next_action"].startswith("Run cosmos configure --base-url")
+    assert str(tmp_path / "home" / "config.yaml") in blocker["next_action"]
     assert "COSMOS_VLM_<FIELD>" in blocker["next_action"]
 
 
-def test_generate_check_lists_capabilities(invoke, monkeypatch):
-    mock(monkeypatch, vllm())
+def test_generate_check_reports_each_action(invoke, monkeypatch):
+    # Settings for the whole tool bind every action to the same endpoint: one request.
+    seen = []
+    mock(monkeypatch, vllm(seen=seen))
     monkeypatch.setenv("COSMOS_GENERATE_ENDPOINT", "http://h:8001/v1")
     monkeypatch.setenv("COSMOS_GENERATE_MODEL", MODEL)
     code, result = check(invoke, "generate", "--check")
-    assert code == 0
-    assert result["capabilities"] == NANO | {"image-edit": False}
-    assert "docs/reference/models.md" in result["capability_source"]
-    assert result["server"]["name"] == "vllm" and "advice" not in result["backend"]
+    assert (code, result["blockers"], seen) == (0, [], ["/v1/models"])
+    assert result["capabilities"] == dict.fromkeys(ACTIONS, True)
+    assert set(result["functions"]) == set(ACTIONS)
+    assert result["functions"]["text2image"]["backend"] is None
 
 
-@pytest.mark.parametrize("endpoint", ["http://h:8000/v1", "http://h:8000/v1/videos/sync"])
-def test_generate_check_on_a_nim(invoke, monkeypatch, endpoint):
-    # With no backend set, suggest nim at the configured URL's /v1 base, where it adds /infer.
-    mock(monkeypatch, nim())
-    monkeypatch.setenv("COSMOS_GENERATE_ENDPOINT", endpoint)
-    monkeypatch.setenv("COSMOS_GENERATE_MODEL", MODEL)
-    code, result = check(invoke, "generate", "--check")
-    assert code == 0
-    block = {"endpoint": "http://h:8000/v1", "model": MODEL, "backend": "nim"}
-    assert result["config"]["block"] == {"settings": {"generate": block}}
-    advice = result["backend"]["advice"]
-    assert "backend to nim and settings.generate.endpoint to http://h:8000/v1 in" in advice
-
-    # The nim backend names no model, so a NIM that lists others is still ready.
-    mock(monkeypatch, nim(models=("a", "b")))
-    monkeypatch.setenv("COSMOS_GENERATE_BACKEND", "nim")
-    code, result = check(invoke, "generate", "--check")
-    assert (code, result["blockers"], result["server"]["served"]) == (0, [], None)
-
-
-def test_other_metadata_is_not_a_nim(invoke, monkeypatch):
-    # Only a model_type makes /v1/metadata a NIM's; an LLM NIM-style answer suggests nothing.
+def test_generate_check_reports_configured_actions(invoke, monkeypatch, runtime):
+    # Actions bound to two servers: each is checked once, and a down server blocks only its own.
     def serve(request):
-        if request.url.path == "/v1/models":
-            return httpx.Response(200, json={"data": [{"id": MODEL, "owned_by": "system"}]})
-        if request.url.path == "/v1/metadata":
-            return httpx.Response(200, json={"modelInfo": [{"modelUrl": "ngc://x"}]})
-        return httpx.Response(404)
+        if request.url.host == "down":
+            raise httpx.ConnectError("refused", request=request)
+        return vllm()(request)
 
     mock(monkeypatch, serve)
-    monkeypatch.setenv("COSMOS_GENERATE_ENDPOINT", "http://h:8000/v1")
-    monkeypatch.setenv("COSMOS_GENERATE_MODEL", MODEL)
+    video = {"endpoint": "http://h:8001/v1", "model": MODEL, "backend": "openai.video.sync"}
+    edit = {"endpoint": "http://down:8002/v1", "model": "q", "backend": "openai.images.edits"}
+    actions = dict.fromkeys(("image2video", "predict"), video) | {"image-edit": edit}
+    runtime.save(Config(settings={"generate": {"actions": actions}}))
     code, result = check(invoke, "generate", "--check")
-    assert (code, result["server"]["name"], result["server"]["model_type"]) == (0, "system", None)
-    assert "advice" not in result["backend"]
+    assert code == 3 and [b["code"] for b in result["blockers"]] == ["unreachable"]
+    assert result["capabilities"] == {"image2video": True, "predict": True, "image-edit": False}
+    assert result["functions"]["predict"]["backend"] == "openai.video.sync"
+    assert result["functions"]["image-edit"]["server"]["reachable"] is False
+
+    # One action's check reads only that action's binding; flags override it.
+    code, result = check(invoke, "generate", "predict", "--check")
+    assert (code, list(result["functions"])) == (0, ["predict"])
+    args = ["generate", "predict", "--check", "--backend", "openai.video.async"]
+    assert check(invoke, *args)[1]["functions"]["predict"]["backend"] == "openai.video.async"
+    code, result = check(invoke, "generate", "text2image", "--check")
+    assert code == 3 and result["blockers"][0]["code"] == "configuration"
 
 
-@pytest.mark.parametrize("serve", [vllm(), models("sglang")])
-def test_nim_backend_on_a_server_that_is_not_a_nim(invoke, monkeypatch, serve):
-    # No model_type in /v1/metadata: advise dropping nim and name the models requests may name.
-    mock(monkeypatch, serve)
-    monkeypatch.setenv("COSMOS_GENERATE_ENDPOINT", "http://h:8001/v1")
-    monkeypatch.setenv("COSMOS_GENERATE_BACKEND", "nim")
-    monkeypatch.setenv("COSMOS_GENERATE_MODEL", "missing")
-    code, result = check(invoke, "generate", "--check")
-    assert (code, result["blockers"]) == (0, [])
-    advice = result["backend"]["advice"]
-    assert "Remove the nim backend" in advice and advice.endswith(f"model, one of: {MODEL}")
-    assert "backend" not in result["config"]["block"]["settings"]["generate"]
-
-
-def test_nim_backend_on_a_nim_whose_models_say_vllm(invoke, monkeypatch):
-    # The nim backend names no model, so a leftover model setting blocks nothing.
-    mock(monkeypatch, nim(owner="vllm"))
-    monkeypatch.setenv("COSMOS_GENERATE_ENDPOINT", "http://h:8000/v1")
-    monkeypatch.setenv("COSMOS_GENERATE_BACKEND", "nim")
-    monkeypatch.setenv("COSMOS_GENERATE_MODEL", "foo")
-    code, result = check(invoke, "generate", "--check")
-    assert (code, result["blockers"], result["server"]["name"]) == (0, [], "nim")
-    assert "advice" not in result["backend"]
-
-
-@pytest.mark.parametrize(
-    ("serve", "backend"),
-    [
-        (models("vllm"), "vllm"),
-        (models("nim", {}), "openai"),
-        (models("vllm", {"model_type": "reasoner"}), "cosmos_reason_nim"),
-    ],
-)
-def test_vlm_suggests_the_backend_the_server_names(invoke, monkeypatch, serve, backend):
-    # owned_by names vLLM; only a model_type in /v1/metadata names a Reason NIM.
-    mock(monkeypatch, serve)
-    args = ["vlm", "--check", "--endpoint", "http://h:8000/v1", "--model", MODEL]
-    code, result = check(invoke, *args)
-    assert (code, result["config"]["block"]["settings"]["vlm"]["backend"]) == (0, backend)
-    assert ("advice" in result["backend"]) == (backend != "openai")
-
-
-def test_check_refuses_the_wrong_kind_of_nim(invoke, monkeypatch):
-    mock(monkeypatch, nim(kind="reasoner"))
-    monkeypatch.setenv("COSMOS_GENERATE_ENDPOINT", "http://h:8000/v1/infer")
-    monkeypatch.setenv("COSMOS_GENERATE_BACKEND", "nim")
-    code, result = check(invoke, "generate", "--check")
-    message = "The endpoint is a reasoner NIM; generate needs a generator NIM"
-    assert (code, result["blockers"][0]["message"]) == (3, message)
-    assert "advice" not in result["backend"]
-
-    mock(monkeypatch, nim(kind="generator"))
-    args = ["vlm", "--check", "--endpoint", "http://h:8000/v1", "--model", MODEL]
-    code, result = check(invoke, *args)
-    message = "The endpoint is a generator NIM; vlm needs a reasoner NIM"
-    assert (code, result["blockers"][0]["message"]) == (3, message)
-    assert "advice" not in result["backend"]
-
-
-@pytest.mark.server_record
 def test_cosmos3_image_edit_refused_before_sending(invoke, monkeypatch, tmp_path):
     def forbidden(request):
         pytest.fail("No request expected")
@@ -450,12 +320,18 @@ def test_cosmos3_image_edit_refused_before_sending(invoke, monkeypatch, tmp_path
     assert "cannot edit images" in json.loads(reply.stdout)["error"]["message"]
 
 
-@pytest.mark.server_record
-def test_job_records_its_server(invoke, monkeypatch, runtime):
-    mock(monkeypatch, vllm(routes={"/v1/chat/completions": chat}))
+def test_job_records_the_configured_server(invoke, monkeypatch, runtime):
+    seen = []
+    mock(monkeypatch, vllm(seen=seen, routes={"/v1/chat/completions": chat}))
     args = ["vlm", "--prompt", "What moves?", "--endpoint", "http://h:8000/v1", "--model", MODEL]
     reply = invoke(*args)
     assert reply.exit_code == 0, reply.output
+    assert servers(runtime, reply) == [] and seen == ["/v1/chat/completions"]
+
+    runtime.save(Config(servers=STORED))
+    reply = invoke(*args)
+    assert reply.exit_code == 0, reply.output
+    assert seen == ["/v1/chat/completions"] * 2  # the record sends nothing
     assert servers(runtime, reply) == [
         {
             "name": "vllm",
@@ -463,33 +339,20 @@ def test_job_records_its_server(invoke, monkeypatch, runtime):
             "model": MODEL,
             "served": True,
             "max_model_len": 262144,
-            "revision": None,
+            "revision": "a" * 40,
         }
     ]
 
 
-@pytest.mark.server_record
-def test_generate_job_records_its_server(invoke, monkeypatch, runtime, tmp_path):
+def test_generate_job_records_the_configured_server(invoke, monkeypatch, runtime, tmp_path):
     def images(request):
         return httpx.Response(200, json={"data": [{"b64_json": PNG}]})
 
     seen = []
     mock(monkeypatch, vllm(seen=seen, routes={"/v1/images/generations": images}))
+    runtime.save(Config(servers=STORED))
     args = ["generate", "text2image", "--prompt", "robot", "--output", str(tmp_path / "a.png")]
     reply = invoke(*args, "--endpoint", "http://h:8000/v1", "--model", MODEL, "--size", "256")
     assert reply.exit_code == 0, reply.output
-    assert seen == ["/v1/models", "/v1/metadata", "/version", "/v1/images/generations"]
+    assert seen == ["/v1/images/generations"]
     assert [s["name"] for s in servers(runtime, reply)] == ["vllm"]
-
-
-@pytest.mark.server_record
-def test_server_record_never_fails_the_job(invoke, monkeypatch, runtime):
-    async def broken(*args, **kwargs):
-        raise httpx.InvalidURL("Invalid URL component 'path'")
-
-    mock(monkeypatch, vllm(routes={"/v1/chat/completions": chat}))
-    monkeypatch.setattr(endpoint_info, "describe", broken)
-    args = ["vlm", "--prompt", "What moves?", "--endpoint", "http://h:8000/v1", "--model", MODEL]
-    reply = invoke(*args)
-    assert reply.exit_code == 0, reply.output
-    assert servers(runtime, reply) == []

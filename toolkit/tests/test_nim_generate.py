@@ -140,7 +140,6 @@ def test_nim_posts_a_v1_base_to_infer(native, monkeypatch):
     assert posts == ["https://generator.test/v1/infer"]
 
 
-@pytest.mark.server_record  # each refusal comes before the job's metadata requests too
 def test_reject_nim_errors_before_dispatch(native, tmp_path):
     orig = tmp_path / "in.mp4"
     orig.write_bytes(MP4)
@@ -192,7 +191,6 @@ def test_openai_settings_name_missing_model(invoke, monkeypatch, backend):
     assert schema["else"]["required"] == ["model"]
 
 
-@pytest.mark.server_record  # each refusal comes before the job's metadata requests too
 def test_native_media_size_and_transfer_tier(native, tmp_path):
     image = tmp_path / "large.png"
     with image.open("wb") as file:

@@ -199,7 +199,6 @@ def test_openai_size_tiers(t2i_cli, size, sent):
     assert sizes == [sent]
 
 
-@pytest.mark.server_record  # refused before the job's metadata requests too
 @pytest.mark.parametrize("size", ["720_16_10", ""])
 def test_openai_unsupported_size(t2i_cli, size):
     call, output = t2i_cli
@@ -210,7 +209,6 @@ def test_openai_unsupported_size(t2i_cli, size):
     assert output.read_bytes() == b"previous"
 
 
-@pytest.mark.server_record
 @pytest.mark.parametrize("size", ["1x1", ""])
 def test_nim_unsupported_size(t2i_cli, size):
     call, output = t2i_cli
@@ -222,7 +220,6 @@ def test_nim_unsupported_size(t2i_cli, size):
     assert output.read_bytes() == b"previous"
 
 
-@pytest.mark.server_record
 def test_nim_refuses_max_sequence_length(t2i_cli):
     call, output = t2i_cli
     extra = ["--backend", "nim", "--endpoint", "https://generator.test/v1/infer"]

@@ -28,20 +28,6 @@ def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             del sys.modules[name]
 
 
-@pytest.fixture(autouse=True)
-def no_server_record(request, monkeypatch: pytest.MonkeyPatch):
-    """Jobs read the endpoint's metadata routes before their request. Tests that mock a single
-    route opt out of it here; test_endpoint_info.py exercises it with the `server_record` mark."""
-    if request.node.get_closest_marker("server_record"):
-        return
-    from cosmos_toolkit import endpoint_info
-
-    async def skip(*args, **kwargs):
-        return None
-
-    monkeypatch.setattr(endpoint_info, "record", skip)
-
-
 @pytest.fixture
 def expire_deadline(monkeypatch):
     """Advance the running loop past the job deadline only after reaching the intended await."""

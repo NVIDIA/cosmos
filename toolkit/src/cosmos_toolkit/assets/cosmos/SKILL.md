@@ -18,8 +18,9 @@ Keep arguments in argv arrays; serialize user content into one `--json` argument
    for the user's task; inspect `cosmos plugin schema --tool <tool>` when needed.
    Missing capabilities require a plugin; a recipe is not automatically a CLI tool.
 2. Run `cosmos <tool> --check`. Read its blockers and next actions. It also reports
-   the server, the model's limits and capabilities, and where to set them. Run
-   `cosmos <tool> --probe` only when the user has authorized a small inference call.
+   each configured function's endpoint, model, backend and server, and the model's
+   limits and capabilities. Run `cosmos <tool> --probe` only when the user has
+   authorized a small inference call.
    A successful configuration check alone does not prove inference works.
 3. For local model deployment, follow the selected recipe in
    https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md
@@ -27,7 +28,11 @@ Keep arguments in argv arrays; serialize user content into one `--json` argument
    Check GPU memory, driver, runtime, model access and disk. Explain downloads and
    launch commands before execution; get opt-in for weights and serving. Do not
    invent image tags or GPU requirements. Hosted endpoints need no local weights.
-4. Register an existing endpoint using `cosmos setup --no-install --endpoint <base-url>
+4. Bind a running server to `vlm` and `generate` using `cosmos configure --base-url <url>`
+   (its `/v1` base URL, or one function's full route URL; `--model <id>` when it lists
+   several). It reads only metadata routes and writes the functions the server serves
+   to `config.yaml`; `cosmos --help` shows them. For other plugins, register an
+   existing endpoint using `cosmos setup --no-install --endpoint <base-url>
    --model <advertised-id>` (include `/v1` in an OpenAI-compatible base URL).
    Credentials use `--api-key-env <VARIABLE>`, never literal values in arguments.
    Setup's endpoint metadata check does not send inference. The endpoint profile is
@@ -50,7 +55,7 @@ Keep arguments in argv arrays; serialize user content into one `--json` argument
 Keep onboarding small: per-tool help and schemas are authoritative. Optional
 `cosmos guide` provides general recipe links; never require it for tool discovery.
 
-When chaining `generate image-edit` and `generate image2video`, select the editing and video deployments with their respective `--endpoint`, `--backend` and `--model` settings. Generate settings are shared across actions. Use the saved edited image as the next action’s `--image`.
+When chaining `generate image-edit` and `generate image2video`, select the editing and video deployments with their respective `--endpoint`, `--backend` and `--model` settings, or configure each: every generate action keeps its own settings in `config.yaml`. Use the saved edited image as the next action’s `--image`.
 
 For Cosmos3 video generation on native NIM, use `--backend nim` and pass the full
 `/v1/infer` URL to `--endpoint`. The deployment selects the checkpoint.

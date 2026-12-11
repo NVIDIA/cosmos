@@ -11,7 +11,7 @@ description = "A typed command and plugin core for Cosmos agents"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "LicenseRef-OpenMDW-1.1"
-dependencies = ["click>=8.1,<9", "httpx>=0.27,<1", "packaging>=24,<27", "pydantic>=2.11,<3"]
+dependencies = ["click>=8.1,<9", "httpx>=0.27,<1", "packaging>=24,<27", "pydantic>=2.11,<3", "pyyaml>=6,<7"]
 
 [project.scripts]
 cosmos = "cosmos_toolkit.cli:main"
@@ -28,7 +28,6 @@ include = ["/src", "/tests", "/examples", "/skills", "/docs", "/catalog.json", "
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["server_record: let jobs read the endpoint metadata routes (see tests/conftest.py)"]
 
 [tool.ruff]
 target-version = "py311"

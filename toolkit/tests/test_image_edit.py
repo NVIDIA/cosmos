@@ -39,7 +39,6 @@ def edit_cli(invoke, monkeypatch, tmp_path):
     return call, image, output
 
 
-@pytest.mark.server_record  # each guard refuses before the job's metadata requests too
 def test_input_guards(edit_cli):
     call, image, _ = edit_cli
 

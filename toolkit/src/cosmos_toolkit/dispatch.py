@@ -107,7 +107,7 @@ async def execute(
     except ValidationError as exc:
         fields = ", ".join(".".join(map(str, e["loc"])) for e in exc.errors())
         raise ToolkitError("invalid_input", f"Invalid input fields: {fields}", 2) from exc
-    bound = runtime.settings(tool, settings)
+    bound = runtime.settings(tool, settings, action_name)
     parent = CURRENT_JOB.get()
     job, created = runtime.jobstore.create(
         tool_name + ("." + action_name if action_name else ""),

@@ -70,8 +70,10 @@ authentication and the advertised model ID, without following redirects or sendi
 inference. It distinguishes secret, authentication, endpoint and model blockers.
 `inference_verified: false` is intentional: metadata does not prove inference.
 
-Endpoint profiles are connection metadata in `config.json` under `endpoints.local`
+Endpoint profiles are connection metadata in `config.yaml` under `endpoints.local`
 or `endpoints.default`. They do not silently override arbitrary plugin settings.
+For the built-in `vlm` and `generate` tools, `cosmos configure --base-url URL` reads
+the server's metadata routes and binds the functions it serves in their settings.
 The onboarding agent inspects the selected model plugin's actual settings schema,
 binds the endpoint/model using that contract, runs its check/probe and executes
 the first task. No inference plugin ships in PR #409 or this change.
@@ -90,28 +92,27 @@ invent these from arbitrary settings. Capability values and their provenance
 belong in the hook result; core reports no guessed model limits. Help, check and
 probe write no jobs or call traces. Check must not send inference; probe may.
 
-The built-in `vlm` and `generate` checks read the endpoint's metadata routes:
-`/v1/models` and `/v1/metadata`, then a NIM's `/v1/version` or another server's `/version`.
-They report the server (`nim` when `/v1/metadata` gives a `model_type`, else the `owned_by`
-of its models) and its version, whether it serves the configured model, the model's
-`max_model_len` and revision when the server gives them, and a NIM's `model_type`. vLLM and
-vLLM-Omni answer alike, so the server name is a best guess. An endpoint is blocked when its
-path has no `/v1` and is a server root or a prefix the server lists models under (calls
-post to it as given), does not answer, rejects or requires an API key, gives no model
-list, is the wrong kind of NIM, or does not serve the model. The `nim` backend sends no
-model, so its check takes the NIM's own. `vlm` suggests a backend when none is set: `vllm`
-from the models' `owned_by`, `cosmos_reason_nim` for a reasoner NIM. `generate` suggests
-`nim` and the configured URL's `/v1` base for a Generator NIM; with `nim` set on a server
-whose `/v1/metadata` gives no `model_type`, it advises dropping `nim` and names the served
-models. Neither selects one. The result names the config file
-and gives the endpoint, model and backend as a block to merge into it, without credentials
-or query parameters; flags and `COSMOS_<TOOL>_<FIELD>` override the file. `generate`
-capabilities come from the Cosmos3 workflows in `docs/reference/models.md`: no checkpoint
-edits images, so `image-edit` with a Cosmos3 model is refused before the request. Their
-jobs record the server's name, version, model, whether it is served, `max_model_len` and
-revision as a `server` observation, so each result names what it ran against. The lookup
-comes before the request, counts against the job's deadline and never fails the job:
-fields the server does not give stay null, and an unexpected error records nothing.
+The built-in `vlm` and `generate` checks report the status of the configured functions, with
+no discovery: they read the endpoint's `/v1/models` and nothing else. For each function they
+give its endpoint, model and backend; whether the endpoint answers, accepts the API key and
+serves the model; the model's `max_model_len` when the server gives it; and the server's name
+and version as `cosmos configure` stored them. `generate --check` checks each configured
+action, lists them under `functions` and sets `capabilities[action]` to whether that action
+is ready; actions with the same settings share one request. An action with no endpoint or
+model is not configured and is left out, unless none is configured or it is the action
+checked: `cosmos generate <action> --check` checks that action with its flags. An endpoint is
+blocked when its path has no `/v1` and is a server root or a prefix the server lists models
+under (calls post to it as given), does not answer, rejects or requires an API key, gives no
+model list, or does not serve the model. The `nim` backend sends no model, so its check takes
+the NIM's own. A check sends nothing to the function's route, so it cannot tell that the
+server serves that route: a chat endpoint set for `generate` passes. The result names the
+config file; flags and `COSMOS_<TOOL>_<FIELD>` override the file. `generate` capabilities
+come from the Cosmos3 workflows in `docs/reference/models.md`: no checkpoint edits images, so
+`image-edit` with a Cosmos3 model is refused before the request. Their jobs record the server
+`cosmos configure` stored for their endpoint, with no request: its name, version, the model,
+whether `configure` saw it served, `max_model_len` and revision, as a `server` observation, so
+each result names what it ran against. A job on an endpoint `configure` never read records
+none.
 
 ## Durable calls
 

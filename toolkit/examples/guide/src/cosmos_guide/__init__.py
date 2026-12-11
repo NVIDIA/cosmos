@@ -190,8 +190,8 @@ GUIDES: dict[str, GuideContent] = {
             "For plugin_load or incompatible, inspect plugin list and toolkit requirements. "
             "A broken plugin import does not prevent manager commands; disable it or fix its "
             "environment. Tool names must have unique owners, including disabled plugins.",
-            "For configuration errors, inspect COSMOS_HOME/config.json (default ~/.cosmos). "
-            "Malformed JSON must be repaired in the file. Keep credentials out of diagnostics.",
+            "For configuration errors, inspect COSMOS_HOME/config.yaml (default ~/.cosmos). "
+            "Malformed YAML must be repaired in the file. Keep credentials out of diagnostics.",
             "For catalog or transport failures, check the selected source and connectivity. "
             "For busy, wait for the active management operation to finish. Do not blindly "
             "retry installations or other actions with side effects.",

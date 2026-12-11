@@ -17,6 +17,7 @@ from pydantic import BaseModel
 
 from . import __version__
 from .builtins import builtin_tools
+from .configure import configure_command, summary
 from .contracts import Action, Tool, ToolkitError
 from .discovery import discover, resolve
 from .dispatch import execute, secret_type
@@ -123,9 +124,11 @@ def _options(model: type[BaseModel], *, settings: bool = False) -> list[click.Op
         flag = name.replace("_", "-")
         boolean = field.annotation is bool
         declaration = f"--{flag}/--no-{flag}" if boolean else f"--{flag}"
+        # --base-url is cosmos configure's name for an endpoint; both work on every call.
+        aliases = ["--base-url"] if settings and name == "endpoint" else []
         options.append(
             click.Option(
-                [declaration, name],
+                [declaration, *aliases, name],
                 default=None,
                 type=bool if boolean else str,
                 help=field.description or ("Setting override" if settings else "Input"),
@@ -163,7 +166,9 @@ def command(runtime: Runtime, tool: Tool, name: str, action: Action) -> click.Co
             )
         if checking or probing:
             # Per-call setting flags count, so a check matches the call it precedes.
-            result = await check(runtime, tool, probe=probing, overrides=overrides)
+            result = await check(
+                runtime, tool, probe=probing, overrides=overrides, action=name or None
+            )
             if not result["ready"]:
                 emit(
                     {
@@ -249,10 +254,17 @@ class Commands(click.Group):
         return [item["name"] for item in tools()] + list(self.commands)
 
     def format_commands(self, ctx: click.Context, formatter: click.HelpFormatter) -> None:
+        runtime = ctx.ensure_object(Runtime)
+        rows = []
+        for item in tools():
+            # What cosmos configure bound for the tool: its functions, model and server.
+            bound = summary(runtime, item["name"])
+            rows.append(
+                (item["name"], item["summary"] + (f". Configured: {bound}" if bound else ""))
+            )
         with formatter.section("Tools"):
             formatter.write_dl(
-                [(item["name"], item["summary"]) for item in tools()]
-                + [(name, cmd.get_short_help_str()) for name, cmd in self.commands.items()]
+                rows + [(name, cmd.get_short_help_str()) for name, cmd in self.commands.items()]
             )
 
     def get_command(self, ctx: click.Context, cmd_name: str) -> click.Command | None:
@@ -364,6 +376,7 @@ def cli(ctx: click.Context, describe_tools: bool, catalog: str | None) -> None:
         click.echo(ctx.get_help())
 
 
+cli.add_command(configure_command())
 cli.add_command(job_commands())
 cli.add_command(setup_command())
 

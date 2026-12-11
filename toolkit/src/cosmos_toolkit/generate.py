@@ -211,7 +211,7 @@ async def generate_video(
     try:
         async with httpx.AsyncClient(timeout=None, headers=headers) as client:
             async with video_request(ctx, inputs, settings) as (fields, files):
-                await endpoint_info.record(ctx, settings.endpoint, settings.api_key, settings.model)
+                endpoint_info.record(ctx, settings.endpoint, settings.model)
                 async with open_video(ctx, client, settings, fields, files) as video:
                     response, request_id, model, observed = video
                     status = response.status_code
@@ -246,7 +246,7 @@ async def image_edit(ctx: Context, inputs: EditImage, settings: Settings) -> Gen
         path = await source_file(ctx, inputs.image, "image")
         if inputs.output and inputs.output.expanduser().resolve() == path.resolve():
             raise ToolkitError("invalid_input", "Input and output must be different files", 2)
-        await endpoint_info.record(ctx, settings.endpoint, settings.api_key, settings.model)
+        endpoint_info.record(ctx, settings.endpoint, settings.model)
         headers = endpoint_headers("application/json", settings.api_key)
         async with httpx.AsyncClient(timeout=None, headers=headers) as client:
             chunks, mime, model, request_id, observed = await edit_response(
@@ -300,7 +300,7 @@ async def text_to_image(ctx: Context, inputs: TextToImage, settings: Settings) -
     if inputs.size is not None:  # refuse a bad size before any request
         (nim_generate.video_resolution if nim else nim_generate.pixels)(inputs.size)
     try:
-        await endpoint_info.record(ctx, settings.endpoint, settings.api_key, served_model(settings))
+        endpoint_info.record(ctx, settings.endpoint, served_model(settings))
         headers = endpoint_headers("application/json", settings.api_key)
         async with httpx.AsyncClient(timeout=None, headers=headers) as client:
             if settings.backend == "nim":
@@ -380,7 +380,7 @@ async def nim_video_payload(ctx, inputs, settings):
 async def generate_nim(ctx, inputs, settings):
     try:
         body = await nim_video_payload(ctx, inputs, settings)
-        await endpoint_info.record(ctx, settings.endpoint, settings.api_key, served_model(settings))
+        endpoint_info.record(ctx, settings.endpoint, served_model(settings))
         async with httpx.AsyncClient(timeout=None) as client:
             result, model, request_id = await nim_generate.request_result(
                 ctx, client, settings, body
@@ -417,45 +417,11 @@ class Generate(Tool):
     }
 
     async def check(self, ctx: Context, settings: Settings) -> dict[str, Any]:
+        """The status of one configured binding; readiness reports it for each action."""
         info = await endpoint_info.describe(
             settings.endpoint, settings.api_key, served_model(settings)
         )
-        backend: dict[str, Any] = {"value": settings.backend, "configured": bool(settings.backend)}
-        suggested, endpoint = settings.backend, None
-        file = ctx.runtime.config_path
-        if info["model_type"] == "generator" and settings.backend != "nim":
-            # The configured URL may be another backend's route; nim adds /infer to the /v1 base.
-            suggested, endpoint = "nim", info["url"] + "/v1"
-            found = " ".join(filter(None, (info["name"], info["version"])))
-            backend["advice"] = (
-                f"The server looks like a Generator NIM ({found}). Set settings.generate.backend "
-                f"to nim and settings.generate.endpoint to {endpoint} in {file}; flags and "
-                "COSMOS_GENERATE_<FIELD> override the file"
-            )
-        elif settings.backend == "nim" and info["model_type"] is None and info["models"]:
-            suggested = None
-            backend["advice"] = (
-                f"The server does not say it is a NIM: {info['url']}/v1/metadata gives no "
-                f"model_type. Remove the nim backend (settings.generate.backend in {file}, "
-                "COSMOS_GENERATE_BACKEND or --backend), or set an openai.* backend; requests "
-                "then name settings.generate.model, one of: " + ", ".join(info["models"])
-            )
-        capabilities = endpoint_info.capabilities(info["model"])
-        source = None
-        if capabilities:
-            source = "the Cosmos3 workflows in docs/reference/models.md; unlisted actions are tried"
-        return endpoint_info.report(
-            ctx,
-            "generate",
-            settings,
-            info,
-            capabilities,
-            source,
-            backend,
-            suggested,
-            nim="generator",
-            endpoint=endpoint,
-        )
+        return endpoint_info.report(ctx, "generate", settings, info, {})
 
 
 GENERATE_TOOL = Generate()

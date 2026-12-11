@@ -235,30 +235,13 @@ class Vlm(Tool):
     Settings = VlmSettings
 
     async def check(self, ctx: Context, settings: VlmSettings) -> dict[str, Any]:
+        """The configured binding's status; server-side --fps needs vllm or cosmos_reason_nim."""
         info = await endpoint_info.describe(settings.endpoint, settings.api_key, settings.model)
-        configured = "backend" in settings.model_fields_set
-        # owned_by names vLLM; only /v1/metadata names a NIM's kind (report() blocks a generator).
-        detected = "vllm" if info["name"] == "vllm" else None
-        if info["model_type"] == "reasoner":
-            detected = "cosmos_reason_nim"
-        backend: dict[str, Any] = {"value": settings.backend, "configured": configured}
-        suggested = settings.backend
-        if not configured and detected and detected != settings.backend:
-            suggested = detected
-            found = " ".join(filter(None, (info["name"], info["version"])))
-            backend["advice"] = (
-                f"The server looks like {found}. Set settings.vlm.backend to {detected} in "
-                f"{ctx.runtime.config_path}, or COSMOS_VLM_BACKEND={detected}, "
-                "for server-side --fps"
-            )
         capabilities = {"fps": settings.backend != "openai"}
-        source = "the backend setting: server-side --fps needs vllm or cosmos_reason_nim"
-        return endpoint_info.report(
-            ctx, "vlm", settings, info, capabilities, source, backend, suggested, nim="reasoner"
-        )
+        return endpoint_info.report(ctx, "vlm", settings, info, capabilities)
 
     async def execute(self, ctx: Context, inputs: ChatInput, settings: VlmSettings) -> ChatOutput:
-        await endpoint_info.record(ctx, settings.endpoint, settings.api_key, settings.model)
+        endpoint_info.record(ctx, settings.endpoint, settings.model)
         return await ctx.vlm.chat(**inputs.model_dump(), settings=settings)
 
 

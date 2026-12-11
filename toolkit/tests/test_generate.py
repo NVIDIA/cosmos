@@ -137,10 +137,6 @@ def test_guidance_flow_shift_and_extra_params(invoke, tmp_path, monkeypatch, com
         assert f'name="{name}"\r\n\r\n{value}\r\n'.encode() in sent[0]
 
 
-# A refused size sends nothing, the job's metadata requests included.
-REFUSED = pytest.mark.server_record
-
-
 @pytest.mark.parametrize(
     ("size", "sent"),
     [
@@ -148,10 +144,10 @@ REFUSED = pytest.mark.server_record
         ("720", b"1280x720"),
         ("480_3_4", b"544x736"),
         ("336x256", b"336x256"),
-        pytest.param("big", None, marks=REFUSED),
-        pytest.param("256_2_1", None, marks=REFUSED),
-        pytest.param("0x192", None, marks=REFUSED),
-        pytest.param("", None, marks=REFUSED),
+        ("big", None),
+        ("256_2_1", None),
+        ("0x192", None),
+        ("", None),
     ],
 )
 def test_video_size_tiers(invoke, monkeypatch, size, sent):

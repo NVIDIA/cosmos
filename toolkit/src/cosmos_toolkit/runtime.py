@@ -14,6 +14,7 @@ from pathlib import Path
 from types import UnionType
 from typing import Annotated, Any, BinaryIO, Union, get_args, get_origin
 
+import yaml
 from pydantic import BaseModel, ConfigDict, Field, SecretBytes, SecretStr, ValidationError
 
 from .contracts import Tool, ToolkitError
@@ -38,6 +39,8 @@ class Config(BaseModel):
     endpoints: dict[str, dict[str, Any]] = Field(default_factory=dict)
     media: MediaConfig = Field(default_factory=MediaConfig)
     plugins: dict[str, PluginState] = Field(default_factory=dict)
+    # What `cosmos configure` read from each server, by /v1 base URL; --help and jobs show it.
+    servers: dict[str, dict[str, Any]] = Field(default_factory=dict)
     settings: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
 
@@ -164,7 +167,7 @@ class Runtime:
                 snapshot[name] = {"$cosmos_secret": {"field": name, "source": source}}
         return snapshot
 
-    def restore_settings(self, tool: Tool, snapshot: dict[str, Any]) -> BaseModel:
+    def restore_settings(self, tool: Tool, snapshot: dict[str, Any], action: str = "") -> BaseModel:
         values = dict(snapshot)
         # Resolve only secret fields from their original source; all other values are frozen.
         for name, field in tool.Settings.model_fields.items():
@@ -182,7 +185,7 @@ class Runtime:
                     raise ToolkitError("configuration", f"Missing secret reference {variable}", 3)
                 values[name] = _env_value(field.annotation, os.environ[variable])
             else:
-                configured = self.config().settings.get(tool.name, {})
+                configured = self.configured(tool, action)
                 if name in configured:
                     values[name] = _config_value(field.annotation, configured[name], read=True)
                 else:
@@ -196,21 +199,41 @@ class Runtime:
 
     @property
     def config_path(self) -> Path:
-        return self.home / "config.json"
+        return self.home / "config.yaml"
 
     def config(self) -> Config:
+        # config.json is the earlier format: read while there is no config.yaml, replaced on save.
+        legacy = self.home / "config.json"
+        path = legacy if legacy.exists() and not self.config_path.exists() else self.config_path
         try:
-            return Config.model_validate_json(self.config_path.read_text(encoding="utf-8"))
+            text = path.read_text(encoding="utf-8")
+            data = json.loads(text) if path == legacy else yaml.safe_load(text)
+            return Config.model_validate(data or {})
         except FileNotFoundError:
             return Config()
-        except (OSError, ValueError) as exc:
-            raise ToolkitError("configuration", f"Cannot read {self.config_path}", 3) from exc
+        except (OSError, ValueError, yaml.YAMLError) as exc:
+            raise ToolkitError("configuration", f"Cannot read {path}", 3) from exc
 
     def save(self, config: Config) -> None:
+        text = yaml.safe_dump(
+            config.model_dump(mode="json", exclude_defaults=True), sort_keys=False
+        )
         try:
-            atomic_write(self.config_path, config.model_dump_json(indent=2) + "\n")
+            atomic_write(self.config_path, text)
+            (self.home / "config.json").unlink(missing_ok=True)
         except OSError as exc:
             raise ToolkitError("configuration", f"Cannot write {self.config_path}", 3) from exc
+
+    def configured(self, tool: Tool, action: str = "") -> dict[str, Any]:
+        """The file's settings.<tool>, with settings.<tool>.actions.<action> over them."""
+        block = dict(self.config().settings.get(tool.name, {}))
+        actions = block.pop("actions", None) or {}
+        if actions and (not isinstance(actions, dict) or set(actions) - set(tool.commands())):
+            raise ToolkitError("configuration", f"Unknown actions in settings.{tool.name}", 3)
+        own = actions.get(action) or {}
+        if not isinstance(own, dict):
+            raise ToolkitError("configuration", f"Invalid settings.{tool.name}.actions", 3)
+        return block | own
 
     @contextlib.contextmanager
     def locked(self) -> Iterator[None]:
@@ -234,10 +257,8 @@ class Runtime:
             finally:
                 fcntl.flock(stream, fcntl.LOCK_UN)
 
-    def settings(self, tool: Tool, overrides: dict[str, Any]) -> BaseModel:
-        values = (
-            dict(self.config().settings.get(tool.name, {})) if tool.settings_from_config else {}
-        )
+    def settings(self, tool: Tool, overrides: dict[str, Any], action: str = "") -> BaseModel:
+        values = self.configured(tool, action) if tool.settings_from_config else {}
         for field in tool.Settings.model_fields:
             variable = f"COSMOS_{tool.name}_{field}".upper().replace("-", "_")
             annotation = tool.Settings.model_fields[field].annotation
