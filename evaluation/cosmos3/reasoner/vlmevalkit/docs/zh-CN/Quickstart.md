@@ -70,7 +70,7 @@ max_pixels=1280 * 28 * 28,
 
 ## 第2步 评测
 
-**新功能!!!** 我们集成了一个新的配置系统，以实现更灵活的评估设置。查看[文档](/docs/zh-CN/ConfigSystem.md)或运行`python run.py --help`了解更多详情 🔥🔥🔥
+**新功能!!!** 我们集成了一个新的配置系统，以实现更灵活的评估设置。查看[文档](ConfigSystem.md)或运行`python run.py --help`了解更多详情 🔥🔥🔥
 
 我们使用 `run.py` 进行评估。你可以使用 `$VLMEvalKit/run.py` 或创建脚本的软链接运行（以便在任何地方使用该脚本）：
 
@@ -228,4 +228,4 @@ CUDA_VISIBLE_DEVICES=1,2,3 torchrun --nproc-per-node=3 run.py --data HallusionBe
 
 ### 使用 LMDeploy 加速模型推理
 
-可参考[文档](/docs/zh-CN/EvalByLMDeploy.md)
+可参考[文档](EvalByLMDeploy.md)
