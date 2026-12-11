@@ -51,10 +51,10 @@ records `duration: "4s"`, `fps: 30` and 832 × 480 output resolution. The
 distortion, within the training limit.
 
 `example1` has **600 frames at 30 FPS and 384 × 384 pixels**. Its square
-480-tier output is **640 × 640**. Native causal inference uses a 601-frame
-processing window with `max_frames: 600`, preserving all 600 source frames.
-The processing window does not add a source frame or trim the clip. Use this
-case in the [long-rollout walkthrough](../SKILL.md).
+480-tier output is **640 × 640**. Native causal inference uses a 597-frame
+processing window with `max_frames: 597`, the longest `4n+1` frame count
+within the 600 source frames. Use this case in the
+[long-rollout walkthrough](../SKILL.md).
 
 Inference supplies effective output metadata through the Transfer formatter.
 Training removes saved output metadata before appending sampled values.
@@ -79,7 +79,7 @@ $FRAMEWORK_DIR/cosmos_framework/inference/prompting_templates/external_api/t2v_i
 For inference appearance edits, change desired colors, materials, lighting or
 environment while preserving the spatial intent of the control. Start with
 one edit. Use [caption preparation](caption-guide.md) for new
-training targets and the [data contract](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-transfer/references/data-contract.md) for alignment and
+training targets and the [data contract](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-transfer/references/data-contract.md) for alignment and
 resizing.
 
 Local preparation uses exclusive bounds `[0, decoded frame count)` and the

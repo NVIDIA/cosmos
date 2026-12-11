@@ -9,12 +9,12 @@ The sample's structured JSON contains the dense `temporal_caption` used by
 the 93:7 caption recipe.
 
 Use `example1` for [long-rollout depth or segmentation inference](../SKILL.md#run-example1-long-rollout).
-Its 600-frame source is preserved at 30 FPS.
+It keeps 597 of its 600 source frames at 30 FPS.
 
-- [Run Stage 0–3 with local data](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-transfer/references/local-training.md), including Nano conversion, checkpoint handoffs and resume.
-- [Extend training](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-transfer/references/local-training.md#framework-training-entry-points) with the native recipes and your own checkpoints.
+- [Run Stage 0–3 with local data](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-transfer/references/local-training.md), including Nano conversion, checkpoint handoffs and resume.
+- [Extend training](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-transfer/references/local-training.md#framework-training-entry-points) with the native recipes and your own checkpoints.
 - [Write prompts and prepare captions](prompt-guide.md) for the target RGB.
-- [Prepare a dataset](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-transfer/references/local-dataset.md) with aligned RGB, controls and captions.
+- [Prepare a dataset](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-transfer/references/local-dataset.md) with aligned RGB, controls and captions.
 - [Generate a video with an existing model](../SKILL.md).
 - [Diagnose a loading or output problem](troubleshooting.md).
 

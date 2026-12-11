@@ -5,8 +5,8 @@ spatial control video. For example, a depth rendering of a moving robot arm
 controls its layout and motion while the caption describes the arm, materials,
 and surroundings. The output is a single-camera RGB video.
 
-This is the shared reference for [data preparation](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-transfer/references/data-contract.md),
-[post-training](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-transfer/SKILL.md), and
+This is the shared reference for [data preparation](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-transfer/references/data-contract.md),
+[post-training](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-transfer/SKILL.md), and
 [inference](../SKILL.md). Use the Framework
 checkout from [setup](setup.md) and its matching model
 configuration.
@@ -29,7 +29,7 @@ window. Training predicts RGB conditioned on the control.
 
 Controls and targets must depict the same camera, times, and field of view.
 Inspect the paired videos to confirm alignment. Prepare each intended control
-using the [data-preparation guide](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-transfer/references/data-contract.md).
+using the [data-preparation guide](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-transfer/references/data-contract.md).
 
 ## Geometry
 
@@ -64,9 +64,9 @@ prediction. Inference starts from noise with no real RGB history prefix.
 
 The `example2` inference profile keeps all generated history with no
 attention sink. The depth/segmentation long-rollout profile for `example1`
-uses a 30-latent history window and three sink entries. Its 601-frame
-processing window with `max_frames: 600` preserves all 600 source frames at
-30 FPS. Stage 3 training uses a 51-latent window with one pinned
+uses a 30-latent history window and three sink entries. Its 597-frame
+processing window with `max_frames: 597` keeps 597 of the 600 source frames
+at 30 FPS. Stage 3 training uses a 51-latent window with one pinned
 initial latent. Preserve each configuration's setting. For a finite window `W`
 and sink `S`, `W >= 1` and `0 <= S < W`. There are `W - S - 1` recent past latents,
 plus the pinned initial entries and current latent. Control and RGB together
@@ -75,7 +75,7 @@ position clock. Full history requires `S = 0`.
 
 The local training loader resamples the complete selected caption window to
 its length bucket and shares the resulting frame indices between RGB and
-control. See the [local data contract](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-transfer/references/local-dataset.md) for exclusive bounds
+control. See the [local data contract](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-transfer/references/local-dataset.md) for exclusive bounds
 and effective FPS.
 
 Decoded input timestamps and frame rate determine the reference output clock.
@@ -98,7 +98,7 @@ For distilled Stage 3 inference, use one caption per generated sequence.
 Preserve the Transfer prompt formatter and its effective duration, frame rate,
 and canvas metadata. Do not insert control-emphasis text or negative metadata:
 the distilled sampler has no negative-caption branch. Teacher CFG during
-training uses the separate [negative-prompt policy](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-transfer/references/canonical-recipe.md).
+training uses the separate [negative-prompt policy](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-transfer/references/canonical-recipe.md).
 Start a new request for a different caption.
 
 ## Model and output handoffs

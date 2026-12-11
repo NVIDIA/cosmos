@@ -162,7 +162,7 @@ Overall, the video showcases the capabilities of modern robotic technology in ha
 
 Media:
 
-[View video](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/reasoner/assets/temporal_localization_1.mp4)
+[View video](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/reasoner/assets/temporal_localization_1.mp4)
 
 User Prompt:
 
@@ -226,7 +226,7 @@ Model Answer:
 
 Media:
 
-[View video](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/reasoner/assets/temporal_localization_2.mp4)
+[View video](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/reasoner/assets/temporal_localization_2.mp4)
 
 User Prompt:
 
@@ -277,7 +277,7 @@ Model Answer:
 
 Media:
 
-[View video](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/reasoner/assets/temporal_localization_2.mp4)
+[View video](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/reasoner/assets/temporal_localization_2.mp4)
 
 User Prompt:
 
@@ -300,7 +300,7 @@ Model Answer:
 
 Media:
 
-[View video](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/reasoner/assets/temporal_localization_2.mp4)
+[View video](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/reasoner/assets/temporal_localization_2.mp4)
 
 User Prompt:
 
@@ -350,7 +350,7 @@ The robot arm places the smart charger into the cardboard box, positioning it se
 
 Media:
 
-[View video](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/reasoner/assets/drive_scene_next_action.mp4)
+[View video](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/reasoner/assets/drive_scene_next_action.mp4)
 
 User Prompt:
 

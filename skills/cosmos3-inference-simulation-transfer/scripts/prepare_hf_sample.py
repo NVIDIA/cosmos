@@ -17,7 +17,10 @@ def prepare(example: str, sample_dir: Path, output: Path) -> None:
     if example == "example1":
         prompt = json.loads(prompt_file.read_text())["prompt"]
         modalities = ("depth", "seg")
-        frames, window, aspect_ratio = 600, 601, "1,1"
+        # Skill note (not in the source): the source used frames, window = 600, 601. Cosmos Framework at the
+        # pinned revision requires a 4n+1 frame count and stops on 600 frames with "num_frames must round-trip
+        # through the video tokenizer's frame geometry", so the rollout uses 597 of the 600 source frames.
+        frames, window, aspect_ratio = 597, 597, "1,1"
     else:
         prompt = prompt_file.read_text()
         modalities = ("edge", "blur", "depth", "seg")

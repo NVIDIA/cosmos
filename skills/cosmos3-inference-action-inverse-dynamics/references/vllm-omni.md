@@ -81,7 +81,7 @@ Published [Edge FP8](https://huggingface.co/nvidia/Cosmos3-Edge-FP8),
 [Nano FP8](https://huggingface.co/nvidia/Cosmos3-Nano-FP8) and
 [Super FP8](https://huggingface.co/nvidia/Cosmos3-Super-FP8) checkpoints can be
 downloaded to a local directory. Or use an output from the
-[quantization walkthrough](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-quantization/SKILL.md).
+[quantization walkthrough](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-quantization/SKILL.md).
 Serve that directory with the original `--served-model-name` so the request
 cells keep their existing model IDs. Do not select FP8 with `--revision` alone:
 the Cosmos3 vLLM-Omni pipeline must receive a materialized local checkpoint.
@@ -411,7 +411,7 @@ from mpl_toolkits.mplot3d.art3d import Line3DCollection
 # path before importing `cosmos_framework`.
 if str(COSMOS3_REPO) not in sys.path:
     sys.path.insert(0, str(COSMOS3_REPO))
-from cosmos_framework.data.generator.action.utils.pose_utils import pose_rel_to_abs
+from cosmos_framework.datasets.generator.action.utils.pose_utils import pose_rel_to_abs
 
 # frustum: apex + image-rectangle corners (camera +Z forward), and their edges
 _FRUSTUM = np.array([[0, 0, 0], [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]], float)
@@ -486,7 +486,7 @@ for record in records:
     outputs = json.loads((id_output_dir / name / "sample_outputs.json").read_text())
     poses_rel = np.array(outputs["outputs"][0]["content"]["action"])  # [T-1, 9] = [translation(3), rot6d(6)]
 
-    # AV action convention (see cosmos_framework/data/generator/action/utils/pose_utils.py):
+    # AV action convention (see cosmos_framework/datasets/generator/action/utils/pose_utils.py):
     # rot6d rotation, backward_framewise, translation_scale = 1.35.
     poses_abs = pose_rel_to_abs(
         poses_rel,

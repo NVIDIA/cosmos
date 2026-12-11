@@ -18,7 +18,7 @@ from matplotlib.ticker import MaxNLocator
 import numpy as np
 from safetensors import safe_open
 
-from cosmos_framework.model.generator.tokenizers.lidar.geometry import PANDAR128_ELEVATIONS_DEG
+from cosmos_framework.model.tokenizer.lidar.geometry import PANDAR128_ELEVATIONS_DEG
 
 
 @dataclass

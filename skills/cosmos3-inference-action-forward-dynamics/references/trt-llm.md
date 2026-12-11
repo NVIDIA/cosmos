@@ -11,7 +11,7 @@ trajectory conditions a 61-frame rollout. The `av` domain preset supplies the tr
 
 ## Start the TensorRT-LLM server
 
-Follow the shared [TensorRT-LLM setup](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md#tensorrt-llm-generator), then run this
+Follow the shared [TensorRT-LLM setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#tensorrt-llm-generator), then run this
 from the TensorRT-LLM checkout. This notebook is a client; keep the server in a separate terminal.
 
 ```bash

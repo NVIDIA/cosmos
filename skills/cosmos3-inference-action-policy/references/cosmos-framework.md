@@ -21,6 +21,7 @@ First, clone [`cosmos-framework`](https://github.com/NVIDIA/cosmos-framework):
 ```bash
 git clone https://github.com/NVIDIA/cosmos-framework.git
 cd cosmos-framework
+git checkout 2af37d506d47d9d8b6652ef174afffeda5cf316a  # cosmos-framework revision this skill was validated with
 ```
 
 Build the Docker image:

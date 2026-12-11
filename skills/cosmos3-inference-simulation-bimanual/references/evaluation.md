@@ -5,9 +5,9 @@ predictions with the [inference tutorial](../SKILL.md), keeping checkpoint,
 actions, prompt, frame rate, preprocessing, and sampling settings fixed.
 
 Read the [model contract](model-contract.md),
-[environment requirements](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-bimanual/references/environment.md), and
+[environment requirements](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-bimanual/references/environment.md), and
 [evaluation contract](#evaluation-contract). Framework documents its two scoring
-paths in [evaluation](https://github.com/NVIDIA/cosmos-framework/blob/main/docs/evaluation.md).
+paths in [evaluation](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/docs/evaluation.md).
 
 ## Evaluation contract
 

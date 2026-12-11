@@ -6,7 +6,7 @@ Scope: the native PyTorch backend — the README quickstart, the notebook's envi
 
 ### Quickstart
 
-Set up the environment: [Cosmos Framework setup](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md#cosmos-framework).
+Set up the environment: [Cosmos Framework setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#cosmos-framework).
 Activate the framework venv created during setup (`packages/cosmos3/.venv` at the
 cookbook root, `.agents/skills`), or call its `torchrun` by path. The notebook builds a full inference
 payload JSON (not the raw prompt asset alone); build one the same way, then run
@@ -73,7 +73,7 @@ four-GPU inference examples for `nvidia/Cosmos3-Super-Text2Image-4Step` and
 
 ### Distillation training recipe
 
-[`distill/README.md`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/generator/audiovisual/distill/README.md) documents the short T2I and I2V DMD2
+[`distill/README.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/generator/audiovisual/distill/README.md) documents the short T2I and I2V DMD2
 training, resume, and student-only export workflow. The first supported topology
 is exactly 8 GB200 nodes with 4 GPUs per node. This is an integration smoke
 recipe, not a production reproduction recipe.
@@ -143,10 +143,13 @@ os.environ.setdefault("COSMOS3_IMAGE_MASTER_PORT", free_local_port())
 
 ## 3. Clone or Reuse Cosmos Framework
 
+> **Skill note (not in the source):** a new clone is checked out at the cosmos-framework revision this skill was validated with (`COSMOS_FRAMEWORK_REV`, defaulted in the cell). An existing checkout is left as is; the cell warns when it is at a different revision. Set `COSMOS_FRAMEWORK_REV` before the cell to use another revision.
+
 ```bash
 set -euo pipefail
 
 mkdir -p "$(dirname "$COSMOS3_REPO")"
+COSMOS_FRAMEWORK_REV="${COSMOS_FRAMEWORK_REV:-2af37d506d47d9d8b6652ef174afffeda5cf316a}"  # cosmos-framework revision this skill was validated with
 
 if [ -f "$COSMOS3_REPO/pyproject.toml" ] && [ -d "$COSMOS3_REPO/cosmos_framework" ]; then
   echo "Using existing framework checkout: $COSMOS3_REPO"
@@ -157,9 +160,13 @@ elif [ -e "$COSMOS3_REPO" ]; then
 else
   echo "Cloning $COSMOS3_GIT_URL into $COSMOS3_REPO"
   git clone "$COSMOS3_GIT_URL" "$COSMOS3_REPO"
+  git -C "$COSMOS3_REPO" checkout --quiet "$COSMOS_FRAMEWORK_REV"
 fi
 
 cd "$COSMOS3_REPO"
+if [ -d .git ] && [ "$(git rev-parse HEAD)" != "$COSMOS_FRAMEWORK_REV" ]; then
+  echo "WARNING: $COSMOS3_REPO is at $(git rev-parse --short HEAD), not the validated revision $COSMOS_FRAMEWORK_REV" >&2
+fi
 git status --short --branch
 git remote -v
 ```

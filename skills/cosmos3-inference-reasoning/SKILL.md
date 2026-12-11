@@ -48,7 +48,7 @@ Before the first command of any variant — including a single image-caption smo
    and "uv applies that pin from any cwd under the checkout" (`../cosmos3-inference-generate-media/SKILL.md`, Read this first item 3), so
    Variant 1 (`uv sync`) needs exactly that version. Variant 5 also uses it for reproducibility
    — transformers.md § 1: "use `uv 0.11.29`, matching the version pinned by Cosmos Framework". Before the first `uv` command,
-   install it as [`cosmos3-setup/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-setup/SKILL.md) step 3 does, `curl -LsSf https://astral.sh/uv/0.11.29/install.sh | env UV_INSTALL_DIR="$HOME/.local/bin" sh; export PATH="$HOME/.local/bin:$PATH"`;
+   install it as [`cosmos3-setup/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-setup/SKILL.md) step 3 does, `curl -LsSf https://astral.sh/uv/0.11.29/install.sh | env UV_INSTALL_DIR="$HOME/.local/bin" sh; export PATH="$HOME/.local/bin:$PATH"`;
    every later shell call that runs `uv` starts with `export PATH="$HOME/.local/bin:$PATH"` (item 4), and `uv --version` must print 0.11.29.
 6. Hugging Face access: the notebooks authenticate with `hf auth login` / `uvx hf@latest auth login` or
    `export HF_TOKEN=<your_token>`; "The Cosmos3-Super Reasoner checkpoint is gated on Hugging Face." Skill note (not in
@@ -65,8 +65,8 @@ Before the first command of any variant — including a single image-caption smo
 - Use to choose a Reasoner backend (in-process vs server; Docker vs venv) and a tier (Edge / Nano / Super) for the GPU
 - For image, video or audio generation this is the wrong skill: `../cosmos3-inference-generate-media/SKILL.md`
 - For the Cosmos3 NIM container: `../cosmos3-inference-nim/SKILL.md`; the README's "Run with NIM" quickstart is kept in
-  `references/reasoner-readme.md`, the full guide is [`cookbooks/cosmos3/nim/reasoning.md`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/nim/reasoning.md)
-- For environment problems (CUDA / import / Docker failures), hand off to [`cosmos3-env-troubleshoot/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-env-troubleshoot/SKILL.md)
+  `references/reasoner-readme.md`, the full guide is [`cookbooks/cosmos3/nim/reasoning.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/nim/reasoning.md)
+- For environment problems (CUDA / import / Docker failures), hand off to [`cosmos3-env-troubleshoot/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-env-troubleshoot/SKILL.md)
 
 ## Bundled assets
 
@@ -91,9 +91,9 @@ name them through `asset_path("<file>")`:
 Skill note (not in the source): three clips are NOT vendored (git-LFS objects above the vendoring size):
 `drive_scene_next_action.mp4` (3.27 MiB; Drive Scene Next Action), `temporal_localization_1.mp4` (14.0 MiB; Temporal
 Localization) and `temporal_localization_2.mp4` (3.5 MiB; Event Timeline, Timestamp Query, Interval Question). They stay
-in the cookbook's [`cookbooks/cosmos3/reasoner/assets/`](https://github.com/NVIDIA/cosmos-framework/tree/main/.agents/skills/cookbooks/cosmos3/reasoner/assets) as LFS pointers:
+in the cookbook's [`cookbooks/cosmos3/reasoner/assets/`](https://github.com/NVIDIA/cosmos-framework/tree/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/reasoner/assets) as LFS pointers:
 `git lfs pull --include=".agents/skills/cookbooks/cosmos3/reasoner/assets/<file>"` from the checkout root (git-lfs installed), or download the LFS object from the public repository at the pinned commit,
-`https://media.githubusercontent.com/media/NVIDIA/cosmos-framework/bbd4a67c3cf54cc6699464ad1259f3a0f6537da9/.agents/skills/cookbooks/cosmos3/reasoner/assets/<file>`,
+`https://media.githubusercontent.com/media/NVIDIA/cosmos-framework/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/reasoner/assets/<file>`,
 then copy it into this skill's `assets/` under its own name, where `asset_path("<file>")` expects it.
 
 ## Model sizes vs GPU
@@ -108,7 +108,7 @@ path; it does not unload the generator weights." Skill note (not in the source; 
 | `nvidia/Cosmos3-Edge`  | "the smaller tier and runs on a single GPU" (vllm.md, sglang.md); "Edge is smaller" than the "tens of GiB" Nano/Super downloads (transformers.md § 6); Transformers: `AutoModelForImageTextToText`, "do not load Edge with the Omni class"                                                                                                                                         | one GPU in every notebook (`--gpus '"device=0"'`, `--tp-size 1`); TensorRT-LLM needs `release:1.4.0rc2` ("`v1.4.0rc1` and `release:1.3.0rc22` do not include `Cosmos3EdgeForConditionalGeneration`"); TensorRT-Edge-LLM is Edge-only |
 | `nvidia/Cosmos3-Nano`  | README: "on a single GPU the Cosmos3-Nano Reasoner needs roughly ~34 GB with the Cosmos Framework backend versus ~16–17 GB with vLLM / TensorRT-LLM / Transformers / NIM — about half"; "Nano downloads can use tens of GiB in the Hugging Face cache"; skill note: ~19 GiB peak measured for a reasoner-only Nano image request on one H100 (eval 2026-11-08, see the note above) | one GPU: framework `--parallelism-preset=latency`, TensorRT-LLM `release:1.3.0rc22` (`--gpus '"device=0"'`), Transformers `device_map="auto"`                                                                                        |
 | `nvidia/Cosmos3-Super` | README: "Larger tiers (e.g. Cosmos3-Super) use more in absolute terms, but the same full-omni-vs-reasoner-only gap applies"; "gated on Hugging Face"; framework: "needs a large-memory GPU (or multiple GPUs)"                                                                                                                                                                     | four GPUs in every server notebook (`--tensor-parallel-size 4`, `--tp-size 4`, `--tensor_parallel_size 4`); Transformers `device_map="auto"` "shards Super across multiple GPUs"                                                     |
-| FP8 checkpoints        | vllm.md "Quantized Checkpoints": `nvidia/Cosmos3-Edge-FP8` on `vllm/vllm-openai:nightly`, `nvidia/Cosmos3-Super-FP8` on `vllm/vllm-openai:v0.31.0`; cosmos-framework.md § 7a: `nvidia/Cosmos3-Nano` at revision `fp8`; transformers.md § 3a / § 6: the Nano/Super `fp8` revision through ModelOpt ("Edge has none")                                                                | launched like the bf16 tier of the same backend (FP8 lines per variant below); to quantize your own checkpoint: [`cosmos3-quantization/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-quantization/SKILL.md)                                                                                   |
+| FP8 checkpoints        | vllm.md "Quantized Checkpoints": `nvidia/Cosmos3-Edge-FP8` on `vllm/vllm-openai:nightly`, `nvidia/Cosmos3-Super-FP8` on `vllm/vllm-openai:v0.31.0`; cosmos-framework.md § 7a: `nvidia/Cosmos3-Nano` at revision `fp8`; transformers.md § 3a / § 6: the Nano/Super `fp8` revision through ModelOpt ("Edge has none")                                                                | launched like the bf16 tier of the same backend (FP8 lines per variant below); to quantize your own checkpoint: [`cosmos3-quantization/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-quantization/SKILL.md)                                                                                   |
 
 ## Variant 1 — Cosmos Framework (in-repo `cosmos_framework.scripts.inference`)
 
@@ -117,8 +117,8 @@ Paths, Clone or Reuse, Install, Verify GPU, Create Reasoner Input Files, Run Nan
 first command; README quickstart: `references/reasoner-readme.md` ("Run with Cosmos Framework"). "Models: `Cosmos3-Nano`
 (default), `Cosmos3-Edge`, and `Cosmos3-Super`. All run the same Reasoner entrypoint; only `--checkpoint-path` differs."
 Images only: "Cosmos Framework Reasoner currently treats `vision_path` as a PIL image input, so video Reasoner examples
-should be run with" Variant 2. Requires a framework checkout ([`cosmos3-setup/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-setup/SKILL.md); setup guide
-[`cookbooks/cosmos3/README.md#cosmos-framework`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md#cosmos-framework)). The notebook's § 2
+should be run with" Variant 2. Requires a framework checkout ([`cosmos3-setup/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-setup/SKILL.md); setup guide
+[`cookbooks/cosmos3/README.md#cosmos-framework`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#cosmos-framework)). The notebook's § 2
 cell sets the paths in `os.environ` for its bash cells; skill note (not in the notebook): in a terminal export the same
 variables yourself, from this skill directory, in every shell call that runs a block below:
 
@@ -178,7 +178,7 @@ FP8 (§ 7a "Optional: Run Nano FP8 Text Inference"): "FP8 checkpoints are publis
 repositories as the standard checkpoints, under the `fp8` revision" — `FP8_MODEL_ID="nvidia/Cosmos3-Nano"`,
 `FP8_REVISION="fp8"`, `uvx hf@latest download "$FP8_MODEL_ID" --revision "$FP8_REVISION" --local-dir "$COSMOS3_REPO/checkpoints/Cosmos3-Nano-FP8"`,
 then `.venv/bin/torchrun --nproc-per-node="$FP8_NUM_GPUS" … -m cosmos_framework.scripts.inference --parallelism-preset=throughput --dp-shard-size="$FP8_NUM_GPUS" --dp-replicate-size=1 --cp-size=1 --cfgp-size=1 --no-use-torch-compile … --checkpoint-path "$FP8_CHECKPOINT"`
-("Set `FP8_NUM_GPUS=1` to run without FSDP"); full block in § 7a. To quantize your own: [`cosmos3-quantization/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-quantization/SKILL.md).
+("Set `FP8_NUM_GPUS=1` to run without FSDP"); full block in § 7a. To quantize your own: [`cosmos3-quantization/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-quantization/SKILL.md).
 
 ## Variant 2 — vLLM (Docker server + OpenAI client)
 
@@ -258,7 +258,7 @@ FP8 (§ 2 "Quantized Checkpoints"): "Standalone vLLM uses ModelOpt FP8 for reaso
 `snapshot_download("nvidia/Cosmos3-Edge-FP8", local_dir=str(FP8_MODEL_DIR))` (skipped when `FP8_MODEL_DIR/hf_quant_config.json` exists — "set `FP8_MODEL_DIR` to the local `edge-fp8` or `super-fp8` output" of your own quantization), then the § 2
 FP8 launch: image `vllm/vllm-openai:nightly`, model argument `"$FP8_MODEL_DIR"` with `--served-model-name nvidia/Cosmos3-Edge --async-scheduling --trust-request-mm-kwargs` ("lets each request override media settings such as `num_frames` and `fps`"),
 `-e HF_TOKEN`, the directory mounted read-only; Super FP8: `nvidia/Cosmos3-Super-FP8` on `vllm/vllm-openai:v0.31.0` with `--tensor-parallel-size 4`. "For locally generated outputs, set `FP8_SOURCE_DIR` to the source checkpoint directory … so
-exported symlinks remain readable"; "Keep `HF_HOME` consistent with quantization." To quantize your own: [`cosmos3-quantization/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-quantization/SKILL.md).
+exported symlinks remain readable"; "Keep `HF_HOME` consistent with quantization." To quantize your own: [`cosmos3-quantization/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-quantization/SKILL.md).
 
 ## Variant 3 — SGLang (Docker server + OpenAI client)
 
@@ -305,7 +305,7 @@ default 8001, the same 2 s × 1800 poll of `/health`). Requests: § 3 — the sa
 
 Reference: [`references/tensorrt-llm.md`](references/tensorrt-llm.md) — read § 1 Setup, § 2 Launch a TensorRT-LLM
 server (Nano / Super / Edge; "Wait for the server to be ready"), § 3 Query the model and § 4 Shut down before the first
-command; setup guide [`cookbooks/cosmos3/README.md#tensorrt-llm-reasoner`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md#tensorrt-llm-reasoner).
+command; setup guide [`cookbooks/cosmos3/README.md#tensorrt-llm-reasoner`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#tensorrt-llm-reasoner).
 "**Cosmos3-Nano** and **Cosmos3-Super** use the prebuilt `nvcr.io/nvidia/tensorrt-llm/release:1.3.0rc22` Docker image"
 (the § 1 pull cell, "~20 GB on first run"); "**Cosmos3-Edge** requires TensorRT-LLM >= `v1.4.0rc2` and uses
 `nvcr.io/nvidia/tensorrt-llm/release:1.4.0rc2`" (its § 2 cell pulls it; source-build fallback at `39a44fab`). Client
@@ -405,13 +405,13 @@ FP8 (§ 3a + § 6): `uv pip install "nvidia-modelopt==0.44.0" requests` into the
 because ModelOpt `0.44.0` imports it but does not declare it as a dependency"), then `USE_MODELOPT_FP8 = True` in the § 6
 cell: it imports `modelopt.torch.opt` and `modelopt.torch.quantization.backends.fp8_per_tensor_gemm`, calls
 `enable_huggingface_checkpointing()` and loads `snapshot_download(model_id, revision="fp8")` — "this is not runtime
-quantization" (Nano/Super only: "Edge has none"). To quantize your own: [`cosmos3-quantization/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-quantization/SKILL.md).
+quantization" (Nano/Super only: "Edge has none"). To quantize your own: [`cosmos3-quantization/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-quantization/SKILL.md).
 
 ## Variant 6 — TensorRT-Edge-LLM (ONNX export → engines → C++ `llm_inference`)
 
 Reference: [`references/trt-edge-llm.md`](references/trt-edge-llm.md) — read all of it (§ 1 Setup paths, § 2 Export the
 Reasoner on CPU, § 3 Build the LLM and visual engines, § 4 Write an image reasoning request, § 5 Run reasoning) before
-the first command; setup guide [`cookbooks/cosmos3/README.md#tensorrt-edge-llm`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md#tensorrt-edge-llm)
+the first command; setup guide [`cookbooks/cosmos3/README.md#tensorrt-edge-llm`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#tensorrt-edge-llm)
 (TensorRT-Edge-LLM **v0.11.0**; "Python package on the host; C++ runtime on the device"). Notebook: "Complete the
 upstream Installation first (Python export on an x86 host; C++ runtime on Jetson Thor/Orin, DRIVE, DGX Spark, or an x86
 developer build)"; "It is **not** the datacenter TensorRT-LLM OpenAI-compatible server path." Skill note (not in the
@@ -494,9 +494,9 @@ Origin: `.agents/skills/cookbooks/cosmos3/reasoner/` of the public cosmos-framew
 
 | Skill                                          | When to use                                                            |
 | ---------------------------------------------- | ---------------------------------------------------------------------- |
-| [`cosmos3-setup/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-setup/SKILL.md)                    | Framework checkout and venv for Variant 1                              |
-| [`cosmos3-env-troubleshoot/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-env-troubleshoot/SKILL.md)         | CUDA / import / Docker / download failures                             |
+| [`cosmos3-setup/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-setup/SKILL.md)                    | Framework checkout and venv for Variant 1                              |
+| [`cosmos3-env-troubleshoot/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-env-troubleshoot/SKILL.md)         | CUDA / import / Docker / download failures                             |
 | `../cosmos3-inference-generate-media/SKILL.md` | Image, video and audio generation (the Generator, not the Reasoner)    |
-| [`cosmos3-quantization/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-quantization/SKILL.md)             | Quantizing your own FP8 checkpoint (the released FP8 routes are above) |
+| [`cosmos3-quantization/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-quantization/SKILL.md)             | Quantizing your own FP8 checkpoint (the released FP8 routes are above) |
 | `../cosmos3-inference-nim/SKILL.md`            | Operating the Cosmos3 NIM (Reasoner runtime)                           |
-| [`cosmos3-skill-authoring/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-skill-authoring/SKILL.md)          | Editing this skill's eval cases                                        |
+| [`cosmos3-skill-authoring/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-skill-authoring/SKILL.md)          | Editing this skill's eval cases                                        |

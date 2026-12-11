@@ -2,7 +2,7 @@
 
 > **Skill note (not in the source):** this file is the cookbook README `README.md` (retired into this skill from `.agents/skills/cookbooks/cosmos3/generator/action/README.md`, cosmos-framework `main` bbd4a67) adapted for the installed Action skill paths and the separate Framework checkout.
 
-For Edge/Nano/Super static FP8 checkpoints, see the [quantization cookbook](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-quantization/SKILL.md)
+For Edge/Nano/Super static FP8 checkpoints, see the [quantization cookbook](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-quantization/SKILL.md)
 and the **Quantized Checkpoints** section in the vLLM-Omni notebooks.
 
 Cosmos3-Nano action-generation supports three distinct tasks:
@@ -40,7 +40,7 @@ the three tasks above. TensorRT-Edge-LLM covers the Edge policy task only,
 with the same sample assets.
 
 Environment setup for all backends is centralized in the shared
-[Cosmos3 cookbooks environment setup](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md) guide; each backend below
+[Cosmos3 cookbooks environment setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md) guide; each backend below
 links to the section you need.
 
 Generator requires the Guardrail. Request access to the gated
@@ -75,7 +75,7 @@ A custom action layout requires a compatible registered embodiment/domain and mo
 trained for that action representation. Some dataset-defined domains, such as hand pose and
 LIBERO, can resolve their width from dataset configuration for forward dynamics; this does
 not make arbitrary widths interchangeable within a trained domain. See the
-[Cosmos Framework action-domain registry](https://github.com/NVIDIA/cosmos-framework/blob/main/cosmos_framework/data/generator/action/utils/domain_utils.py)
+[Cosmos Framework action-domain registry](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/cosmos_framework/datasets/generator/action/utils/domain_utils.py)
 for the currently registered canonical widths.
 
 Action data samples across different embodiments can be inspected interactively in the [Cosmos3 Action Viewer](https://huggingface.co/spaces/nvidia/Cosmos3-Action-Viewer) Hugging Face Space.
@@ -83,7 +83,7 @@ Action data samples across different embodiments can be inspected interactively 
 ### AgiBotWorld robot description
 
 The public Cosmos Framework AgiBotWorld forward-kinematics path currently uses the
-committed [`G1_omnipicker_calibrated.urdf`](https://github.com/NVIDIA/cosmos-framework/blob/main/cosmos_framework/data/generator/action/robot_assets/G1_omnipicker_calibrated.urdf)
+committed [`G1_omnipicker_calibrated.urdf`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/cosmos_framework/data/generator/action/robot_assets/G1_omnipicker_calibrated.urdf)
 as its calibrated kinematics reference. The URDF contains `package://` references to
 visual meshes, but those mesh files are not bundled in the framework's `robot_assets`
 directory. They are not required by the action FK path: the loader removes `<visual>`
@@ -105,7 +105,7 @@ rows with the original per-timestep observations instead of treating inverse
 dynamics as a replacement for state estimation.
 
 For a concrete LeRobot-style robotics sample, inspect
-[`assets/droid_lerobot_example/`](https://github.com/NVIDIA/cosmos-framework/tree/main/.agents/skills/cookbooks/cosmos3/generator/action/assets/droid_lerobot_example/).
+[`assets/droid_lerobot_example/`](https://github.com/NVIDIA/cosmos-framework/tree/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/generator/action/assets/droid_lerobot_example/).
 Its metadata declares the DROID state streams
 `observation.state.cartesian_position`,
 `observation.state.joint_positions`, and
@@ -123,7 +123,7 @@ example assets or framework configuration are published.
 
 ### Quickstart
 
-Set up the environment: [Cosmos Framework setup](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md#cosmos-framework).
+Set up the environment: [Cosmos Framework setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#cosmos-framework).
 Activate the framework venv, then run the native inference entrypoint. Forward
 dynamics on Nano looks like:
 
@@ -157,7 +157,7 @@ visualize the generated videos:
 
 ### Quickstart
 
-Set up the environment: [Diffusers setup](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md#diffusers). Action inputs are
+Set up the environment: [Diffusers setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#diffusers). Action inputs are
 grouped into a `CosmosActionCondition`. The pipeline derives the frame count from
 `chunk_size + 1` and the conditioning canvas from `resolution_tier`, so `height`, `width`,
 and `num_frames` stay unset:
@@ -232,7 +232,7 @@ have available.
 ### Quickstart
 
 Set up and launch the VisualGen server with the one-GPU Nano config:
-[TensorRT-LLM setup](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md#tensorrt-llm-generator). Action requests
+[TensorRT-LLM setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#tensorrt-llm-generator). Action requests
 upload a conditioning image as multipart `image_reference` or a video as
 `video_reference`, and put the mode-specific fields under `extra_params`.
 Use the same trained AV prompt as the Cosmos Framework reference; the legacy
@@ -311,7 +311,7 @@ top-level action JSON used by vLLM-Omni.
 ### Quickstart
 
 Set up the environment and start the server:
-[vLLM-Omni setup](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md#vllm-omni) (Docker recommended). From the
+[vLLM-Omni setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#vllm-omni) (Docker recommended). From the
 cookbook root (`.agents/skills`), set `export COSMOS3_WORKDIR=$PWD` and
 `export COSMOS3_HOST_PORT=8001`, then run the Docker command from the env setup
 guide. Wait until this succeeds:
@@ -354,7 +354,7 @@ write outputs under `outputs/cosmos3_action_vllm/`:
 ### Quickstart
 
 On-device TensorRT path for **Cosmos3-Edge-Policy-DROID**. Set up the shared
-[TensorRT-Edge-LLM](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md#tensorrt-edge-llm) environment (upstream
+[TensorRT-Edge-LLM](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#tensorrt-edge-llm) environment (upstream
 install, C++ runtime with `-DBUILD_EXPERIMENTAL_MODELS=ON` and
 `-DENABLE_CUTE_DSL=ALL`). Then follow
 [`run_policy_with_trt_edge_llm.ipynb`](../../cosmos3-inference-action-policy/references/trt-edge-llm.md):
@@ -376,11 +376,11 @@ Optional `--steps` / `--seed` match the upstream VLA guide.
 ## Post-Train for Cosmos3-Nano-Policy-DROID
 
 To reproduce our post-training recipe for [Cosmos3-Nano-Policy-DROID](https://huggingface.co/nvidia/Cosmos3-Nano-Policy-DROID), use the
-[Cosmos3-Nano-Policy-DROID SFT cookbook](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/generator/action/finetune/README.md). It follows the same
+[Cosmos3-Nano-Policy-DROID SFT cookbook](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/generator/action/finetune/README.md). It follows the same
 launch-script pattern as the other Cosmos3 finetune cookbooks while delegating
 the canonical training implementation to Cosmos Framework.
 
-The same [action-policy SFT cookbook](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/generator/action/finetune/README.md) also covers **LIBERO-10**
+The same [action-policy SFT cookbook](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/generator/action/finetune/README.md) also covers **LIBERO-10**
 (`launch_sft_action_policy_libero_10_nano.sh`) — fine-tuning Cosmos3-Nano on the `libero_10`
 simulation benchmark with the same launch-script pattern.
 

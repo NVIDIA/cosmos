@@ -31,7 +31,6 @@ for modality in edge blur depth seg; do
     -i "$SIM_TRANSFER_OUTPUT/requests/$modality.json" \
     -o "$SIM_TRANSFER_OUTPUT/generated/$modality" \
     "${SIM_TRANSFER_CHECKPOINT_ARGS[@]}" \
-    --experiment-overrides "${SIM_TRANSFER_RESOURCE_OVERRIDES[@]}" \
     --defaults-file "$SIM_TRANSFER_SKILL/assets/sample_args.json" \
     --autoregressive=True \
     --cp-size 1 --cfgp-size 1 --dp-shard-size 1 --dp-replicate-size 1 \
@@ -50,14 +49,14 @@ history windows and source-size output.
 
 ## 3. Prepare the training bundle
 
-Follow [training-data preparation](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-transfer/references/local-dataset.md#build-the-example2-bundle)
+Follow [training-data preparation](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-transfer/references/local-dataset.md#build-the-example2-bundle)
 to build the native bundle from the same HF media and a HF tokenizer. The loader
 resizes control and target together, derives edge and blur during loading, and
 retains the 93% structured / 7% dense caption policy.
 
 ## 4. Train Stage 0 through Stage 3
 
-Follow the [training walkthrough](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-transfer/references/local-training.md).
+Follow the [training walkthrough](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-transfer/references/local-training.md).
 It starts at Stage 0 from [Cosmos3-Nano](https://huggingface.co/nvidia/Cosmos3-Nano)
 and uses the checkpoints produced by your stages. Stage 0 uses 480/720;
 Stages 1–3 use 480. Causal chunk size stays one.
@@ -69,4 +68,4 @@ includes checkpoint saving and fresh-process resume.
 ## 5. Generate a long rollout
 
 Use [example1 with depth or segmentation](../SKILL.md#run-example1-long-rollout)
-for 600-frame inference.
+for 597-frame inference.

@@ -40,13 +40,14 @@ source RGB to the native transforms; they do not require stored control videos.
 Depth and segmentation requests use their HF control videos.
 
 Continue with the [Quick Start](quick-start.md). For training, [build the native
-bundle](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-transfer/references/local-dataset.md) from the prepared row and a Hugging Face tokenizer.
+bundle](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-transfer/references/local-dataset.md) from the prepared row and a Hugging Face tokenizer.
 The source videos retain their original resolution; the pipeline selects
 832 × 480 at the 480 tier or 1280 × 720 at the 720 tier.
 
-Required model resources come from [Cosmos3-Nano-Sim-Transfer](https://huggingface.co/nvidia/Cosmos3-Nano-Sim-Transfer),
-[Cosmos3-Nano](https://huggingface.co/nvidia/Cosmos3-Nano) and
-[Wan2.2-TI2V-5B](https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B).
-The [inference guide](../SKILL.md#1-select-the-matched-inference-checkpoint)
-and [Nano conversion guide](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-transfer/references/nano-conversion.md)
-provide their download commands.
+Inference needs only [Cosmos3-Nano-Sim-Transfer](https://huggingface.co/nvidia/Cosmos3-Nano-Sim-Transfer),
+which ships its own text tokenizer and video VAE; the
+[inference guide](../SKILL.md#1-select-the-matched-inference-checkpoint) downloads it.
+Training additionally uses [Cosmos3-Nano](https://huggingface.co/nvidia/Cosmos3-Nano) and
+[Wan2.2-TI2V-5B](https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B); the
+[Nano conversion guide](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-transfer/references/nano-conversion.md)
+downloads them.

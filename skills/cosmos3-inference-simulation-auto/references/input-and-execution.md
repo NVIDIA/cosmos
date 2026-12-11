@@ -154,7 +154,7 @@ saved outputs: a denoising speedup need not produce the same end-to-end speedup.
 Training also stores gradients, optimizer state and backward activations, and
 distillation can hold additional networks. An inference allocation is therefore
 not a training-memory recommendation. Use the separate
-[training memory guidance](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-auto/references/runtime.md#training-memory).
+[training memory guidance](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-auto/references/runtime.md#training-memory).
 
 ### Resolution and aspect ratio
 

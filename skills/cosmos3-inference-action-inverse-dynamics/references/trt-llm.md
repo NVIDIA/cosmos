@@ -10,7 +10,7 @@ Recover an autonomous-driving action trajectory from the checked-in observation 
 
 ## Start the TensorRT-LLM server
 
-Follow the shared [TensorRT-LLM setup](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md#tensorrt-llm-generator), then run this
+Follow the shared [TensorRT-LLM setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#tensorrt-llm-generator), then run this
 from the TensorRT-LLM checkout. This notebook is a client; keep the server in a separate terminal.
 
 ```bash
@@ -193,7 +193,7 @@ print(id_action[:5])
 
 ### 1. "Follow the shared TensorRT-LLM setup": the setup guide's source build, quoted
 
-The setup guide ([cookbooks/cosmos3/README.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md), "TensorRT-LLM Generator" — in the framework checkout:
+The setup guide ([cookbooks/cosmos3/README.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md), "TensorRT-LLM Generator" — in the framework checkout:
 `.agents/skills/cookbooks/cosmos3/README.md`): "Install TensorRT-LLM following its upstream documentation. To build
 TensorRT-LLM from source, follow NVIDIA's Build from Source guide. This is the right path when you need a checkout that
 contains a recent Cosmos3 VisualGen change before it is available in your installed package or release image."

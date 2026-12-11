@@ -262,19 +262,26 @@ print("checkpoint path:", os.environ["COSMOS3_CHECKPOINT_PATH"])
 
 This cell clones the runtime into `$COSMOS3_REPO` if it is missing. The default clone URL uses HTTPS so users do not need to configure an SSH key unless their access requires it.
 
+> **Skill note (not in the source):** a new clone is checked out at the cosmos-framework revision this skill was validated with (`COSMOS_FRAMEWORK_REV`, defaulted in the cell). An existing checkout is left as is; the cell warns when it is at a different revision. Set `COSMOS_FRAMEWORK_REV` before the cell to use another revision.
+
 ```bash
 set -euo pipefail
 
 mkdir -p "$(dirname "$COSMOS3_REPO")"
+COSMOS_FRAMEWORK_REV="${COSMOS_FRAMEWORK_REV:-2af37d506d47d9d8b6652ef174afffeda5cf316a}"  # cosmos-framework revision this skill was validated with
 
 if [ -d "$COSMOS3_REPO/.git" ]; then
   echo "Using existing framework checkout: $COSMOS3_REPO"
 else
   echo "Cloning $COSMOS3_GIT_URL into $COSMOS3_REPO"
   git clone "$COSMOS3_GIT_URL" "$COSMOS3_REPO"
+  git -C "$COSMOS3_REPO" checkout --quiet "$COSMOS_FRAMEWORK_REV"
 fi
 
 cd "$COSMOS3_REPO"
+if [ -d .git ] && [ "$(git rev-parse HEAD)" != "$COSMOS_FRAMEWORK_REV" ]; then
+  echo "WARNING: $COSMOS3_REPO is at $(git rev-parse --short HEAD), not the validated revision $COSMOS_FRAMEWORK_REV" >&2
+fi
 git status --short --branch
 git remote -v
 ```
@@ -363,8 +370,8 @@ if str(COSMOS3_REPO) not in sys.path:
     sys.path.insert(0, str(COSMOS3_REPO))
 
 from cosmos_framework.data.generator.action.action_normalization import denormalize_action
-from cosmos_framework.data.generator.action.utils.pose_utils import pose_abs_to_rel, pose_rel_to_abs
-from cosmos_framework.tools.visualize.video import save_img_or_video
+from cosmos_framework.datasets.generator.action.utils.pose_utils import pose_abs_to_rel, pose_rel_to_abs
+from cosmos_framework.inference.postprocessing.media import save_img_or_video
 
 # frustum: apex + image-rectangle corners (camera +Z forward), and their edges
 _FRUSTUM = np.array([[0, 0, 0], [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]], float)
@@ -518,7 +525,7 @@ The action input is prepared in a JSON file, which can be converted from camera 
 ```python
 if str(COSMOS3_REPO) not in sys.path:
     sys.path.insert(0, str(COSMOS3_REPO))
-from cosmos_framework.data.generator.action.utils.pose_utils import pose_abs_to_rel
+from cosmos_framework.datasets.generator.action.utils.pose_utils import pose_abs_to_rel
 
 poses_abs = np.array([...]) # [T, 4, 4], camera-to-world transformation in opencv convention, unit in meter
 poses_rel = pose_abs_to_rel(
@@ -589,7 +596,7 @@ from mpl_toolkits.mplot3d.art3d import Line3DCollection
 # path before importing `cosmos_framework`.
 if str(COSMOS3_REPO) not in sys.path:
     sys.path.insert(0, str(COSMOS3_REPO))
-from cosmos_framework.data.generator.action.utils.pose_utils import pose_rel_to_abs
+from cosmos_framework.datasets.generator.action.utils.pose_utils import pose_rel_to_abs
 
 # frustum: apex + image-rectangle corners (camera +Z forward), and their edges
 _FRUSTUM = np.array([[0, 0, 0], [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]], float)
@@ -727,7 +734,7 @@ The action input is prepared in a JSON file, which can be converted from camera 
 ```python
 if str(COSMOS3_REPO) not in sys.path:
     sys.path.insert(0, str(COSMOS3_REPO))
-from cosmos_framework.data.generator.action.utils.pose_utils import pose_abs_to_rel
+from cosmos_framework.datasets.generator.action.utils.pose_utils import pose_abs_to_rel
 
 poses_abs = np.array([...]) # [T, 4, 4], camera-to-world transformation in opencv convention, unit in meter
 poses_rel = pose_abs_to_rel(
