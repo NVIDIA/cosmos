@@ -8,9 +8,73 @@ import contextlib
 import sys
 from typing import Any
 
+from pydantic import BaseModel
+
 from . import __version__
 from .contracts import Context, Tool, ToolkitError
 from .runtime import Runtime
+
+
+def _step(runtime: Runtime, tool: Tool, code: str) -> str:
+    """The next action for a check that failed with this code."""
+    if code != "configuration":
+        return f"Inspect cosmos {tool.name} --help and its configured dependencies"
+    env = f"COSMOS_{tool.name}".upper().replace("-", "_")
+    fix = "Set them"
+    if tool.name in ("generate", "vlm"):  # the tools cosmos configure binds
+        fix = "Run cosmos configure --base-url with the server's URL, or set them"
+    return (
+        f"{fix} under settings.{tool.name} in {runtime.config_path} or as {env}_<FIELD>; "
+        f"flags and {env}_<FIELD> override the file; see cosmos {tool.name} --help"
+    )
+
+
+async def _functions(
+    runtime: Runtime,
+    tool: Tool,
+    overrides: dict[str, Any],
+    own: dict[str, Any],
+    result: dict[str, Any],
+) -> BaseModel | None:
+    """Check each action's binding once, when the file gives actions settings of their own.
+
+    An action with no settings of its own whose tool settings do not resolve is not configured
+    and is left out. One with its own settings that do not resolve is a blocker.
+    """
+    commands = tool.commands()
+    groups: list[tuple[BaseModel, list[str]]] = []
+    for name in (name for name in commands if name):
+        try:
+            settings = runtime.settings(tool, overrides, name)
+        except ToolkitError as exc:
+            if name in own:
+                result["blockers"].append(
+                    {
+                        "code": exc.code,
+                        "message": f"{name}: {exc}",
+                        "next_action": _step(runtime, tool, exc.code),
+                    }
+                )
+                result["capabilities"][name] = False
+            continue
+        members = next((m for bound, m in groups if bound == settings), None)
+        if members is None:
+            groups.append((settings, [name]))
+        else:
+            members.append(name)
+    functions: dict[str, Any] = {}
+    for settings, members in groups:
+        with contextlib.redirect_stdout(sys.stderr):
+            details = await tool.check(Context(runtime), settings)
+        blockers = details.pop("blockers", [])
+        result["blockers"] += [b for b in blockers if b not in result["blockers"]]
+        known = details.pop("capabilities", {})
+        # An action is capable when its binding has no blocker and the check does not rule it out.
+        result["capabilities"] |= {k: v for k, v in known.items() if k not in commands}
+        result["capabilities"] |= {m: not blockers and known.get(m) is not False for m in members}
+        functions |= dict.fromkeys(members, details)
+    result["functions"] = functions
+    return groups[0][0] if groups else None
 
 
 async def check(
@@ -21,10 +85,10 @@ async def check(
     overrides: dict[str, Any] | None = None,
     action: str | None = None,
 ) -> dict[str, Any]:
-    """Check each configured binding once; a tool with named actions reports them as functions.
+    """Check one binding: the action's, or the tool's for every action.
 
-    An action whose settings do not resolve is not configured: it is left out, unless no
-    action resolves or it is the action asked for.
+    When the config file gives actions settings of their own, the tool's check covers each
+    configured action instead and reports it under functions.
     """
     result: dict[str, Any] = {
         "tool": tool.name,
@@ -34,61 +98,27 @@ async def check(
         "blockers": [],
     }
     try:
-        named = [name for name in tool.commands() if name]
-        groups: list[tuple[Any, list[str]]] = []
-        failure = None
-        for name in [action] if action else named or [""]:
-            try:
-                settings = runtime.settings(tool, overrides or {}, name)
-            except ToolkitError as exc:
-                if action or not named:
-                    raise
-                failure = failure or exc
-                continue
-            members = next((m for bound, m in groups if bound == settings), None)
-            if members is None:
-                groups.append((settings, [name]))
-            else:
-                members.append(name)
-        if not groups:
-            raise failure
-        functions: dict[str, Any] = {}
-        for settings, members in groups:
+        own = runtime.action_settings(tool) if tool.settings_from_config else {}
+        if action or not own:
+            settings = runtime.settings(tool, overrides or {}, action or "")
             with contextlib.redirect_stdout(sys.stderr):
                 details = await tool.check(Context(runtime), settings)
-            blockers = details.pop("blockers", [])
-            result["blockers"] += [b for b in blockers if b not in result["blockers"]]
-            result["capabilities"] |= details.pop("capabilities", {})
-            if named:
-                result["capabilities"] |= dict.fromkeys(members, not blockers)
-                functions |= dict.fromkeys(members, details)
-            else:
-                result.update(details)
-        if named:
-            result["functions"] = functions
+            result.update(details)
+        else:
+            settings = await _functions(runtime, tool, overrides or {}, own, result)
         if probe and not result["blockers"]:
             with contextlib.redirect_stdout(sys.stderr):
-                result["probe"] = await tool.probe(Context(runtime), groups[0][0])
+                result["probe"] = await tool.probe(Context(runtime), settings)
         result["ready"] = not result["blockers"]
     except (Exception, SystemExit) as exc:
         code = exc.code if isinstance(exc, ToolkitError) else "readiness"
-        step = f"Inspect cosmos {tool.name} --help and its configured dependencies"
-        if code == "configuration":
-            env = f"COSMOS_{tool.name}".upper().replace("-", "_")
-            fix = "Set them"
-            if tool.name in ("generate", "vlm"):  # the tools cosmos configure binds
-                fix = "Run cosmos configure --base-url with the server's URL, or set them"
-            step = (
-                f"{fix} under settings.{tool.name} in {runtime.config_path} or as {env}_<FIELD>; "
-                f"flags and {env}_<FIELD> override the file; see cosmos {tool.name} --help"
-            )
         result["blockers"].append(
             {
                 "code": code,
                 "message": str(exc)
                 if isinstance(exc, ToolkitError)
                 else f"Check failed ({type(exc).__name__})",
-                "next_action": step,
+                "next_action": _step(runtime, tool, code),
             }
         )
     return result

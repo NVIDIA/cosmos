@@ -156,15 +156,20 @@ class Runtime:
             self._jobstore = JobStore(self.home / "jobs.sqlite3")
         return self._jobstore
 
-    def snapshot_settings(self, tool: Tool, bound: BaseModel) -> dict[str, Any]:
+    def snapshot_settings(self, tool: Tool, bound: BaseModel, action: str = "") -> dict[str, Any]:
         from .dispatch import public
 
         snapshot = public(bound)
         for name, field in tool.Settings.model_fields.items():
             if secret_type(field.annotation):
                 variable = f"COSMOS_{tool.name}_{name}".upper().replace("-", "_")
-                source = "env" if variable in os.environ else "config"
-                snapshot[name] = {"$cosmos_secret": {"field": name, "source": source}}
+                marker: dict[str, Any] = {"field": name, "source": "env"}
+                if variable not in os.environ:
+                    # The reference, never the secret: rebinding the action before the job runs
+                    # cannot pair another server's key with this job's endpoint.
+                    configured = self.configured(tool, action) if tool.settings_from_config else {}
+                    marker = {"field": name, "source": "config", "reference": configured.get(name)}
+                snapshot[name] = {"$cosmos_secret": marker}
         return snapshot
 
     def restore_settings(self, tool: Tool, snapshot: dict[str, Any], action: str = "") -> BaseModel:
@@ -175,21 +180,22 @@ class Runtime:
                 continue
             variable = f"COSMOS_{tool.name}_{name}".upper().replace("-", "_")
             # Jobs created before this setting was declared have no saved source.
-            source = (
-                values[name]["$cosmos_secret"]["source"]
-                if name in values
-                else ("env" if variable in os.environ else "config")
-            )
+            marker = values[name]["$cosmos_secret"] if name in values else {}
+            source = marker.get("source") or ("env" if variable in os.environ else "config")
             if source == "env":
                 if variable not in os.environ:
                     raise ToolkitError("configuration", f"Missing secret reference {variable}", 3)
                 values[name] = _env_value(field.annotation, os.environ[variable])
             else:
-                configured = self.configured(tool, action)
-                if name in configured:
-                    values[name] = _config_value(field.annotation, configured[name], read=True)
+                # Jobs submitted before references were recorded read the file again.
+                if "reference" in marker:
+                    reference = marker["reference"]
                 else:
+                    reference = self.configured(tool, action).get(name)
+                if reference is None:
                     values.pop(name, None)
+                else:
+                    values[name] = _config_value(field.annotation, reference, read=True)
         try:
             return tool.Settings.model_validate(values, by_name=True, by_alias=False)
         except ValidationError as exc:
@@ -202,13 +208,13 @@ class Runtime:
         return self.home / "config.yaml"
 
     def config(self) -> Config:
-        # config.json is the earlier format: read while there is no config.yaml, replaced on save.
+        # config.json is the earlier format: read while there is no config.yaml, then left as is.
         legacy = self.home / "config.json"
         path = legacy if legacy.exists() and not self.config_path.exists() else self.config_path
         try:
             text = path.read_text(encoding="utf-8")
             data = json.loads(text) if path == legacy else yaml.safe_load(text)
-            return Config.model_validate(data or {})
+            return Config.model_validate({} if data is None else data)
         except FileNotFoundError:
             return Config()
         except (OSError, ValueError, yaml.YAMLError) as exc:
@@ -220,20 +226,28 @@ class Runtime:
         )
         try:
             atomic_write(self.config_path, text)
-            (self.home / "config.json").unlink(missing_ok=True)
         except OSError as exc:
             raise ToolkitError("configuration", f"Cannot write {self.config_path}", 3) from exc
+
+    def action_settings(self, tool: Tool) -> dict[str, dict[str, Any]]:
+        """settings.<tool>.actions: the actions the file gives settings of their own."""
+        if "actions" in tool.Settings.model_fields:  # the tool's own setting
+            return {}
+        actions = self.config().settings.get(tool.name, {}).get("actions") or {}
+        if not actions:
+            return {}
+        if not isinstance(actions, dict) or set(actions) - set(tool.commands()):
+            raise ToolkitError("configuration", f"Unknown actions in settings.{tool.name}", 3)
+        if not all(isinstance(own, dict) for own in actions.values()):
+            raise ToolkitError("configuration", f"Invalid settings.{tool.name}.actions", 3)
+        return actions
 
     def configured(self, tool: Tool, action: str = "") -> dict[str, Any]:
         """The file's settings.<tool>, with settings.<tool>.actions.<action> over them."""
         block = dict(self.config().settings.get(tool.name, {}))
-        actions = block.pop("actions", None) or {}
-        if actions and (not isinstance(actions, dict) or set(actions) - set(tool.commands())):
-            raise ToolkitError("configuration", f"Unknown actions in settings.{tool.name}", 3)
-        own = actions.get(action) or {}
-        if not isinstance(own, dict):
-            raise ToolkitError("configuration", f"Invalid settings.{tool.name}.actions", 3)
-        return block | own
+        if "actions" not in tool.Settings.model_fields:
+            block.pop("actions", None)
+        return block | self.action_settings(tool).get(action, {})
 
     @contextlib.contextmanager
     def locked(self) -> Iterator[None]:

@@ -16,6 +16,12 @@ from cosmos_toolkit.runtime import Config
 MODEL = "nvidia/Cosmos3-Nano"
 CLIENT = httpx.AsyncClient
 NANO = {"text2image": True, "predict": True, "image2video": True, "transfer": True}
+
+
+def only(action):
+    return dict.fromkeys(NANO, False) | {action: True}
+
+
 PNG = base64.b64encode(b"\x89PNG\r\n\x1a\n" + bytes(12)).decode("ascii")
 ACTIONS = ("image-edit", "image2video", "predict", "text2image", "transfer")
 STORED = {
@@ -83,9 +89,10 @@ def servers(runtime, reply):
         (MODEL, NANO),
         ("nvidia/Cosmos3-Super-FP8", NANO),
         ("/models/Cosmos3-Nano/", NANO),
-        ("nvidia/Cosmos3-Edge", {"image2video": True}),
-        ("nvidia/Cosmos3-Super-Text2Image", {"text2image": True}),
-        ("nvidia/Cosmos3-Super-Image2Video-4Step", {"image2video": True}),
+        # Edge text-to-image and predict stay unknown; models.md rules out Edge transfer.
+        ("nvidia/Cosmos3-Edge", {"image2video": True, "transfer": False}),
+        ("nvidia/Cosmos3-Super-Text2Image", only("text2image")),
+        ("nvidia/Cosmos3-Super-Image2Video-4Step", only("image2video")),
         ("nvidia/Cosmos3-Nano-Policy-DROID", {}),
     ],
 )
@@ -190,8 +197,11 @@ def test_vlm_check_blockers(invoke, monkeypatch, tmp_path):
         "auth",
         "http://h:8000 requires an API key",
     )
-    assert "COSMOS_VLM_API_KEY, or settings.vlm.api_key in" in blocker["next_action"]
-    assert '{"env": "NAME"} or {"file": "PATH"}; flags and' in blocker["next_action"]
+    assert blocker["next_action"].startswith(
+        "Run cosmos configure --base-url http://h:8000/v1 --api-key-env NAME"
+    )
+    assert "set api_key in" in blocker["next_action"]
+    assert blocker["next_action"].endswith("COSMOS_VLM_API_KEY sets one key for every function")
     monkeypatch.setenv("COSMOS_VLM_API_KEY", "stale")
     code, result = check(invoke, *args)
     assert result["blockers"][0]["message"] == "http://h:8000 rejected the API key"
@@ -266,17 +276,17 @@ def test_missing_settings_name_configure_and_the_config_file(invoke, monkeypatch
     assert "COSMOS_VLM_<FIELD>" in blocker["next_action"]
 
 
-def test_generate_check_reports_each_action(invoke, monkeypatch):
-    # Settings for the whole tool bind every action to the same endpoint: one request.
+def test_generate_check_with_one_binding_for_every_action(invoke, monkeypatch):
+    # Settings for the whole tool bind every action to the same endpoint: one request, and the
+    # model's capabilities, as before per-action settings.
     seen = []
     mock(monkeypatch, vllm(seen=seen))
     monkeypatch.setenv("COSMOS_GENERATE_ENDPOINT", "http://h:8001/v1")
     monkeypatch.setenv("COSMOS_GENERATE_MODEL", MODEL)
     code, result = check(invoke, "generate", "--check")
     assert (code, result["blockers"], seen) == (0, [], ["/v1/models"])
-    assert result["capabilities"] == dict.fromkeys(ACTIONS, True)
-    assert set(result["functions"]) == set(ACTIONS)
-    assert result["functions"]["text2image"]["backend"] is None
+    assert result["capabilities"] == NANO | {"image-edit": False}
+    assert "functions" not in result and result["backend"] is None
 
 
 def test_generate_check_reports_configured_actions(invoke, monkeypatch, runtime):
@@ -299,11 +309,30 @@ def test_generate_check_reports_configured_actions(invoke, monkeypatch, runtime)
 
     # One action's check reads only that action's binding; flags override it.
     code, result = check(invoke, "generate", "predict", "--check")
-    assert (code, list(result["functions"])) == (0, ["predict"])
+    assert (code, result["backend"], result["endpoint"]) == (
+        0,
+        "openai.video.sync",
+        video["endpoint"],
+    )
     args = ["generate", "predict", "--check", "--backend", "openai.video.async"]
-    assert check(invoke, *args)[1]["functions"]["predict"]["backend"] == "openai.video.async"
+    assert check(invoke, *args)[1]["backend"] == "openai.video.async"
     code, result = check(invoke, "generate", "text2image", "--check")
     assert code == 3 and result["blockers"][0]["code"] == "configuration"
+
+    # An action with settings of its own that do not resolve is a blocker, not left out.
+    broken = video | {"api_key": {"env": "UNSET_KEY"}}
+    runtime.save(Config(settings={"generate": {"actions": actions | {"transfer": broken}}}))
+    code, result = check(invoke, "generate", "--check")
+    messages = [b["message"] for b in result["blockers"]]
+    assert code == 3 and "transfer: Cannot read secret reference" in messages
+    assert result["capabilities"]["transfer"] is False and "transfer" not in result["functions"]
+    assert result["capabilities"]["predict"] is True
+
+    # A reachable binding whose model does not run the action is not capable of it.
+    cosmos3_edit = video | {"backend": "openai.images.edits"}
+    runtime.save(Config(settings={"generate": {"actions": {"image-edit": cosmos3_edit}}}))
+    code, result = check(invoke, "generate", "--check")
+    assert (code, result["blockers"], result["capabilities"]) == (0, [], {"image-edit": False})
 
 
 def test_cosmos3_image_edit_refused_before_sending(invoke, monkeypatch, tmp_path):
@@ -342,6 +371,9 @@ def test_job_records_the_configured_server(invoke, monkeypatch, runtime):
             "revision": "a" * 40,
         }
     ]
+    # A model configure did not bind is not known to be served.
+    reply = invoke(*args[:-1], "other/model")
+    assert [s["served"] for s in servers(runtime, reply)] == [None]
 
 
 def test_generate_job_records_the_configured_server(invoke, monkeypatch, runtime, tmp_path):

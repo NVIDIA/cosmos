@@ -56,28 +56,38 @@ cosmos generate --check
 | TensorRT-LLM | models `owned_by` `tensorrt_llm` | the same routes, with `trtllm.images.generations` for `text2image`; a server with only chat routes is `vlm` with backend `openai` |
 | NIM | `/v1/metadata` gives a `model_type` | `generator`: `text2image`, `image2video`, `predict` and `transfer` with `nim`; `reasoner`: `vlm` with `cosmos_reason_nim` |
 
-A server that lists several models needs `--model`; an API key comes from
+A server that lists several models needs `--model`. An API key comes from
 `--api-key-env VARIABLE` and is stored as a reference, never as its value; without it, the
-functions configure binds send no key. Actions a
-Cosmos3 checkpoint cannot run are skipped: no Cosmos3 checkpoint edits images. Each run binds
-only the functions of one server, so a second server keeps the first one's other functions.
-A full route URL binds only the functions that post to it: configure an image-editing
-deployment beside Cosmos3 with `--base-url http://localhost:8002/v1/images/edits`. A server
-that publishes no `/openapi.json` takes one full route URL per function. The vLLM and
-vLLM-Omni readings were checked against live servers (vLLM 0.21.0, vLLM-Omni 0.31.0); the
-TensorRT-LLM and NIM ones follow `trtllm-serve`'s source and the Cosmos3 NIM recipe, untested
-against live servers.
+functions configure binds get `api_key: null` and send no key, although
+`COSMOS_<TOOL>_API_KEY` in the environment still sets one key for every function. Actions the
+model does not run are skipped: no Cosmos3 checkpoint edits images, a single-purpose Cosmos3
+checkpoint runs only its own action, and Cosmos3-Edge does not run `transfer`.
 
-Calls use the configuration with no discovery. `--backend`, `--endpoint` (also
-`--base-url`) and `--model` override it for one call, as `COSMOS_<TOOL>_<FIELD>` does for
-every call. `cosmos <tool> --check` reports each configured function's status: see
-[Single-turn model chat](#single-turn-model-chat).
+Each run binds the functions of one server and keeps the others, and the other settings of
+the functions it binds. A route list does not say what a model runs: vLLM-Omni lists every
+media route whatever model it serves. So a base URL takes an action bound to another server
+only when its model is known to run it (a Cosmos3 checkpoint that runs it), the server is a
+NIM, or the model bound there is known not to run it; the others are listed under `skipped`.
+A full route URL binds only the functions that post to it, from any server: configure an image-editing deployment beside Cosmos3 with
+`--base-url http://localhost:8002/v1/images/edits`, or a chat model on vLLM-Omni with its
+`/v1/chat/completions` URL. A server that publishes no `/openapi.json` takes one full route
+URL per function. The vLLM and vLLM-Omni readings were checked against live servers (vLLM
+0.21.0, vLLM-Omni 0.31.0); the TensorRT-LLM and NIM ones follow `trtllm-serve`'s source and
+the Cosmos3 NIM recipe, untested against live servers.
+
+Calls use the configuration with no discovery. `--backend`, `--endpoint` (on `vlm` and
+`generate`, also `--base-url`) and `--model` override it for one call, as
+`COSMOS_<TOOL>_<FIELD>` does for every call; configure's result names any of those set in the
+environment. A key in `config.yaml` goes with a call whose endpoint a flag overrides. A full
+route URL is posted to as given, whatever the backend. `cosmos <tool> --check` reports each
+configured function's status: see [Single-turn model chat](#single-turn-model-chat).
 
 ## Generate a video
 
 Run `cosmos configure --base-url` with the generator's URL, or set
-`COSMOS_GENERATE_ENDPOINT` to its full `/v1/videos/sync` URL and `COSMOS_GENERATE_MODEL` to
-its model ID. When required, use `COSMOS_GENERATE_API_KEY`.
+`COSMOS_GENERATE_ENDPOINT` to its `/v1` base URL and `COSMOS_GENERATE_MODEL` to its model ID;
+both apply to every generate action, which adds its own route. When required, use
+`COSMOS_GENERATE_API_KEY`.
 
 ```bash
 cosmos generate image2video --image first.jpg --prompt "The camera moves forward." --output clip.mp4
@@ -243,19 +253,22 @@ authenticated endpoint uses `COSMOS_VLM_API_KEY` or a secret reference in
 `settings.vlm.api_key` in `config.yaml`.
 
 `cosmos vlm --check` and `cosmos generate --check` report the status of the configured
-functions, with no inference and no discovery: for each, its endpoint, model and backend,
-and from the endpoint's `/v1/models` whether it answers, accepts the API key and serves the
-model, and the model's context limit (`max_model_len`) when the server gives it. The
-server's name and version are the ones `cosmos configure` stored. `generate --check` lists
-each configured action under `functions`; an action with no endpoint or model is not
-configured and left out. `cosmos generate <action> --check` checks that action, with its
-flags. An endpoint path without `/v1` is a blocker when it is a server root, or a prefix the
-server lists models under, since calls post to it as given. A check does not send to the
-function's route, so it cannot tell that a server answers there. Each `vlm` and `generate`
-job records the server `cosmos configure` stored for its endpoint, with no request: its
-name, version, model, whether it is served, `max_model_len` and revision, as a `server`
-observation (`cosmos jobs get JOB_ID`). A job on an endpoint configure never read records
-none.
+functions, with no inference and no discovery: the endpoint, model and backend, and from the
+endpoint's `/v1/models` whether it answers, accepts the API key and serves the model, and the
+model's context limit (`max_model_len`) when the server gives it. The server's name and
+version are the ones `cosmos configure` stored. When `config.yaml` gives generate actions
+settings of their own, as configure writes them, `generate --check` checks each configured
+action and lists it under `functions`. An action with no settings of its own whose tool
+settings do not resolve is not configured and left out; one whose own settings do not
+resolve is a blocker. `capabilities[action]` is false when the action's binding has a blocker or its
+model is known not to run it. `cosmos generate <action> --check` checks that action, with
+its flags. An endpoint path without `/v1` is a blocker when it is a server root, or a prefix
+the server lists models under, since calls post to it as given. A check sends nothing to the
+function's route, so it cannot tell that the server serves that route, and only
+`/v1/models` is asked whether it takes the key. Each `vlm` and `generate` job records the
+server `cosmos configure` stored for its endpoint, with no request: its name, version, model,
+whether configure bound that model, `max_model_len` and revision, as a `server` observation
+(`cosmos jobs get JOB_ID`). A job on an endpoint configure never read records none.
 
 ```bash
 cosmos vlm --prompt "Describe a Newton’s cradle."
@@ -492,17 +505,20 @@ settings:
   vlm:
     endpoint: http://localhost:8000/v1
     model: nvidia/Cosmos3-Nano
+    api_key: {env: MODEL_KEY}
     backend: vllm
   generate:
     actions:
       text2image:
         endpoint: http://localhost:8001/v1
         model: nvidia/Cosmos3-Nano
+        api_key: null
         backend: openai.images.generations
 servers:
   http://localhost:8000/v1:
     name: vllm
     version: 0.21.0
+    model_type: null
     models:
       nvidia/Cosmos3-Nano: {max_model_len: 262144, revision: null}
 ```
@@ -510,8 +526,8 @@ servers:
 `settings.<tool>` holds a tool's settings, and `settings.<tool>.actions.<action>` one action's
 settings over them. `servers` holds what `cosmos configure` read from each server, by its
 `/v1` base URL; `--help`, `--check` and job records show it. A `config.json` from an earlier
-version is read while there is no `config.yaml`, and replaced by `config.yaml` at the next
-write.
+version is read while there is no `config.yaml`; the next write creates `config.yaml`, and
+`config.json` is then left as it was and no longer read.
 
 Settings precedence is invocation overrides > `COSMOS_<TOOL>_<FIELD>` >
 configuration > Pydantic defaults. Declare settings using `Tool.Settings`.

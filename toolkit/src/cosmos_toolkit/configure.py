@@ -17,6 +17,7 @@ from typing import Any
 import click
 import httpx
 
+from .builtins import builtin_tools
 from .contracts import ToolkitError
 from .endpoint_info import base_url, body, capabilities, listed, urls
 from .onboarding import endpoint_url
@@ -139,12 +140,15 @@ async def configure(
             2,
         )
     model = model or ids[0]
-    owner = next(e for e in found["entries"] if e["id"] == model).get("owned_by")
+    entry = next(e for e in found["entries"] if e["id"] == model)
+    owner = entry.get("owned_by")
     routes = found["routes"]
+    # The server's route list names it; without one, the route URL given is all there is.
+    known = routes if routes is not None else ({route} if route else set())
     if found["model_type"]:
         name = "nim"
     elif owner == "vllm":
-        name = "vllm-omni" if routes and routes & MEDIA else "vllm"
+        name = "vllm-omni" if known & MEDIA else "vllm"
     else:
         name = {"tensorrt_llm": "trtllm"}.get(owner, owner) if isinstance(owner, str) else None
     if route:
@@ -166,70 +170,105 @@ async def configure(
     can = capabilities(model)
     skipped = {a: f"{model} cannot run {a}" for a in generate if can.get(a) is False}
     generate = {a: b for a, b in generate.items() if a not in skipped}
-    if not vlm and not generate:
-        reasons = "; ".join(skipped.values()) or f"no route of {name or 'the server'} matches"
-        raise ToolkitError("invalid_input", f"No function to configure at {url}: {reasons}", 2)
 
     stored = base_url(base)
-    binding = {"endpoint": stored, "model": model} | (
-        {"api_key": {"env": api_key_env}} if api_key_env else {}
-    )
-    models = {}
-    for entry in found["entries"]:
-        snapshot = re.search(r"/snapshots/([0-9a-f]{40})", str(entry.get("root") or ""))
-        length = entry.get("max_model_len")
-        models[entry["id"]] = {
-            "max_model_len": length if isinstance(length, int) else None,
-            "revision": snapshot[1] if snapshot else None,
-        }
+    # A reference to the key, or null: a function never takes a key set for another server.
+    binding = {
+        "endpoint": stored,
+        "model": model,
+        "api_key": {"env": api_key_env} if api_key_env else None,
+    }
+    snapshot = re.search(r"/snapshots/([0-9a-f]{40})", str(entry.get("root") or ""))
+    length = entry.get("max_model_len")
+    details = {
+        "max_model_len": length if isinstance(length, int) else None,
+        "revision": snapshot[1] if snapshot else None,
+    }
     server = {"name": name, "version": found["version"], "model_type": found["model_type"]}
+    tools = builtin_tools()
     with runtime.locked():
         config = runtime.config()
+        actions = runtime.action_settings(tools["generate"])
+        block = config.settings.get("generate") or {}
+        shared = {k: v for k, v in block.items() if k != "actions"}
+        for action in list(generate):
+            # A route list does not say what a model runs: it never takes an action from
+            # another server unless the model is known to run it or a route URL names it.
+            current = shared | (actions.get(action) or {})
+            if not (route or name == "nim" or can.get(action)) and held(current, action, stored):
+                skipped[action] = (
+                    f"{action} stays at {base_url(current['endpoint'])}; pass its full route "
+                    "URL to bind it here"
+                )
+                del generate[action]
+        if not vlm and not generate:
+            reasons = "; ".join(skipped.values()) or f"no route of {name or 'the server'} matches"
+            raise ToolkitError("invalid_input", f"No function to configure at {url}: {reasons}", 2)
         if vlm:
-            block = config.settings.setdefault("vlm", {})
-            block.pop("api_key", None)
-            block |= binding | {"backend": vlm}
+            config.settings.setdefault("vlm", {}).update(binding | {"backend": vlm})
         if generate:
+            # Other settings of an action, such as video_url_mode, stay.
             block = config.settings.setdefault("generate", {})
-            actions = block.get("actions") if isinstance(block.get("actions"), dict) else {}
-            # Without --api-key-env, a key set for every action is not sent to this server.
-            keyless = {"api_key": None} if "api_key" in block and not api_key_env else {}
             block["actions"] = actions | {
-                a: binding | keyless | {"backend": b} for a, b in generate.items()
+                a: (actions.get(a) or {}) | binding | {"backend": b} for a, b in generate.items()
             }
-        config.servers[stored] = server | {"models": models}
+        previous = config.servers.get(stored) or {}
+        models = previous.get("models") if isinstance(previous.get("models"), dict) else {}
+        config.servers[stored] = server | {"models": models | {model: details}}
         runtime.save(config)
     configured = {"vlm": vlm} if vlm else {}
     if generate:
         configured["generate"] = generate
+    environment = [
+        variable
+        for tool in configured
+        for field in tools[tool].Settings.model_fields
+        if (variable := f"COSMOS_{tool}_{field}".upper()) in os.environ
+    ]
+    next_action = "Run " + " and ".join(f"cosmos {tool} --check" for tool in configured)
+    if environment:
+        next_action += f"; {', '.join(environment)} override config.yaml on every call"
     return {
         "base_url": stored,
-        "server": server | {"model": model, "models": ids} | models[model],
+        "server": server | {"model": model, "models": ids} | details,
         "configured": configured,
         "skipped": skipped,
         "file": str(runtime.config_path),
-        "next_action": "Run " + " and ".join(f"cosmos {tool} --check" for tool in configured),
+        "next_action": next_action,
     }
+
+
+def held(binding: dict[str, Any], action: str, base: str) -> bool:
+    """Whether another server is bound to the action, with a model not known unable to run it."""
+    endpoint = binding.get("endpoint")
+    if not endpoint or base_url(endpoint) == base:
+        return False
+    return capabilities(binding.get("model")).get(action) is not False
 
 
 def summary(runtime: Runtime, tool: str) -> str | None:
     """What the config file binds for a tool, for --help: functions, model, server, backend."""
     try:
         config = runtime.config()
-        block = {k: v for k, v in (config.settings.get(tool) or {}).items() if k != "actions"}
-        actions = (config.settings.get(tool) or {}).get("actions") or {}
-        bindings = {name: block | own for name, own in actions.items() if isinstance(own, dict)}
-        if not bindings and block.get("endpoint"):
-            bindings = {"": block}
+        block = config.settings.get(tool) or {}
+        shared = {k: v for k, v in block.items() if k != "actions"}
+        actions = block.get("actions") or {}
+        bindings = {name: shared | own for name, own in actions.items() if isinstance(own, dict)}
+        # The actions with no settings of their own use the tool's.
+        bindings[""] = shared
         groups: dict[tuple[Any, Any, Any], list[str]] = {}
         for name, bound in bindings.items():
-            group = (bound.get("model"), bound.get("endpoint"), bound.get("backend"))
-            groups.setdefault(group, []).append(name)
+            if bound.get("endpoint"):
+                group = (bound.get("model"), bound.get("endpoint"), bound.get("backend"))
+                label = name or ("other actions" if actions else "")
+                groups.setdefault(group, []).append(label)
         parts = []
         for (model, endpoint, backend), names in groups.items():
-            server = (config.servers.get(base_url(endpoint)) or {}) if endpoint else {}
+            server = config.servers.get(base_url(endpoint)) or {}
             found = " ".join(filter(None, (server.get("name"), server.get("version"))))
-            text = f"{model} at {endpoint}" + (f" ({found})" if found else "")
+            # Never show credentials or query parameters.
+            shown = httpx.URL(str(endpoint)).copy_with(userinfo=b"", query=None, fragment=None)
+            text = f"{model} at {shown}" + (f" ({found})" if found else "")
             text += f" via {backend}" if backend else ""
             names = [name for name in names if name]
             parts.append((", ".join(names) + ": " if names else "") + text)

@@ -16,11 +16,12 @@ from .contracts import Context, ToolkitError
 from .generate_http import endpoint_headers
 from .runtime import Runtime
 
-# Generate actions each Cosmos3 checkpoint supports, from the workflow table and example
-# checkpoints in docs/reference/models.md. Two Edge actions stay unlisted: Edge predicts from
-# text only, which True cannot say, and models.md marks its text-to-image unsupported while
-# the generate-media recipe runs it. No Cosmos3 checkpoint edits images: vLLM-Omni serves the
-# edit route and fails inside it (HTTP 500). Unlisted actions are tried as before.
+# Generate actions each Cosmos3 checkpoint runs, from the workflow table (Super, Nano, Edge) and
+# the single-purpose checkpoints in docs/reference/models.md; the other actions of a listed
+# checkpoint are False. Two Edge actions stay unknown: Edge predicts from text only, which True
+# cannot say, and models.md marks its text-to-image unsupported while the generate-media recipe
+# runs it. No Cosmos3 checkpoint edits images: vLLM-Omni serves the edit route and fails inside
+# it (HTTP 500). Unknown actions are tried as before.
 _COSMOS3 = {
     "nano": ("text2image", "predict", "image2video", "transfer"),
     "super": ("text2image", "predict", "image2video", "transfer"),
@@ -30,17 +31,22 @@ _COSMOS3 = {
     "super-image2video": ("image2video",),
     "super-image2video-4step": ("image2video",),
 }
+_UNKNOWN = {"edge": ("text2image", "predict")}
+ACTIONS = ("text2image", "predict", "image2video", "transfer", "image-edit")
 
 
 def capabilities(model: str | None) -> dict[str, bool]:
-    """Known generate actions of a served model ID: True documented, False impossible."""
+    """Generate actions of a served model ID: True it runs them, False it does not; else unknown."""
     # The name is the last path segment: /data/cosmos3-eval/Qwen-Image-Edit is not Cosmos3.
     name = (model or "").rstrip("/")
     match = re.fullmatch(r"(?:.*/)?cosmos-?3(?:-([^/]+?))?(?:-fp8)?", name, re.IGNORECASE)
     if not match:
         return {}
-    modes = _COSMOS3.get((match[1] or "").lower(), ())
-    return {action: True for action in modes} | {"image-edit": False}
+    mode = (match[1] or "").lower()
+    if mode not in _COSMOS3:
+        return {"image-edit": False}
+    unknown = _UNKNOWN.get(mode, ())
+    return {action: action in _COSMOS3[mode] for action in ACTIONS if action not in unknown}
 
 
 def refuse_unsupported(model: str | None, action: str) -> None:
@@ -150,7 +156,8 @@ def record(ctx: Context, endpoint: object, model: str | None) -> None:
         "name": server.get("name"),
         "version": server.get("version"),
         "model": model,
-        "served": model in models if model is not None and models else None,
+        # configure stores the models it bound; another model's state is unknown.
+        "served": True if model in models else None,
         "max_model_len": entry.get("max_model_len"),
         "revision": entry.get("revision"),
     }
@@ -194,8 +201,9 @@ def report(
             {
                 "code": "auth",
                 "message": f"{info['url']} {verb}",
-                "next_action": f"Set {env}_API_KEY, or settings.{tool}.api_key in {file} as "
-                '{"env": "NAME"} or {"file": "PATH"}; ' + overrides,
+                "next_action": f"Run cosmos configure --base-url {url} --api-key-env NAME with "
+                f'the key in NAME, or set api_key in {file} as {{"env": "NAME"}} or '
+                f'{{"file": "PATH"}}; {env}_API_KEY sets one key for every function',
             }
         )
     elif not info["models"]:

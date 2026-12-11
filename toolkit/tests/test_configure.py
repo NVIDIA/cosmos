@@ -13,8 +13,9 @@ import json
 import httpx
 import pytest
 import yaml
+from pydantic import create_model
 
-from cosmos_toolkit.contracts import ToolkitError
+from cosmos_toolkit.contracts import Tool, ToolkitError
 from cosmos_toolkit.generate import GENERATE_TOOL
 from cosmos_toolkit.runtime import Config
 from cosmos_toolkit.vlm import VLM_TOOL
@@ -130,7 +131,7 @@ def test_vllm_binds_vlm(invoke, monkeypatch, runtime):
         ("GET", "/version"),
         ("GET", "/openapi.json"),
     ]
-    vlm = {"endpoint": "http://h:8000/v1", "model": MODEL, "backend": "vllm"}
+    vlm = {"endpoint": "http://h:8000/v1", "model": MODEL, "api_key": None, "backend": "vllm"}
     assert saved(runtime)["settings"] == {"vlm": vlm}
     assert saved(runtime)["servers"]["http://h:8000/v1"]["models"][MODEL]["max_model_len"] == 262144
 
@@ -244,7 +245,7 @@ def test_without_a_route_list_name_the_route(invoke, monkeypatch, runtime):
     assert saved(runtime)["settings"]["vlm"]["endpoint"] == "http://h:8000/v1"
 
 
-def test_model_choice(invoke, monkeypatch):
+def test_model_choice(invoke, monkeypatch, runtime):
     mock(monkeypatch, VLLM | {"/v1/models": listing("a", "b")})
     code, out = configure(invoke, "http://h:8000/v1")
     message = "Pass --model with one of the models http://h:8000/v1 serves: a, b"
@@ -252,6 +253,10 @@ def test_model_choice(invoke, monkeypatch):
     assert configure(invoke, "http://h:8000/v1", "--model", "c")[0] == 2
     code, out = configure(invoke, "http://h:8000/v1", "--model", "b")
     assert (code, out["result"]["server"]["model"]) == (0, "b")
+    # Only the model bound is stored: a gateway's whole list stays out of config.yaml.
+    assert list(saved(runtime)["servers"]["http://h:8000/v1"]["models"]) == ["b"]
+    configure(invoke, "http://h:8000/v1", "--model", "a")
+    assert set(saved(runtime)["servers"]["http://h:8000/v1"]["models"]) == {"a", "b"}
 
 
 def test_errors(invoke, monkeypatch, runtime):
@@ -286,9 +291,9 @@ def test_the_api_key_is_stored_as_a_reference(invoke, monkeypatch, runtime):
     assert "s3cr3t" not in runtime.config_path.read_text()
     assert saved(runtime)["settings"]["vlm"]["api_key"] == {"env": "MODEL_KEY"}
     assert runtime.settings(VLM_TOOL, {}).api_key.get_secret_value() == "s3cr3t"
-    # Configuring again without a key drops the old reference.
+    # Configuring again without a key stores none.
     configure(invoke, "http://h:8000/v1")
-    assert "api_key" not in saved(runtime)["settings"]["vlm"]
+    assert saved(runtime)["settings"]["vlm"]["api_key"] is None
     # A generate key set for every action is not sent to a server bound without one.
     every = {"endpoint": "http://k/v1", "model": "edit", "api_key": {"env": "MODEL_KEY"}}
     runtime.save(Config(settings={"generate": every}))
@@ -296,6 +301,11 @@ def test_the_api_key_is_stored_as_a_reference(invoke, monkeypatch, runtime):
     configure(invoke, "http://h:8001/v1")
     assert runtime.settings(GENERATE_TOOL, {}, "predict").api_key is None
     assert runtime.settings(GENERATE_TOOL, {}, "image-edit").api_key.get_secret_value() == "s3cr3t"
+    # A key in the environment goes to every function; configure says the environment wins.
+    monkeypatch.setenv("COSMOS_GENERATE_API_KEY", "hosted-key")
+    code, out = configure(invoke, "http://h:8001/v1")
+    ending = "COSMOS_GENERATE_API_KEY override config.yaml on every call"
+    assert out["result"]["next_action"].endswith(ending)
 
 
 def test_behind_a_proxy_prefix(invoke, monkeypatch, runtime):
@@ -321,6 +331,13 @@ def test_help_shows_what_configure_bound(invoke, monkeypatch, runtime):
         f"Configured: {MODEL} at http://h:8000/v1 (vllm 0.21.0) via vllm",
     ):
         assert "".join(line.split()) in text
+    # Actions with no settings of their own use the tool's; credentials never show.
+    config = runtime.config()
+    config.settings["generate"] |= {"endpoint": "http://u:s3cr3t@h:9000/v1?key=t0ken", "model": "m"}
+    runtime.save(config)
+    text = "".join(invoke("--help").output.split())
+    assert "otheractions:mathttp://h:9000/v1" in text
+    assert "s3cr3t" not in text and "t0ken" not in text
     runtime.config_path.write_text("settings: [unclosed")
     reply = invoke("--help")
     assert reply.exit_code == 0 and "Configured" not in reply.output
@@ -355,7 +372,7 @@ def test_calls_and_checks_use_each_action_binding(invoke, monkeypatch, runtime, 
     assert result["functions"]["text2image"]["server"]["name"] == "vllm-omni"
 
 
-def test_config_json_is_read_then_replaced(runtime):
+def test_config_json_is_read_until_config_yaml_exists(runtime):
     legacy = runtime.home / "config.json"
     legacy.parent.mkdir(parents=True)
     legacy.write_text(
@@ -363,11 +380,16 @@ def test_config_json_is_read_then_replaced(runtime):
     )
     assert runtime.config().settings["vlm"]["model"] == MODEL
     runtime.save(runtime.config())
-    assert not legacy.exists()
     assert saved(runtime) == {"settings": {"vlm": {"endpoint": "http://h/v1", "model": MODEL}}}
-    runtime.config_path.write_text("settings: [unclosed")
-    with pytest.raises(ToolkitError, match="Cannot read"):
-        runtime.config()
+    # config.json stays as it was, and is no longer read.
+    legacy.write_text(json.dumps({"settings": {}}))
+    assert runtime.config().settings["vlm"]["model"] == MODEL
+    runtime.config_path.write_text("")
+    assert runtime.config() == Config()
+    for text in ("settings: [unclosed", "[]", "false"):
+        runtime.config_path.write_text(text)
+        with pytest.raises(ToolkitError, match="Cannot read"):
+            runtime.config()
 
 
 def test_action_settings(runtime, monkeypatch):
@@ -380,10 +402,87 @@ def test_action_settings(runtime, monkeypatch):
     bound = runtime.settings(GENERATE_TOOL, {}, "predict")
     assert (bound.backend, bound.video_url_mode) == ("openai.video.async", "reference")
     assert runtime.settings(GENERATE_TOOL, {}, "transfer").backend == "openai.video.sync"
-    snapshot = runtime.snapshot_settings(GENERATE_TOOL, bound)
+    snapshot = runtime.snapshot_settings(GENERATE_TOOL, bound, "predict")
+    # Rebinding the action before the job runs leaves the job its own key for its endpoint.
+    monkeypatch.setenv("OTHER_KEY", "other")
+    other = own | {"api_key": {"env": "OTHER_KEY"}}
+    runtime.save(Config(settings={"generate": tool | {"actions": {"predict": other}}}))
     restored = runtime.restore_settings(GENERATE_TOOL, snapshot, "predict")
     assert restored.api_key.get_secret_value() == "s3cr3t"
 
     runtime.save(Config(settings={"generate": tool | {"actions": {"typo": own}}}))
     with pytest.raises(ToolkitError, match="Unknown actions in settings.generate"):
         runtime.settings(GENERATE_TOOL, {}, "predict")
+
+    # A tool whose own setting is named actions keeps it.
+    class Batch(Tool):
+        name = "batch"
+        Settings = create_model("Batch", actions=(list[str] | None, None))
+
+    runtime.save(Config(settings={"batch": {"actions": ["a", "b"]}}))
+    assert runtime.settings(Batch(), {}).actions == ["a", "b"]
+
+
+def test_a_route_list_never_takes_an_action_from_another_server(invoke, monkeypatch, runtime):
+    # vLLM-Omni lists every media route whatever model it serves. An edit model's base URL
+    # binds image-edit and leaves the actions Cosmos3 runs where they are.
+    mock(monkeypatch, OMNI)
+    configure(invoke, "http://h:8001/v1")
+    edit = OMNI | {"/v1/models": listing("Qwen/Qwen-Image-Edit", max_model_len=None)}
+    mock(monkeypatch, edit)
+    code, out = configure(invoke, "http://h:8002/v1")
+    assert code == 0, out
+    assert out["result"]["configured"] == {"generate": {"image-edit": "openai.images.edits"}}
+    stays = "stays at http://h:8001/v1; pass its full route URL to bind it here"
+    assert out["result"]["skipped"]["predict"] == f"predict {stays}"
+
+    # In the other order, Cosmos3 takes the actions it runs; an action's other settings stay.
+    runtime.config_path.unlink()
+    configure(invoke, "http://h:8002/v1")
+    config = runtime.config()
+    config.settings["generate"]["actions"]["predict"]["video_url_mode"] = "reference"
+    runtime.save(config)
+    mock(monkeypatch, OMNI)
+    configure(invoke, "http://h:8001/v1")
+    actions = saved(runtime)["settings"]["generate"]["actions"]
+    where = {action: binding["endpoint"] for action, binding in actions.items()}
+    cosmos3 = dict.fromkeys(("text2image", *VIDEO), "http://h:8001/v1")
+    assert where == cosmos3 | {"image-edit": "http://h:8002/v1"}
+    assert actions["predict"]["video_url_mode"] == "reference"
+
+    # A Cosmos3 binding for every action yields image-edit, which Cosmos3 cannot run.
+    shared = {"endpoint": "http://h:8001/v1", "model": MODEL, "backend": "openai.video.sync"}
+    runtime.save(Config(settings={"generate": shared}))
+    mock(monkeypatch, edit)
+    code, out = configure(invoke, "http://h:8002/v1")
+    assert out["result"]["configured"] == {"generate": {"image-edit": "openai.images.edits"}}
+
+
+def test_naming_without_a_route_list_and_by_owned_by(invoke, monkeypatch):
+    # Without /openapi.json, the route URL given names the server.
+    mock(monkeypatch, {k: v for k, v in OMNI.items() if k != "/openapi.json"})
+    code, out = configure(invoke, "http://h:8001/v1/images/generations")
+    assert (code, out["result"]["server"]["name"]) == (0, "vllm-omni")
+    # Any other server is named by its models' owned_by.
+    mock(monkeypatch, VLLM | {"/v1/models": listing(MODEL, owner="sglang")})
+    code, out = configure(invoke, "http://h:8003/v1")
+    assert (out["result"]["server"]["name"], out["result"]["configured"]) == (
+        "sglang",
+        {"vlm": "openai"},
+    )
+
+
+def test_base_url_names_an_endpoint_only_on_the_tools_configure_binds(disk, invoke):
+    # A plugin's own base_url input keeps its flag.
+    module = disk / "__init__.py"
+    source = module.read_text().replace(
+        'prefix: str = ""', 'prefix: str = ""\n    endpoint: str = ""'
+    )
+    source = source.replace("    text: str\n", "    text: str\n    base_url: str = ''\n")
+    source = source.replace(
+        "settings.prefix + inputs.text * inputs.count", "settings.endpoint + '|' + inputs.base_url"
+    )
+    module.write_text(source)
+    reply = invoke("echo", "--text", "x", "--base-url", "b", "--endpoint", "e")
+    assert reply.exit_code == 0, reply.output
+    assert json.loads(reply.stdout)["result"]["text"] == "e|b"

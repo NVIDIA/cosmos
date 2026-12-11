@@ -115,7 +115,7 @@ async def execute(
             "tool": tool_name,
             "action": action_name,
             "inputs": public(parsed),
-            "settings": runtime.snapshot_settings(tool, bound),
+            "settings": runtime.snapshot_settings(tool, bound, action_name),
             "definition": action_signature(action),
         },
         key=idempotency_key,

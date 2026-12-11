@@ -73,7 +73,10 @@ inference. It distinguishes secret, authentication, endpoint and model blockers.
 Endpoint profiles are connection metadata in `config.yaml` under `endpoints.local`
 or `endpoints.default`. They do not silently override arbitrary plugin settings.
 For the built-in `vlm` and `generate` tools, `cosmos configure --base-url URL` reads
-the server's metadata routes and binds the functions it serves in their settings.
+the server's metadata routes and binds the functions it serves in their settings. A base
+URL takes an action bound to another server only when its model is known to run it, the
+server is a NIM, or the model bound there is known not to run it; the result lists the
+others under `skipped`. A full route URL binds only the functions that post to it.
 The onboarding agent inspects the selected model plugin's actual settings schema,
 binds the endpoint/model using that contract, runs its check/probe and executes
 the first task. No inference plugin ships in PR #409 or this change.
@@ -96,21 +99,26 @@ The built-in `vlm` and `generate` checks report the status of the configured fun
 no discovery: they read the endpoint's `/v1/models` and nothing else. For each function they
 give its endpoint, model and backend; whether the endpoint answers, accepts the API key and
 serves the model; the model's `max_model_len` when the server gives it; and the server's name
-and version as `cosmos configure` stored them. `generate --check` checks each configured
-action, lists them under `functions` and sets `capabilities[action]` to whether that action
-is ready; actions with the same settings share one request. An action with no endpoint or
-model is not configured and is left out, unless none is configured or it is the action
-checked: `cosmos generate <action> --check` checks that action with its flags. An endpoint is
+and version as `cosmos configure` stored them. When `config.yaml` gives generate actions
+settings of their own, as `cosmos configure` writes them, `generate --check` checks each
+configured action, lists them under `functions` and sets `capabilities[action]` to whether
+that action's binding has no blocker and its model is not known unable to run it; actions
+with the same settings share one request. An action with no settings of its own whose tool
+settings do not resolve is not configured and is left out; one whose own settings do not
+resolve is a blocker. Otherwise the check covers one binding, as does
+`cosmos generate <action> --check`, which checks that action with its flags. An endpoint is
 blocked when its path has no `/v1` and is a server root or a prefix the server lists models
 under (calls post to it as given), does not answer, rejects or requires an API key, gives no
 model list, or does not serve the model. The `nim` backend sends no model, so its check takes
 the NIM's own. A check sends nothing to the function's route, so it cannot tell that the
-server serves that route: a chat endpoint set for `generate` passes. The result names the
+server serves that route: a chat endpoint set for `generate` passes. Blockers name the
 config file; flags and `COSMOS_<TOOL>_<FIELD>` override the file. `generate` capabilities
-come from the Cosmos3 workflows in `docs/reference/models.md`: no checkpoint edits images, so
-`image-edit` with a Cosmos3 model is refused before the request. Their jobs record the server
-`cosmos configure` stored for their endpoint, with no request: its name, version, the model,
-whether `configure` saw it served, `max_model_len` and revision, as a `server` observation, so
+come from the Cosmos3 workflows in `docs/reference/models.md`: no checkpoint edits images, a
+single-purpose checkpoint runs only its own action, and Cosmos3-Edge does not run
+`transfer`; `image-edit` with a Cosmos3 model is refused before the request. Their jobs
+record the server `cosmos configure` stored for their endpoint, with no request: its name,
+version, the model, whether `configure` bound that model (unknown for another), `max_model_len`
+and revision, as a `server` observation, so
 each result names what it ran against. A job on an endpoint `configure` never read records
 none.
 

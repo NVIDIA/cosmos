@@ -417,11 +417,12 @@ class Generate(Tool):
     }
 
     async def check(self, ctx: Context, settings: Settings) -> dict[str, Any]:
-        """The status of one configured binding; readiness reports it for each action."""
+        """The status of one binding, and the actions its model runs as far as they are known."""
         info = await endpoint_info.describe(
             settings.endpoint, settings.api_key, served_model(settings)
         )
-        return endpoint_info.report(ctx, "generate", settings, info, {})
+        known = endpoint_info.capabilities(info["model"])
+        return endpoint_info.report(ctx, "generate", settings, info, known)
 
 
 GENERATE_TOOL = Generate()

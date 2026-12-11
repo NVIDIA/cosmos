@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import sys
 from pathlib import Path
 
@@ -19,6 +20,9 @@ def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("COSMOS_HOME", str(tmp_path / "home"))
     monkeypatch.delenv("COSMOS_PLUGIN_PATH", raising=False)
     monkeypatch.delenv("COSMOS_CATALOG", raising=False)
+    # A developer's own endpoint settings would override every test's.
+    for name in [n for n in os.environ if n.startswith(("COSMOS_VLM_", "COSMOS_GENERATE_"))]:
+        monkeypatch.delenv(name)
     monkeypatch.setattr(discovery.metadata, "entry_points", lambda **kwargs: [])
     old_path = list(sys.path)
     yield

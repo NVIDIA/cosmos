@@ -100,7 +100,9 @@ def _value(raw: str, annotation: Any) -> Any:
         return raw
 
 
-def _options(model: type[BaseModel], *, settings: bool = False) -> list[click.Option]:
+def _options(
+    model: type[BaseModel], *, settings: bool = False, base_url: bool = False
+) -> list[click.Option]:
     options = []
     for name, field in model.model_fields.items():
         if settings and name == "timeout":
@@ -124,8 +126,8 @@ def _options(model: type[BaseModel], *, settings: bool = False) -> list[click.Op
         flag = name.replace("_", "-")
         boolean = field.annotation is bool
         declaration = f"--{flag}/--no-{flag}" if boolean else f"--{flag}"
-        # --base-url is cosmos configure's name for an endpoint; both work on every call.
-        aliases = ["--base-url"] if settings and name == "endpoint" else []
+        # --base-url is cosmos configure's name for an endpoint, on the tools it binds.
+        aliases = ["--base-url"] if base_url and name == "endpoint" else []
         options.append(
             click.Option(
                 [declaration, *aliases, name],
@@ -223,7 +225,7 @@ def command(runtime: Runtime, tool: Tool, name: str, action: Action) -> click.Co
             click.Option(["--json"], help="Input object as JSON; replaces input flags"),
             click.Option(["--settings-json"], help="Non-secret settings overrides as JSON"),
             *_options(action.Input),
-            *_options(tool.Settings, settings=True),
+            *_options(tool.Settings, settings=True, base_url=tool.name in ("generate", "vlm")),
         ],
     )
 
