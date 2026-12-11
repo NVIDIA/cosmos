@@ -49,7 +49,7 @@ async def _functions(
         try:
             settings = runtime.settings(tool, overrides, name)
         except ToolkitError as exc:
-            shared = runtime.configured(tool, name).get("endpoint")
+            shared = runtime.configured(tool, name).get("endpoint") is not None
             if name in own or shared or variable in os.environ or "endpoint" in overrides:
                 result["blockers"].append(
                     {
@@ -107,7 +107,13 @@ async def check(
             with contextlib.redirect_stdout(sys.stderr):
                 details = await tool.check(Context(runtime), settings)
             result.update(details)
-            if action and result["capabilities"].get(action) is False:
+            unable = action and result["capabilities"].get(action) is False
+            if result["blockers"]:  # as for each function: a blocked binding runs no action
+                commands = tool.commands()
+                result["capabilities"] = {
+                    k: False if k in commands else v for k, v in result["capabilities"].items()
+                }
+            if unable:
                 result["blockers"].append(
                     {
                         "code": "configuration",
@@ -115,11 +121,6 @@ async def check(
                         "next_action": _step(runtime, tool, "configuration"),
                     }
                 )
-            commands = tool.commands()
-            result["capabilities"] = {
-                k: not result["blockers"] and v is not False if k in commands else v
-                for k, v in result["capabilities"].items()
-            }
         else:
             settings = await _functions(runtime, tool, overrides or {}, own, result)
         if probe and not result["blockers"]:

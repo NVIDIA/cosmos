@@ -422,7 +422,10 @@ def test_action_settings(runtime, monkeypatch):
     with pytest.raises(ToolkitError, match="Unknown actions in settings.generate"):
         runtime.settings(GENERATE_TOOL, {}, "predict")
     # An action written with nothing under it has no settings of its own.
-    runtime.save(Config(settings={"generate": tool | {"actions": {"transfer": None}}}))
+    runtime.save(
+        Config(settings={"generate": tool | {"actions": {"transfer": None, "predict": {}}}})
+    )
+    assert runtime.action_settings(GENERATE_TOOL) == {}
     assert runtime.settings(GENERATE_TOOL, {}, "transfer").backend == "openai.video.sync"
     # A tool without actions takes no action settings, not even for its unnamed command.
     runtime.save(Config(settings={"vlm": {"actions": {"": {"model": MODEL}}}}))

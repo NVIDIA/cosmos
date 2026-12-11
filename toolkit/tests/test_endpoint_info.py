@@ -10,6 +10,8 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
+from cosmos_toolkit import readiness
+from cosmos_toolkit.contracts import Action, Empty, Tool
 from cosmos_toolkit.endpoint_info import capabilities, describe
 from cosmos_toolkit.runtime import Config
 
@@ -341,6 +343,7 @@ def test_generate_check_reports_configured_actions(invoke, monkeypatch, runtime)
     code, result = check(invoke, "generate", "image-edit", "--check")
     messages = [b["message"] for b in result["blockers"]]
     assert (code, messages) == (3, ["The model these settings name cannot run image-edit"])
+    assert result["capabilities"] == NANO | {"image-edit": False}
 
     # Actions left to a binding for the whole tool are configured: when it does not resolve,
     # each is a blocker. A setting for the whole tool other than an endpoint binds nothing.
@@ -352,6 +355,27 @@ def test_generate_check_reports_configured_actions(invoke, monkeypatch, runtime)
     runtime.save(Config(settings={"generate": {"video_url_mode": "reference"} | own}))
     code, result = check(invoke, "generate", "--check")
     assert (code, list(result["functions"])) == (0, ["image-edit"])
+    # An endpoint set for the whole tool counts even when it is not a valid one.
+    runtime.save(Config(settings={"generate": {"endpoint": ""} | own}))
+    code, result = check(invoke, "generate", "--check")
+    assert code == 3 and result["capabilities"]["transfer"] is False
+
+
+def test_a_plugin_check_keeps_its_own_capability_values(runtime):
+    # Core changes an action's capability only when the binding has a blocker.
+    async def run(ctx, inputs, settings):
+        raise NotImplementedError
+
+    class Export(Tool):
+        name = "export"
+        summary = "Export"
+        actions = {"export": Action(Empty, Empty, run, "Export")}
+
+        async def check(self, ctx, settings):
+            return {"capabilities": {"export": None}, "blockers": []}
+
+    result = asyncio.run(readiness.check(runtime, Export(), action="export"))
+    assert (result["ready"], result["capabilities"]) == (True, {"export": None})
 
 
 def test_cosmos3_image_edit_refused_before_sending(invoke, monkeypatch, tmp_path):

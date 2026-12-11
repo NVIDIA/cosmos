@@ -242,8 +242,8 @@ class Runtime:
         # A tool without actions runs one command, named "": it takes no action settings.
         if not isinstance(actions, dict) or set(actions) - (set(tool.commands()) - {""}):
             raise ToolkitError("configuration", f"Unknown actions in settings.{tool.name}", 3)
-        # An action written with nothing under it has no settings of its own.
-        actions = {name: own for name, own in actions.items() if own is not None}
+        # An action written with nothing under it, or {}, has no settings of its own.
+        actions = {name: own for name, own in actions.items() if own not in (None, {})}
         if not all(isinstance(own, dict) for own in actions.values()):
             raise ToolkitError("configuration", f"Invalid settings.{tool.name}.actions", 3)
         return actions

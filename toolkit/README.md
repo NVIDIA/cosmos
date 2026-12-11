@@ -62,8 +62,8 @@ functions configure binds get `api_key: null` and send no key, although `COSMOS_
 in the environment still sets one key for every function. Actions the model is known not to run
 are skipped: no Cosmos3 checkpoint edits images, the single-purpose text-to-image and
 image-to-video checkpoints run only their own action, and Cosmos3-Edge does not run `transfer`.
-Of other models, Cosmos3 policy checkpoints included, nothing is known: configure goes by the
-server's routes, as below.
+For the rest, Cosmos3 policy checkpoints included, configure goes by the server's routes, as
+below.
 
 Each run binds the functions of one server and keeps the others, and the other settings of the
 functions it binds. It never removes a binding: a function a server no longer serves stays
@@ -75,9 +75,10 @@ server is a NIM, or the model bound there is known not to run it; the others are
 configure an image-editing deployment beside Cosmos3 with
 `--base-url http://localhost:8002/v1/images/edits`, or a chat model on vLLM-Omni with its
 `/v1/chat/completions` URL. A server other than a NIM that publishes no `/openapi.json` takes
-one full route URL per function. The vLLM and vLLM-Omni readings were checked against live
-servers (vLLM 0.21.0, vLLM-Omni 0.31.0); the TensorRT-LLM and NIM ones follow `trtllm-serve`'s
-source and the Cosmos3 NIM recipe, untested against live servers.
+one full route URL at a time; `/v1/videos/sync` binds `image2video`, `predict` and `transfer`
+at once. The vLLM and vLLM-Omni readings were checked against live servers (vLLM 0.21.0,
+vLLM-Omni 0.31.0); the TensorRT-LLM and NIM ones follow `trtllm-serve`'s source and the Cosmos3
+NIM recipe, untested against live servers.
 
 Calls use the configuration with no discovery. `--backend`, `--endpoint` (on `vlm` and
 `generate`, also `--base-url`) and `--model` override it for one call, as
