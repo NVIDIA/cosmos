@@ -287,6 +287,10 @@ def test_generate_check_with_one_binding_for_every_action(invoke, monkeypatch):
     assert (code, result["blockers"], seen) == (0, [], ["/v1/models"])
     assert result["capabilities"] == NANO | {"image-edit": False}
     assert "functions" not in result and result["backend"] is None
+    # A binding with a blocker is capable of nothing, as when each action has its own.
+    monkeypatch.setenv("COSMOS_GENERATE_ENDPOINT", "http://h:8001")
+    code, result = check(invoke, "generate", "--check")
+    assert code == 3 and set(result["capabilities"].values()) == {False}
 
 
 def test_generate_check_reports_configured_actions(invoke, monkeypatch, runtime):
@@ -333,6 +337,21 @@ def test_generate_check_reports_configured_actions(invoke, monkeypatch, runtime)
     runtime.save(Config(settings={"generate": {"actions": {"image-edit": cosmos3_edit}}}))
     code, result = check(invoke, "generate", "--check")
     assert (code, result["blockers"], result["capabilities"]) == (0, [], {"image-edit": False})
+    # Checking that action alone says it cannot run, as the call would.
+    code, result = check(invoke, "generate", "image-edit", "--check")
+    messages = [b["message"] for b in result["blockers"]]
+    assert (code, messages) == (3, ["The model these settings name cannot run image-edit"])
+
+    # Actions left to a binding for the whole tool are configured: when it does not resolve,
+    # each is a blocker. A setting for the whole tool other than an endpoint binds nothing.
+    own = {"actions": {"image-edit": cosmos3_edit}}
+    runtime.save(Config(settings={"generate": broken | own}))
+    code, result = check(invoke, "generate", "--check")
+    messages = [b["message"] for b in result["blockers"]]
+    assert code == 3 and "predict: Cannot read secret reference" in messages
+    runtime.save(Config(settings={"generate": {"video_url_mode": "reference"} | own}))
+    code, result = check(invoke, "generate", "--check")
+    assert (code, list(result["functions"])) == (0, ["image-edit"])
 
 
 def test_cosmos3_image_edit_refused_before_sending(invoke, monkeypatch, tmp_path):

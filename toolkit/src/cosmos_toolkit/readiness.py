@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import contextlib
+import os
 import sys
 from typing import Any
 
@@ -38,16 +39,18 @@ async def _functions(
 ) -> BaseModel | None:
     """Check each action's binding once, when the file gives actions settings of their own.
 
-    An action with no settings of its own whose tool settings do not resolve is not configured
-    and is left out. One with its own settings that do not resolve is a blocker.
+    An action with neither settings of its own nor an endpoint set for the whole tool is not
+    configured and is left out. Any other whose settings do not resolve is a blocker.
     """
     commands = tool.commands()
+    variable = f"COSMOS_{tool.name}_ENDPOINT".upper().replace("-", "_")
     groups: list[tuple[BaseModel, list[str]]] = []
     for name in (name for name in commands if name):
         try:
             settings = runtime.settings(tool, overrides, name)
         except ToolkitError as exc:
-            if name in own:
+            shared = runtime.configured(tool, name).get("endpoint")
+            if name in own or shared or variable in os.environ or "endpoint" in overrides:
                 result["blockers"].append(
                     {
                         "code": exc.code,
@@ -104,6 +107,19 @@ async def check(
             with contextlib.redirect_stdout(sys.stderr):
                 details = await tool.check(Context(runtime), settings)
             result.update(details)
+            if action and result["capabilities"].get(action) is False:
+                result["blockers"].append(
+                    {
+                        "code": "configuration",
+                        "message": f"The model these settings name cannot run {action}",
+                        "next_action": _step(runtime, tool, "configuration"),
+                    }
+                )
+            commands = tool.commands()
+            result["capabilities"] = {
+                k: not result["blockers"] and v is not False if k in commands else v
+                for k, v in result["capabilities"].items()
+            }
         else:
             settings = await _functions(runtime, tool, overrides or {}, own, result)
         if probe and not result["blockers"]:

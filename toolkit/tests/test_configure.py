@@ -13,7 +13,7 @@ import json
 import httpx
 import pytest
 import yaml
-from pydantic import create_model
+from pydantic import SecretStr, create_model
 
 from cosmos_toolkit.contracts import Tool, ToolkitError
 from cosmos_toolkit.generate import GENERATE_TOOL
@@ -379,9 +379,11 @@ def test_config_json_is_read_until_config_yaml_exists(runtime):
         json.dumps({"settings": {"vlm": {"endpoint": "http://h/v1", "model": MODEL}}})
     )
     assert runtime.config().settings["vlm"]["model"] == MODEL
+    before = legacy.read_text()
     runtime.save(runtime.config())
     assert saved(runtime) == {"settings": {"vlm": {"endpoint": "http://h/v1", "model": MODEL}}}
     # config.json stays as it was, and is no longer read.
+    assert legacy.read_text() == before
     legacy.write_text(json.dumps({"settings": {}}))
     assert runtime.config().settings["vlm"]["model"] == MODEL
     runtime.config_path.write_text("")
@@ -410,9 +412,22 @@ def test_action_settings(runtime, monkeypatch):
     restored = runtime.restore_settings(GENERATE_TOOL, snapshot, "predict")
     assert restored.api_key.get_secret_value() == "s3cr3t"
 
+    # A job whose secret the file did not set never takes one set later.
+    runtime.save(Config(settings={"generate": tool}))
+    snapshot = runtime.snapshot_settings(GENERATE_TOOL, runtime.settings(GENERATE_TOOL, {}))
+    runtime.save(Config(settings={"generate": tool | {"api_key": {"env": "OTHER_KEY"}}}))
+    assert runtime.restore_settings(GENERATE_TOOL, snapshot).api_key is None
+
     runtime.save(Config(settings={"generate": tool | {"actions": {"typo": own}}}))
     with pytest.raises(ToolkitError, match="Unknown actions in settings.generate"):
         runtime.settings(GENERATE_TOOL, {}, "predict")
+    # An action written with nothing under it has no settings of its own.
+    runtime.save(Config(settings={"generate": tool | {"actions": {"transfer": None}}}))
+    assert runtime.settings(GENERATE_TOOL, {}, "transfer").backend == "openai.video.sync"
+    # A tool without actions takes no action settings, not even for its unnamed command.
+    runtime.save(Config(settings={"vlm": {"actions": {"": {"model": MODEL}}}}))
+    with pytest.raises(ToolkitError, match="Unknown actions in settings.vlm"):
+        runtime.settings(VLM_TOOL, {})
 
     # A tool whose own setting is named actions keeps it.
     class Batch(Tool):
@@ -421,6 +436,16 @@ def test_action_settings(runtime, monkeypatch):
 
     runtime.save(Config(settings={"batch": {"actions": ["a", "b"]}}))
     assert runtime.settings(Batch(), {}).actions == ["a", "b"]
+
+    # A secret the file sets to null is restored as null, even where the setting is required.
+    class Keyed(Tool):
+        name = "keyed"
+        Settings = create_model("Keyed", token=(SecretStr | None, ...))
+
+    runtime.save(Config(settings={"keyed": {"token": None}}))
+    keyed = Keyed()
+    snapshot = runtime.snapshot_settings(keyed, runtime.settings(keyed, {}))
+    assert runtime.restore_settings(keyed, snapshot).token is None
 
 
 def test_a_route_list_never_takes_an_action_from_another_server(invoke, monkeypatch, runtime):

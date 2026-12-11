@@ -103,9 +103,9 @@ and version as `cosmos configure` stored them. When `config.yaml` gives generate
 settings of their own, as `cosmos configure` writes them, `generate --check` checks each
 configured action, lists them under `functions` and sets `capabilities[action]` to whether
 that action's binding has no blocker and its model is not known unable to run it; actions
-with the same settings share one request. An action with no settings of its own whose tool
-settings do not resolve is not configured and is left out; one whose own settings do not
-resolve is a blocker. Otherwise the check covers one binding, as does
+with the same settings share one request. An action with neither settings of its own nor an
+endpoint set for the whole tool is not configured and is left out; any other whose settings
+do not resolve is a blocker. Otherwise the check covers one binding, as does
 `cosmos generate <action> --check`, which checks that action with its flags. An endpoint is
 blocked when its path has no `/v1` and is a server root or a prefix the server lists models
 under (calls post to it as given), does not answer, rejects or requires an API key, gives no
@@ -113,9 +113,11 @@ model list, or does not serve the model. The `nim` backend sends no model, so it
 the NIM's own. A check sends nothing to the function's route, so it cannot tell that the
 server serves that route: a chat endpoint set for `generate` passes. Blockers name the
 config file; flags and `COSMOS_<TOOL>_<FIELD>` override the file. `generate` capabilities
-come from the Cosmos3 workflows in `docs/reference/models.md`: no checkpoint edits images, a
-single-purpose checkpoint runs only its own action, and Cosmos3-Edge does not run
-`transfer`; `image-edit` with a Cosmos3 model is refused before the request. Their jobs
+come from the Cosmos3 workflows in `docs/reference/models.md`: no checkpoint edits images, the
+single-purpose text-to-image and image-to-video checkpoints run only their own action, and
+Cosmos3-Edge does not run `transfer`. `image-edit` with a Cosmos3 model is refused before the
+request, and `cosmos generate <action> --check` is not ready for an action its model is known
+not to run. Their jobs
 record the server `cosmos configure` stored for their endpoint, with no request: its name,
 version, the model, whether `configure` bound that model (unknown for another), `max_model_len`
 and revision, as a `server` observation, so
@@ -150,8 +152,9 @@ A key identifies one intended call across processes. Repeating the key with the
 same resolved input/settings, implementation and deadline duration returns the
 existing job. A different snapshot is rejected. Keys are retained for the life of
 the database; they are global to this Cosmos home. Non-secret settings are frozen
-at submission. Typed secrets are stored as references to their original environment
-or configuration source and resolved when the runner starts.
+at submission. Typed secrets are stored as references, never values: the environment
+variable, or the reference `config.yaml` held for the call at submission. They are resolved
+when the runner starts.
 
 | Event | Durable status |
 |---|---|

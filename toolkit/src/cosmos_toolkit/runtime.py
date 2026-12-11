@@ -165,10 +165,12 @@ class Runtime:
                 variable = f"COSMOS_{tool.name}_{name}".upper().replace("-", "_")
                 marker: dict[str, Any] = {"field": name, "source": "env"}
                 if variable not in os.environ:
-                    # The reference, never the secret: rebinding the action before the job runs
-                    # cannot pair another server's key with this job's endpoint.
+                    marker = {"field": name, "source": "config"}
                     configured = self.configured(tool, action) if tool.settings_from_config else {}
-                    marker = {"field": name, "source": "config", "reference": configured.get(name)}
+                    if name in configured:
+                        # The reference, never the secret: rebinding the action before the job
+                        # runs cannot pair another server's key with this job's endpoint.
+                        marker["reference"] = configured[name]
                 snapshot[name] = {"$cosmos_secret": marker}
         return snapshot
 
@@ -187,15 +189,16 @@ class Runtime:
                     raise ToolkitError("configuration", f"Missing secret reference {variable}", 3)
                 values[name] = _env_value(field.annotation, os.environ[variable])
             else:
-                # Jobs submitted before references were recorded read the file again.
-                if "reference" in marker:
-                    reference = marker["reference"]
+                # What the file set when the job was submitted, null included. A job from before
+                # the setting was declared has no record, and reads the file as it is now.
+                recorded = marker
+                if not marker:
+                    configured = self.configured(tool, action)
+                    recorded = {"reference": configured[name]} if name in configured else {}
+                if "reference" in recorded:
+                    values[name] = _config_value(field.annotation, recorded["reference"], read=True)
                 else:
-                    reference = self.configured(tool, action).get(name)
-                if reference is None:
                     values.pop(name, None)
-                else:
-                    values[name] = _config_value(field.annotation, reference, read=True)
         try:
             return tool.Settings.model_validate(values, by_name=True, by_alias=False)
         except ValidationError as exc:
@@ -236,8 +239,11 @@ class Runtime:
         actions = self.config().settings.get(tool.name, {}).get("actions") or {}
         if not actions:
             return {}
-        if not isinstance(actions, dict) or set(actions) - set(tool.commands()):
+        # A tool without actions runs one command, named "": it takes no action settings.
+        if not isinstance(actions, dict) or set(actions) - (set(tool.commands()) - {""}):
             raise ToolkitError("configuration", f"Unknown actions in settings.{tool.name}", 3)
+        # An action written with nothing under it has no settings of its own.
+        actions = {name: own for name, own in actions.items() if own is not None}
         if not all(isinstance(own, dict) for own in actions.values()):
             raise ToolkitError("configuration", f"Invalid settings.{tool.name}.actions", 3)
         return actions

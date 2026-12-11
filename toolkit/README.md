@@ -58,29 +58,34 @@ cosmos generate --check
 
 A server that lists several models needs `--model`. An API key comes from
 `--api-key-env VARIABLE` and is stored as a reference, never as its value; without it, the
-functions configure binds get `api_key: null` and send no key, although
-`COSMOS_<TOOL>_API_KEY` in the environment still sets one key for every function. Actions the
-model does not run are skipped: no Cosmos3 checkpoint edits images, a single-purpose Cosmos3
-checkpoint runs only its own action, and Cosmos3-Edge does not run `transfer`.
+functions configure binds get `api_key: null` and send no key, although `COSMOS_<TOOL>_API_KEY`
+in the environment still sets one key for every function. Actions the model is known not to run
+are skipped: no Cosmos3 checkpoint edits images, the single-purpose text-to-image and
+image-to-video checkpoints run only their own action, and Cosmos3-Edge does not run `transfer`.
+Of other models, Cosmos3 policy checkpoints included, nothing is known: configure goes by the
+server's routes, as below.
 
-Each run binds the functions of one server and keeps the others, and the other settings of
-the functions it binds. A route list does not say what a model runs: vLLM-Omni lists every
-media route whatever model it serves. So a base URL takes an action bound to another server
-only when its model is known to run it (a Cosmos3 checkpoint that runs it), the server is a
-NIM, or the model bound there is known not to run it; the others are listed under `skipped`.
-A full route URL binds only the functions that post to it, from any server: configure an image-editing deployment beside Cosmos3 with
+Each run binds the functions of one server and keeps the others, and the other settings of the
+functions it binds. It never removes a binding: a function a server no longer serves stays
+bound until `config.yaml` is edited. A route list does not say what a model runs: vLLM-Omni
+lists every media route whatever model it serves. So a base URL takes an action bound to
+another server only when its model is known to run it (a Cosmos3 checkpoint that runs it), the
+server is a NIM, or the model bound there is known not to run it; the others are listed under
+`skipped`. A full route URL binds only the functions that post to it, from any server:
+configure an image-editing deployment beside Cosmos3 with
 `--base-url http://localhost:8002/v1/images/edits`, or a chat model on vLLM-Omni with its
-`/v1/chat/completions` URL. A server that publishes no `/openapi.json` takes one full route
-URL per function. The vLLM and vLLM-Omni readings were checked against live servers (vLLM
-0.21.0, vLLM-Omni 0.31.0); the TensorRT-LLM and NIM ones follow `trtllm-serve`'s source and
-the Cosmos3 NIM recipe, untested against live servers.
+`/v1/chat/completions` URL. A server other than a NIM that publishes no `/openapi.json` takes
+one full route URL per function. The vLLM and vLLM-Omni readings were checked against live
+servers (vLLM 0.21.0, vLLM-Omni 0.31.0); the TensorRT-LLM and NIM ones follow `trtllm-serve`'s
+source and the Cosmos3 NIM recipe, untested against live servers.
 
 Calls use the configuration with no discovery. `--backend`, `--endpoint` (on `vlm` and
 `generate`, also `--base-url`) and `--model` override it for one call, as
 `COSMOS_<TOOL>_<FIELD>` does for every call; configure's result names any of those set in the
-environment. A key in `config.yaml` goes with a call whose endpoint a flag overrides. A full
-route URL is posted to as given, whatever the backend. `cosmos <tool> --check` reports each
-configured function's status: see [Single-turn model chat](#single-turn-model-chat).
+environment. A flag that overrides the endpoint keeps the API key in `config.yaml`, which then
+goes to that endpoint. A full route URL is posted to as given, whatever the backend.
+`cosmos <tool> --check` reports each configured function's status: see [Single-turn model
+chat](#single-turn-model-chat).
 
 ## Generate a video
 
@@ -255,20 +260,21 @@ authenticated endpoint uses `COSMOS_VLM_API_KEY` or a secret reference in
 `cosmos vlm --check` and `cosmos generate --check` report the status of the configured
 functions, with no inference and no discovery: the endpoint, model and backend, and from the
 endpoint's `/v1/models` whether it answers, accepts the API key and serves the model, and the
-model's context limit (`max_model_len`) when the server gives it. The server's name and
-version are the ones `cosmos configure` stored. When `config.yaml` gives generate actions
-settings of their own, as configure writes them, `generate --check` checks each configured
-action and lists it under `functions`. An action with no settings of its own whose tool
-settings do not resolve is not configured and left out; one whose own settings do not
-resolve is a blocker. `capabilities[action]` is false when the action's binding has a blocker or its
-model is known not to run it. `cosmos generate <action> --check` checks that action, with
-its flags. An endpoint path without `/v1` is a blocker when it is a server root, or a prefix
-the server lists models under, since calls post to it as given. A check sends nothing to the
-function's route, so it cannot tell that the server serves that route, and only
-`/v1/models` is asked whether it takes the key. Each `vlm` and `generate` job records the
-server `cosmos configure` stored for its endpoint, with no request: its name, version, model,
-whether configure bound that model, `max_model_len` and revision, as a `server` observation
-(`cosmos jobs get JOB_ID`). A job on an endpoint configure never read records none.
+model's context limit (`max_model_len`) when the server gives it. The server's name and version
+are the ones `cosmos configure` stored. When `config.yaml` gives generate actions settings of
+their own, as configure writes them, `generate --check` checks each configured action and lists
+it under `functions`. An action with neither settings of its own nor an endpoint set for the
+whole tool is not configured and left out; any other whose settings do not resolve is a
+blocker. `capabilities[action]` is false when the action's binding has a blocker or its model
+is known not to run it. `cosmos generate <action> --check` checks that action, with its flags,
+and is not ready when its model is known not to run it. An endpoint path without `/v1` is a
+blocker when it is a server root, or a prefix the server lists models under, since calls post
+to it as given. A check sends nothing to the function's route, so it cannot tell that the
+server serves that route, and only `/v1/models` is asked whether it takes the key. Each `vlm`
+and `generate` job records the server `cosmos configure` stored for its endpoint, with no
+request: its name, version, model, whether configure bound that model, `max_model_len` and
+revision, as a `server` observation (`cosmos jobs get JOB_ID`). A job on an endpoint configure
+never read records none.
 
 ```bash
 cosmos vlm --prompt "Describe a Newton’s cradle."

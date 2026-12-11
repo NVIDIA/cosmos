@@ -31,9 +31,9 @@ Keep arguments in argv arrays; serialize user content into one `--json` argument
 4. Bind a running server to `vlm` and `generate` using `cosmos configure --base-url <url>`
    (its `/v1` base URL, or one function's full route URL; `--model <id>` when it lists
    several). It reads only metadata routes and writes the functions the server serves
-   to `config.yaml`; `cosmos --help` shows them. A base URL leaves an action bound to
-   another server unless the model is known to run it, and lists it under `skipped`;
-   a full route URL binds just that function. For other plugins, register an
+   to `config.yaml`; `cosmos --help` shows them. A base URL can leave actions bound to
+   another server, and lists them under `skipped`; a full route URL binds the functions
+   that post to that route. For other plugins, register an
    existing endpoint using `cosmos setup --no-install --endpoint <base-url>
    --model <advertised-id>` (include `/v1` in an OpenAI-compatible base URL).
    Credentials use `--api-key-env <VARIABLE>`, never literal values in arguments.
