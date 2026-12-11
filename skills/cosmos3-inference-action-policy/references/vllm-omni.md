@@ -27,6 +27,8 @@ This must be the framework checkout that contains the `cosmos_framework/` Python
 
 Both commands expose the generic image/video generation APIs, including the asynchronous `/v1/videos` policy-rollout path used first in this notebook. They publish the container's port `8000` to host port `8001`, matching the default `http://localhost:8001` endpoint.
 
+> Skill note (not in the source): the `-e HF_TOKEN` and Hugging Face cache `-v` lines in the launch blocks below are skill additions, matching `../../cosmos3-inference-generate-media/references/vllm-omni.md`. Without them every new container downloads the checkpoint again, anonymously and rate-limited; every other line is the notebook's.
+
 ### Cosmos3-Nano-Policy-DROID
 
 ```bash
@@ -36,7 +38,9 @@ docker run -d --name cosmos3-vllm-omni-policy-notebook \
   --runtime nvidia --gpus '"device=0"' \
   -e CUDA_DEVICE_ORDER=PCI_BUS_ID \
   -e PYTHONPATH=/workspace/cosmos-framework \
+  -e HF_TOKEN \
   -v "$COSMOS3_REPO:/workspace/cosmos-framework" \
+  -v "${HF_HOME:-$HOME/.cache/huggingface}:/root/.cache/huggingface" \
   -p 8001:8000 --ipc=host \
   vllm/vllm-omni:cosmos3 \
   vllm serve nvidia/Cosmos3-Nano-Policy-DROID \
@@ -60,7 +64,9 @@ docker run -d --name cosmos3-vllm-omni-policy-notebook \
   --runtime nvidia --gpus '"device=0"' \
   -e CUDA_DEVICE_ORDER=PCI_BUS_ID \
   -e PYTHONPATH=/workspace/cosmos-framework \
+  -e HF_TOKEN \
   -v "$COSMOS3_REPO:/workspace/cosmos-framework" \
+  -v "${HF_HOME:-$HOME/.cache/huggingface}:/root/.cache/huggingface" \
   -p 8001:8000 --ipc=host \
   vllm/vllm-omni:cosmos3 \
   vllm serve nvidia/Cosmos3-Edge-Policy-DROID \

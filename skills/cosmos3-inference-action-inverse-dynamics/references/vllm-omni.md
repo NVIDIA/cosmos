@@ -23,6 +23,8 @@ Inverse dynamics is the reverse of forward dynamics: given a video, it predicts 
 
 Choose either Cosmos3-Nano or Cosmos3-Edge and start that server in a terminal from the cookbook root (`.agents/skills`). The commands are mutually exclusive: both use the same container name and publish the container's port `8000` to host port `8001`, which matches the notebook's default `http://localhost:8001` endpoint.
 
+> Skill note (not in the source): the `-e HF_TOKEN` and Hugging Face cache `-v` lines in the launch blocks below are skill additions, matching `../../cosmos3-inference-generate-media/references/vllm-omni.md` and this file's "Serve the selected checkpoint" block. Without them every new container downloads the checkpoint again, anonymously and rate-limited; every other line is the notebook's.
+
 ### Cosmos3-Nano
 
 ```bash
@@ -31,6 +33,8 @@ docker rm -f cosmos3-vllm-omni-notebook 2>/dev/null || true
 docker run -d --name cosmos3-vllm-omni-notebook \
   --runtime nvidia --gpus '"device=0"' \
   -e CUDA_DEVICE_ORDER=PCI_BUS_ID \
+  -e HF_TOKEN \
+  -v "${HF_HOME:-$HOME/.cache/huggingface}:/root/.cache/huggingface" \
   -v "$PWD:/workspace" \
   -v "$PWD:$PWD" \
   -w /workspace \
@@ -56,6 +60,8 @@ docker rm -f cosmos3-vllm-omni-notebook 2>/dev/null || true
 docker run -d --name cosmos3-vllm-omni-notebook \
   --runtime nvidia --gpus '"device=0"' \
   -e CUDA_DEVICE_ORDER=PCI_BUS_ID \
+  -e HF_TOKEN \
+  -v "${HF_HOME:-$HOME/.cache/huggingface}:/root/.cache/huggingface" \
   -v "$PWD:/workspace" \
   -v "$PWD:$PWD" \
   -w /workspace \
