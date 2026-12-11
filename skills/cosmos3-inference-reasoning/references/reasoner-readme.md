@@ -133,45 +133,102 @@ response = client.chat.completions.create(
 print(response.choices[0].message.content)
 ```
 
-For the video examples below, vLLM versions that require explicit trust for
-request-level multimodal overrides (including vLLM 0.34.0) must be started with
-`--trust-request-mm-kwargs` before sending either video request. Otherwise the server
-rejects `media_io_kwargs` with HTTP 400. Enable this option only for trusted
-clients, because request-level overrides can increase CPU, GPU, and memory
-use. For a local server, bind to loopback (`--host 127.0.0.1`); configure
-access controls before exposing it to remote clients. Older images that do
-not enforce this opt-in do not need the flag.
+> **Skill note (not in the source):** The video quickstart below follows the
+> notebook's media-loader sampling options and adds launch guidance for vLLM
+> releases that require explicit trust for request-level multimodal overrides.
 
-For video requests, the accompanying [`run_with_vllm.ipynb`](./vllm.md) reference samples
-video frames through vLLM's media loader. If `messages` contains the video
-content for your request, pass the same options via `extra_body` when using
-the OpenAI client:
+For versions that enforce this opt-in (including vLLM 0.34.0), the video requests
+below require `--trust-request-mm-kwargs`; without it, the server rejects
+`media_io_kwargs` with HTTP 400. Check the installed release's options with
+`vllm serve --help=all | grep -- '--trust-request-mm-kwargs'` (or its release
+documentation). Enable the flag only for trusted clients: request-level
+overrides can increase CPU, GPU, and memory use. Older builds that accept
+these requests without the opt-in do not need it. Do not pass an unsupported
+flag; use a compatible build if the request is rejected.
+
+For a native launch on a release requiring the flag, such as 0.34.0, run this
+Nano command from the installed Reasoner skill directory (the directory
+containing `assets/`), after installing vLLM as above. Stop any previous
+server using port 8000 first:
+
+```bash
+CUDA_VISIBLE_DEVICES=0 \
+vllm serve nvidia/Cosmos3-Nano \
+  --tensor-parallel-size 1 \
+  --mm-encoder-tp-mode data \
+  --async-scheduling \
+  --allowed-local-media-path "$PWD/assets" \
+  --media-io-kwargs '{"video": {"num_frames": -1}}' \
+  --trust-request-mm-kwargs \
+  --host 127.0.0.1 \
+  --port 8000
+```
+
+The loopback host argument above is for native launches only. In the
+[notebook's Docker launches](./vllm.md#2-launch-a-vllm-server), keep the
+server reachable on the container interface and retain the published
+`-p 127.0.0.1:8001:8000` binding. Do not bind the server to the container's own
+loopback. If the BF16 image enforces request-level trust, add
+`--trust-request-mm-kwargs` to its server arguments, as in the FP8 launches.
+Check the actual image's supported options before adding the flag.
+Configure authentication and network access controls before exposing
+either launch to remote clients.
+
+From the same skill directory, send a video request with the OpenAI client:
 
 ```python
+from pathlib import Path
+import openai
+
+video_url = Path("assets/video_caption.mp4").resolve().as_uri()
+messages = [
+    {
+        "role": "user",
+        "content": [
+            {"type": "video_url", "video_url": {"url": video_url}},
+            {"type": "text", "text": "Describe the video in detail."},
+        ],
+    }
+]
+
+client = openai.OpenAI(api_key="EMPTY", base_url="http://127.0.0.1:8000/v1")
 response = client.chat.completions.create(
-    model=client.models.list().data[0].id,
+    model="nvidia/Cosmos3-Nano",
     messages=messages,
+    max_tokens=4096,
+    seed=0,
     extra_body={"media_io_kwargs": {"video": {"num_frames": -1, "fps": 4}}},
 )
+print(response.choices[0].message.content)
 ```
 
-For direct `/v1/chat/completions` HTTP requests, put the equivalent
-`media_io_kwargs` object in the JSON body:
+For direct HTTP, reuse the `messages` defined above and send the equivalent
+JSON body to the same Nano server (install `requests` if needed):
 
 ```python
+import requests
+
 payload = {
-    "model": "nvidia/Cosmos3-Super",
+    "model": "nvidia/Cosmos3-Nano",
     "messages": messages,
+    "max_tokens": 4096,
+    "seed": 0,
     "media_io_kwargs": {"video": {"num_frames": -1, "fps": 4}},
 }
+response = requests.post(
+    "http://127.0.0.1:8000/v1/chat/completions",
+    json=payload,
+    timeout=300,
+)
+response.raise_for_status()
+print(response.json()["choices"][0]["message"]["content"])
 ```
 
-The model ID above matches the `vllm serve nvidia/Cosmos3-Super` launch
-in the environment setup guide when no `--served-model-name` override is
-specified. Use the model ID returned by `client.models.list()` when in doubt.
-These examples follow the notebook's frame-sampling mechanism; avoid combining
-it with a separate processor-side sampling option without validating how the
-server handles both.
+Both video examples target the native Nano launch above. For the Super or
+Edge notebook launch, use its host port 8001 and the model ID returned by
+`client.models.list()` (including any `--served-model-name` override).
+Avoid combining media-loader sampling with a separate processor-side sampling
+option without validating how the server handles both.
 
 ### Notebook walkthrough
 
