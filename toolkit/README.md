@@ -101,8 +101,8 @@ All Generate actions share the configured endpoint, backend and model. Set the v
 
 ### Native NIM generation
 
-Set `COSMOS_GENERATE_BACKEND=nim` and `COSMOS_GENERATE_ENDPOINT` to the full
-`/v1/infer` URL of the deployed NIM. The server selects the model. For Cosmos3 Generator
+Set `COSMOS_GENERATE_BACKEND=nim` and `COSMOS_GENERATE_ENDPOINT` to the deployed NIM's
+`/v1` base URL or its full `/v1/infer` URL. The server selects the model. For Cosmos3 Generator
 2.2.0, use `image2video`, `predict` (text or video input), or `transfer` (edge, blur or WSM).
 `text2image` saves the JPEG the NIM returns; without `--size` the NIM uses its default resolution.
 
@@ -200,13 +200,16 @@ to the served model ID. An authenticated endpoint uses `COSMOS_VLM_API_KEY` or a
 secret reference in `settings.vlm.api_key` in `config.json`.
 
 `cosmos vlm --check` and `cosmos generate --check` ask the endpoint about itself, with no
-inference: the server and its version, whether it accepts the API key and serves the
-model, and the model's context limit (`max_model_len`) when the server gives it. They name
+inference: the server and its version, whether it accepts the API key, lists its models
+and serves the model, and the model's context limit (`max_model_len`) when the server gives
+it. A server root with no `/v1` is a blocker too, since calls post to it as given. They name
 the config file and print the endpoint, model and backend as a block to merge into it,
 without credentials or query parameters; flags and `COSMOS_<TOOL>_<FIELD>` override the
 file. They suggest a backend that fits the server they find, without selecting it. Each
-`vlm` and `generate` job records the same details as a `server` observation
-(`cosmos jobs get JOB_ID`); a failed lookup never fails the job.
+`vlm` and `generate` job that reaches its request records the server's name, version,
+model, whether it is served, `max_model_len` and revision as a `server` observation
+(`cosmos jobs get JOB_ID`). The lookup counts against the job's deadline; if it fails, the
+job records nothing and goes on.
 
 ```bash
 cosmos vlm --prompt "Describe a Newton’s cradle."

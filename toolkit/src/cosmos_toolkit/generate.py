@@ -43,8 +43,8 @@ IMAGE_BACKENDS = ("openai.images.edits", *IMAGE_GENERATIONS)
 
 class Settings(Empty):
     endpoint: HttpUrl = Field(
-        description="OpenAI-compatible base URL ending in /v1 (each action adds its route), "
-        "or a full route URL; for nim, the /v1/infer URL"
+        description="Base URL ending in /v1 (each action adds its route; nim adds /infer), "
+        "or a full route URL"
     )
     api_key: SecretStr | None = None
     backend: (
@@ -294,8 +294,10 @@ async def text_to_image(ctx: Context, inputs: TextToImage, settings: Settings) -
     if settings.backend == "trtllm.images.generations" and inputs.flow_shift is not None:
         # TensorRT-LLM takes the checkpoint's flow schedule and rejects the field with HTTP 422.
         raise ToolkitError("invalid_input", "TensorRT-LLM takes no --flow-shift", 2)
+    nim = settings.backend == "nim"
+    if nim and inputs.max_sequence_length is not None:
+        raise ToolkitError("invalid_input", "The nim backend takes no --max-sequence-length", 2)
     if inputs.size is not None:  # refuse a bad size before any request
-        nim = settings.backend == "nim"
         (nim_generate.video_resolution if nim else nim_generate.pixels)(inputs.size)
     try:
         await endpoint_info.record(ctx, settings.endpoint, settings.api_key, served_model(settings))
@@ -419,20 +421,19 @@ class Generate(Tool):
             settings.endpoint, settings.api_key, served_model(settings)
         )
         backend: dict[str, Any] = {"value": settings.backend, "configured": bool(settings.backend)}
-        suggested, endpoint = settings.backend, None
+        suggested = settings.backend
         found = " ".join(filter(None, (info["name"], info["version"])))
         file = ctx.runtime.config_path
-        generator = info["name"] == "nim" and info["model_type"] in (None, "generator")
-        if generator and settings.backend != "nim":
+        if info["model_type"] == "generator" and settings.backend != "nim":
             suggested = "nim"
-            endpoint = info["url"] + (info["inference_endpoint"] or "/v1/infer")
             backend["advice"] = (
-                f"The server looks like {found}. Set settings.generate.backend to nim and "
-                f"settings.generate.endpoint to {endpoint} in {file}; flags and "
-                "COSMOS_GENERATE_<FIELD> override the file"
+                f"The server looks like a Generator NIM ({found}). Set settings.generate.backend "
+                f"to nim in {file}; flags and COSMOS_GENERATE_<FIELD> override the file"
             )
         elif info["name"] == "vllm" and settings.backend == "nim":
             suggested = None
+            # Without nim, requests name the configured model: check that one.
+            info = await endpoint_info.describe(settings.endpoint, settings.api_key, settings.model)
             backend["advice"] = (
                 f"The server looks like {found}, not a NIM. Remove the nim backend "
                 f"(settings.generate.backend in {file}, COSMOS_GENERATE_BACKEND or --backend), "
@@ -451,7 +452,6 @@ class Generate(Tool):
             source,
             backend,
             suggested,
-            endpoint=endpoint,
             nim="generator",
         )
 

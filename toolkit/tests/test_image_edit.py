@@ -51,6 +51,9 @@ def test_input_guards(edit_cli):
     assert call(forbidden, "--output", str(image)).exit_code == 2
     assert call(forbidden, "--size", "large").exit_code == 2
     assert call(forbidden, "--size", "").exit_code == 2
+    # A refused size comes before the image download as well.
+    url = "https://media.example/input.png"
+    assert call(forbidden, "--image", url, "--size", "large").exit_code == 2
     assert image.read_bytes() == b"source"
 
 

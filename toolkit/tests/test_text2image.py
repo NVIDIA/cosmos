@@ -222,6 +222,16 @@ def test_nim_unsupported_size(t2i_cli, size):
     assert output.read_bytes() == b"previous"
 
 
+@pytest.mark.server_record
+def test_nim_refuses_max_sequence_length(t2i_cli):
+    call, output = t2i_cli
+    extra = ["--backend", "nim", "--endpoint", "https://generator.test/v1/infer"]
+    reply = call(forbidden, *extra, "--max-sequence-length", "128")
+    assert reply.exit_code == 2, reply.output
+    assert "--max-sequence-length" in json.loads(reply.stdout)["error"]["message"]
+    assert output.read_bytes() == b"previous"
+
+
 def test_video_reply_names_trtllm_backend(t2i_cli):
     call, output = t2i_cli
     mp4 = bytes(4) + b"ftypisom" + bytes(8)

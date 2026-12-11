@@ -16,14 +16,14 @@ from .contracts import Context, ToolkitError
 from .generate_http import endpoint_headers
 
 # Generate actions each Cosmos3 checkpoint supports, from the workflow table and example
-# checkpoints in docs/reference/models.md; Edge predicts from text only. Edge text-to-image
-# stays unlisted: models.md marks it unsupported, but the generate-media recipe runs it.
-# No Cosmos3 checkpoint edits images: vLLM-Omni serves the edit route and fails inside it
-# (HTTP 500). Unlisted actions are tried as before.
+# checkpoints in docs/reference/models.md. Two Edge actions stay unlisted: Edge predicts from
+# text only, which True cannot say, and models.md marks its text-to-image unsupported while
+# the generate-media recipe runs it. No Cosmos3 checkpoint edits images: vLLM-Omni serves the
+# edit route and fails inside it (HTTP 500). Unlisted actions are tried as before.
 _COSMOS3 = {
     "nano": ("text2image", "predict", "image2video", "transfer"),
     "super": ("text2image", "predict", "image2video", "transfer"),
-    "edge": ("predict", "image2video"),
+    "edge": ("image2video",),
     "super-text2image": ("text2image",),
     "super-text2image-4step": ("text2image",),
     "super-image2video": ("image2video",),
@@ -35,7 +35,8 @@ _RECORDED = ("name", "version", "model", "served", "max_model_len", "revision")
 def capabilities(model: str | None) -> dict[str, bool]:
     """Known generate actions of a served model ID: True documented, False impossible."""
     # The name is the last path segment: /data/cosmos3-eval/Qwen-Image-Edit is not Cosmos3.
-    match = re.fullmatch(r"(?:.*/)?cosmos-?3(?:-([^/]+?))?(?:-fp8)?", model or "", re.IGNORECASE)
+    name = (model or "").rstrip("/")
+    match = re.fullmatch(r"(?:.*/)?cosmos-?3(?:-([^/]+?))?(?:-fp8)?", name, re.IGNORECASE)
     if not match:
         return {}
     modes = _COSMOS3.get((match[1] or "").lower(), ())
@@ -137,9 +138,10 @@ async def describe(
             version = await _get(client, f"{host}/version")
         else:
             metadata = await _get(client, f"{base}/metadata")
-            if isinstance(metadata, dict):
+            # A NIM says which kind it is; other metadata routes do not make a server a NIM.
+            if isinstance(metadata, dict) and _text(metadata.get("model_type")):
                 info["name"] = "nim"
-                info["model_type"] = _text(metadata.get("model_type"))
+                info["model_type"] = metadata["model_type"]
                 info["inference_endpoint"] = _text(metadata.get("inference_endpoint"))
                 version = await _get(client, f"{base}/version")
             else:
@@ -176,18 +178,28 @@ def report(
     backend: dict[str, Any],
     suggested: str | None,
     *,
-    endpoint: str | None = None,
     nim: str | None = None,
 ) -> dict[str, Any]:
     """The readiness details: the server, blockers, and the settings as a config block to merge.
 
-    endpoint replaces the configured endpoint in the block; nim is the NIM model_type the tool
-    needs.
+    nim is the NIM model_type the tool needs.
     """
     file = str(ctx.runtime.config_path)
     env = f"COSMOS_{tool}".upper().replace("-", "_")
     overrides = f"flags and {env}_<FIELD> override the file"
+    # The block never carries credentials or query parameters; setup refuses both in endpoints.
+    url = httpx.URL(str(settings.endpoint)).copy_with(userinfo=b"", query=None, fragment=None)
     blockers = []
+    if not url.path.strip("/"):
+        # Only a /v1 base gets each call's route; calls post to a server root as given.
+        blockers.append(
+            {
+                "code": "configuration",
+                "message": f"{url} is a server root; calls post to it as given",
+                "next_action": f"Set settings.{tool}.endpoint in {file} to its /v1 base, "
+                f"{str(url).rstrip('/')}/v1; " + overrides,
+            }
+        )
     if info["reachable"] is False:
         blockers.append(
             {
@@ -198,11 +210,22 @@ def report(
             }
         )
     elif info["key_rejected"]:
+        verb = "rejected the API key" if settings.api_key else "requires an API key"
         blockers.append(
             {
                 "code": "auth",
-                "message": f"{info['url']} rejected the API key",
-                "next_action": f"Set {env}_API_KEY, or settings.{tool}.api_key in {file}",
+                "message": f"{info['url']} {verb}",
+                "next_action": f"Set {env}_API_KEY, or settings.{tool}.api_key in {file} as "
+                '{"env": "NAME"} or {"file": "PATH"}; ' + overrides,
+            }
+        )
+    elif not info["models"]:
+        blockers.append(
+            {
+                "code": "backend_error",
+                "message": f"{info['url']}/v1/models gave no model list",
+                "next_action": "Check that the server is up and answers /v1/models, or set "
+                f"settings.{tool}.endpoint in {file}; " + overrides,
             }
         )
     elif nim and info["model_type"] not in (None, nim):
@@ -225,9 +248,6 @@ def report(
                 + overrides,
             }
         )
-    # The block never carries credentials or query parameters; setup refuses both in endpoints.
-    url = httpx.URL(str(endpoint or settings.endpoint))
-    url = url.copy_with(userinfo=b"", query=None, fragment=None)
     values = {"endpoint": str(url), "model": settings.model, "backend": suggested}
     return {
         "capabilities": capabilities,

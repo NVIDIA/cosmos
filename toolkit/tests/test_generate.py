@@ -245,6 +245,8 @@ def test_generator_rejection_reaches_cli_and_job(invoke, monkeypatch, tmp_path, 
 
     def reject(req):
         assert req.headers["Authorization"] == "Bearer " + key
+        if req.url.path.endswith("/models"):  # --check needs the model list
+            return httpx.Response(200, json={"data": [{"id": "nano"}]})
         return httpx.Response(422, json={"detail": "num_frames must be 4k+1 " + key + "x" * 700})
 
     monkeypatch.setattr(

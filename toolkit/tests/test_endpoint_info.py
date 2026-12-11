@@ -86,7 +86,8 @@ def servers(runtime, reply):
     [
         (MODEL, NANO),
         ("nvidia/Cosmos3-Super-FP8", NANO),
-        ("nvidia/Cosmos3-Edge", {"predict": True, "image2video": True}),
+        ("/models/Cosmos3-Nano/", NANO),
+        ("nvidia/Cosmos3-Edge", {"image2video": True}),
         ("nvidia/Cosmos3-Super-Text2Image", {"text2image": True}),
         ("nvidia/Cosmos3-Super-Image2Video-4Step", {"image2video": True}),
         ("nvidia/Cosmos3-Nano-Policy-DROID", {}),
@@ -218,8 +219,18 @@ def test_vlm_check_blockers(invoke, monkeypatch):
 
     mock(monkeypatch, lambda request: httpx.Response(401))
     code, result = check(invoke, *args)
-    assert (code, result["blockers"][0]["code"]) == (3, "auth")
-    assert "COSMOS_VLM_API_KEY" in result["blockers"][0]["next_action"]
+    blocker = result["blockers"][0]
+    assert (code, blocker["code"], blocker["message"]) == (
+        3,
+        "auth",
+        "http://h:8000 requires an API key",
+    )
+    assert "COSMOS_VLM_API_KEY, or settings.vlm.api_key in" in blocker["next_action"]
+    assert '{"env": "NAME"} or {"file": "PATH"}; flags and' in blocker["next_action"]
+    monkeypatch.setenv("COSMOS_VLM_API_KEY", "stale")
+    code, result = check(invoke, *args)
+    assert result["blockers"][0]["message"] == "http://h:8000 rejected the API key"
+    monkeypatch.delenv("COSMOS_VLM_API_KEY")
 
     def refuse(request):
         raise httpx.ConnectError("refused", request=request)
@@ -227,6 +238,36 @@ def test_vlm_check_blockers(invoke, monkeypatch):
     mock(monkeypatch, refuse)
     code, result = check(invoke, *args)
     assert (code, result["blockers"][0]["code"]) == (3, "unreachable")
+
+
+def timeout(request):
+    raise httpx.ReadTimeout("slow", request=request)
+
+
+@pytest.mark.parametrize(
+    "models",
+    [
+        timeout,
+        lambda request: httpx.Response(500, json={"detail": "loading"}),
+        lambda request: httpx.Response(200, text="<html>"),
+        lambda request: httpx.Response(200, json={"data": []}),
+        lambda request: httpx.Response(404),
+    ],
+)
+def test_check_needs_a_model_list(invoke, monkeypatch, models):
+    mock(monkeypatch, models)
+    code, result = check(invoke, "vlm", "--check", "--endpoint", "http://h:8000/v1", "--model", "m")
+    blocker = result["blockers"][0]
+    assert (code, blocker["code"]) == (3, "backend_error")
+    assert blocker["message"] == "http://h:8000/v1/models gave no model list"
+
+
+def test_check_blocks_a_server_root(invoke, monkeypatch):
+    # The check reads /v1/models at a root, but calls post to the root as given.
+    mock(monkeypatch, vllm())
+    code, result = check(invoke, "vlm", "--check", "--endpoint", "http://h:8000", "--model", MODEL)
+    assert code == 3 and [b["code"] for b in result["blockers"]] == ["configuration"]
+    assert "to its /v1 base, http://h:8000/v1; flags" in result["blockers"][0]["next_action"]
 
 
 def test_missing_settings_name_the_config_file(invoke, monkeypatch, tmp_path):
@@ -249,22 +290,50 @@ def test_generate_check_lists_capabilities(invoke, monkeypatch):
 
 
 def test_generate_check_on_a_nim(invoke, monkeypatch):
-    # Reached at its /v1 base with no backend set: suggest nim at the NIM's inference URL.
+    # Reached at its /v1 base with no backend set: suggest nim, which posts there to /v1/infer.
     mock(monkeypatch, nim())
     monkeypatch.setenv("COSMOS_GENERATE_ENDPOINT", "http://h:8000/v1")
     monkeypatch.setenv("COSMOS_GENERATE_MODEL", MODEL)
     code, result = check(invoke, "generate", "--check")
     assert code == 0
-    block = {"endpoint": "http://h:8000/v1/infer", "model": MODEL, "backend": "nim"}
+    block = {"endpoint": "http://h:8000/v1", "model": MODEL, "backend": "nim"}
     assert result["config"]["block"] == {"settings": {"generate": block}}
-    assert "endpoint to http://h:8000/v1/infer" in result["backend"]["advice"]
+    advice = result["backend"]["advice"]
+    assert "Set settings.generate.backend to nim in" in advice and "endpoint" not in advice
 
     # The nim backend names no model, so a NIM that lists others is still ready.
     mock(monkeypatch, nim(models=("a", "b")))
-    monkeypatch.setenv("COSMOS_GENERATE_ENDPOINT", "http://h:8000/v1/infer")
     monkeypatch.setenv("COSMOS_GENERATE_BACKEND", "nim")
     code, result = check(invoke, "generate", "--check")
     assert (code, result["blockers"], result["server"]["served"]) == (0, [], None)
+
+
+def test_other_metadata_is_not_a_nim(invoke, monkeypatch):
+    # Only a model_type makes /v1/metadata a NIM's; an LLM NIM-style answer suggests nothing.
+    def serve(request):
+        if request.url.path == "/v1/models":
+            return httpx.Response(200, json={"data": [{"id": MODEL, "owned_by": "system"}]})
+        if request.url.path == "/v1/metadata":
+            return httpx.Response(200, json={"modelInfo": [{"modelUrl": "ngc://x"}]})
+        return httpx.Response(404)
+
+    mock(monkeypatch, serve)
+    monkeypatch.setenv("COSMOS_GENERATE_ENDPOINT", "http://h:8000/v1")
+    monkeypatch.setenv("COSMOS_GENERATE_MODEL", MODEL)
+    code, result = check(invoke, "generate", "--check")
+    assert (code, result["server"]["name"], result["server"]["model_type"]) == (0, "system", None)
+    assert "advice" not in result["backend"]
+
+
+def test_nim_backend_on_vllm_checks_the_model(invoke, monkeypatch):
+    # Dropping nim, as advised, sends the configured model: the check reads that one.
+    mock(monkeypatch, vllm())
+    monkeypatch.setenv("COSMOS_GENERATE_ENDPOINT", "http://h:8001/v1")
+    monkeypatch.setenv("COSMOS_GENERATE_BACKEND", "nim")
+    monkeypatch.setenv("COSMOS_GENERATE_MODEL", "missing")
+    code, result = check(invoke, "generate", "--check")
+    assert (code, result["blockers"][0]["message"]) == (3, "The endpoint does not serve missing")
+    assert "Remove the nim backend" in result["backend"]["advice"]
 
 
 def test_check_refuses_the_wrong_kind_of_nim(invoke, monkeypatch):

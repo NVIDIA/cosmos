@@ -39,7 +39,9 @@ class TextToImage(Empty):
     flow_shift: float | None = Field(None, allow_inf_nan=False, description=FLOW_SHIFT)
     negative_prompt: str | None = None
     max_sequence_length: PositiveInt | None = Field(
-        None, description="Prompt token limit; trtllm.images.generations sends 4096 by default"
+        None,
+        description="Prompt token limit; trtllm.images.generations sends 4096 by default "
+        "(not on nim)",
     )
 
 

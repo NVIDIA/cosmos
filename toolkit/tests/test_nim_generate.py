@@ -127,6 +127,20 @@ def test_native_failure_preserves_output(native, tmp_path, status, body, exit_co
     assert output.read_bytes() == b"previous"
 
 
+def test_nim_posts_a_v1_base_to_infer(native, monkeypatch):
+    monkeypatch.setenv("COSMOS_GENERATE_ENDPOINT", "https://generator.test/v1")
+    posts = []
+
+    def serve(request):
+        posts.append(str(request.url))
+        return httpx.Response(200, json={"b64_video": b64(MP4)})
+
+    reply = native(serve, "predict", "--prompt", "go")
+    assert reply.exit_code == 0, reply.output
+    assert posts == ["https://generator.test/v1/infer"]
+
+
+@pytest.mark.server_record  # each refusal comes before the job's metadata requests too
 def test_reject_nim_errors_before_dispatch(native, tmp_path):
     orig = tmp_path / "in.mp4"
     orig.write_bytes(MP4)

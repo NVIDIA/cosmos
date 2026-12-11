@@ -6,7 +6,7 @@ import base64
 import re
 
 from .contracts import ToolkitError
-from .generate_http import check_status, endpoint_headers
+from .generate_http import check_status, endpoint_headers, openai_url
 from .outputs import source_file
 
 # Cosmos3 NIM's published resolution keys map to these exact output dimensions.
@@ -70,7 +70,7 @@ async def media_ref(ctx, source, kind, output, *, reference=False, limit=None):
 async def request_result(ctx, client, settings, body):
     ctx.backend_request()
     response = await client.post(
-        str(settings.endpoint),
+        openai_url(settings.endpoint, "/infer"),
         json=body,
         headers=endpoint_headers("application/json", settings.api_key),
     )
