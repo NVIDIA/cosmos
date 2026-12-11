@@ -192,6 +192,7 @@ def test_openai_settings_name_missing_model(invoke, monkeypatch, backend):
     assert schema["else"]["required"] == ["model"]
 
 
+@pytest.mark.server_record  # each refusal comes before the job's metadata requests too
 def test_native_media_size_and_transfer_tier(native, tmp_path):
     image = tmp_path / "large.png"
     with image.open("wb") as file:
@@ -207,6 +208,8 @@ def test_native_media_size_and_transfer_tier(native, tmp_path):
     assert native(forbidden, *args, "--size", "320x192").exit_code == 2
 
     def respond(request):
+        if request.method == "GET":  # the job's metadata requests
+            return httpx.Response(404)
         assert json.loads(request.content)["resolution"] == "720"
         return httpx.Response(200, json={"b64_video": b64(MP4)})
 

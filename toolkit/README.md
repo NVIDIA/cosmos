@@ -202,14 +202,15 @@ secret reference in `settings.vlm.api_key` in `config.json`.
 `cosmos vlm --check` and `cosmos generate --check` ask the endpoint about itself, with no
 inference: the server and its version, whether it accepts the API key, lists its models
 and serves the model, and the model's context limit (`max_model_len`) when the server gives
-it. A server root with no `/v1` is a blocker too, since calls post to it as given. They name
-the config file and print the endpoint, model and backend as a block to merge into it,
-without credentials or query parameters; flags and `COSMOS_<TOOL>_<FIELD>` override the
-file. They suggest a backend that fits the server they find, without selecting it. Each
-`vlm` and `generate` job that reaches its request records the server's name, version,
-model, whether it is served, `max_model_len` and revision as a `server` observation
-(`cosmos jobs get JOB_ID`). The lookup counts against the job's deadline; if it fails, the
-job records nothing and goes on.
+it. An endpoint path without `/v1` is a blocker too when it is a server root, or a prefix
+the server lists models under, since calls post to it as given; the check names its `/v1`
+base. They name the config file and print the endpoint, model and backend as a block to
+merge into it, without credentials or query parameters; flags and `COSMOS_<TOOL>_<FIELD>`
+override the file. They suggest a backend that fits the server they find, without
+selecting it. Each `vlm` and `generate` job looks the server up before its request and
+records its name, version, model, whether it is served, `max_model_len` and revision as a
+`server` observation (`cosmos jobs get JOB_ID`). The lookup counts against the job's
+deadline and never fails the job: fields the server does not give stay null.
 
 ```bash
 cosmos vlm --prompt "Describe a Newton’s cradle."

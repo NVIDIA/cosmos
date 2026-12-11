@@ -87,10 +87,11 @@ def _text(value: Any) -> str | None:
 async def describe(
     endpoint: object, api_key: SecretStr | None, model: str | None, *, timeout: float = 5.0
 ) -> dict[str, Any]:
-    """Read /v1/models, then vLLM's /version, or a NIM's /v1/metadata and /v1/version.
+    """Read /v1/models and /v1/metadata, then a NIM's /v1/version or another server's /version.
 
     Pass model=None when requests name no model (the nim backend): one listed model is then
-    the one served. The server's name is the owned_by of its models, or nim.
+    the one served. The server's name is nim when /v1/metadata gives a model_type, else the
+    owned_by of its models.
     """
     root, base = _urls(endpoint)
     host = str(root).rstrip("/")
@@ -106,7 +107,6 @@ async def describe(
         "max_model_len": None,
         "revision": None,
         "model_type": None,
-        "inference_endpoint": None,
     }
     headers = endpoint_headers("application/json", api_key)
     async with httpx.AsyncClient(timeout=timeout, headers=headers) as client:
@@ -134,18 +134,14 @@ async def describe(
         found = [e for e in entries if info["model"] and e.get("id") == info["model"]]
         entry = found[0] if found else {}
         info["name"] = _text((entry or (entries[0] if entries else {})).get("owned_by"))
-        if info["name"] == "vllm":
-            version = await _get(client, f"{host}/version")
+        metadata = await _get(client, f"{base}/metadata")
+        # A NIM says which kind it is, whatever its models' owned_by; other metadata does not.
+        if isinstance(metadata, dict) and _text(metadata.get("model_type")):
+            info["name"] = "nim"
+            info["model_type"] = metadata["model_type"]
+            version = await _get(client, f"{base}/version")
         else:
-            metadata = await _get(client, f"{base}/metadata")
-            # A NIM says which kind it is; other metadata routes do not make a server a NIM.
-            if isinstance(metadata, dict) and _text(metadata.get("model_type")):
-                info["name"] = "nim"
-                info["model_type"] = metadata["model_type"]
-                info["inference_endpoint"] = _text(metadata.get("inference_endpoint"))
-                version = await _get(client, f"{base}/version")
-            else:
-                version = await _get(client, f"{host}/version")
+            version = await _get(client, f"{host}/version")
     if isinstance(entry.get("max_model_len"), int):
         info["max_model_len"] = entry["max_model_len"]
     snapshot = re.search(r"/snapshots/([0-9a-f]{40})", str(entry.get("root") or ""))
@@ -179,10 +175,11 @@ def report(
     suggested: str | None,
     *,
     nim: str | None = None,
+    endpoint: str | None = None,
 ) -> dict[str, Any]:
     """The readiness details: the server, blockers, and the settings as a config block to merge.
 
-    nim is the NIM model_type the tool needs.
+    nim is the NIM model_type the tool needs; endpoint replaces the configured one in the block.
     """
     file = str(ctx.runtime.config_path)
     env = f"COSMOS_{tool}".upper().replace("-", "_")
@@ -190,14 +187,16 @@ def report(
     # The block never carries credentials or query parameters; setup refuses both in endpoints.
     url = httpx.URL(str(settings.endpoint)).copy_with(userinfo=b"", query=None, fragment=None)
     blockers = []
-    if not url.path.strip("/"):
-        # Only a /v1 base gets each call's route; calls post to a server root as given.
+    # Calls add their route only to a /v1 base and post to any other URL as given. A server
+    # root is no route, and a path under whose /v1 models are listed is a prefix, not a route.
+    if not re.search(r"/v1(?:/|$)", url.path) and (not url.path.strip("/") or info["models"]):
+        endpoint = endpoint or f"{str(url).rstrip('/')}/v1"
         blockers.append(
             {
                 "code": "configuration",
-                "message": f"{url} is a server root; calls post to it as given",
+                "message": f"{url} has no /v1; calls post to it as given",
                 "next_action": f"Set settings.{tool}.endpoint in {file} to its /v1 base, "
-                f"{str(url).rstrip('/')}/v1; " + overrides,
+                f"{endpoint}; " + overrides,
             }
         )
     if info["reachable"] is False:
@@ -248,7 +247,7 @@ def report(
                 + overrides,
             }
         )
-    values = {"endpoint": str(url), "model": settings.model, "backend": suggested}
+    values = {"endpoint": endpoint or str(url), "model": settings.model, "backend": suggested}
     return {
         "capabilities": capabilities,
         "capability_source": source,

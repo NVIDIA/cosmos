@@ -421,23 +421,24 @@ class Generate(Tool):
             settings.endpoint, settings.api_key, served_model(settings)
         )
         backend: dict[str, Any] = {"value": settings.backend, "configured": bool(settings.backend)}
-        suggested = settings.backend
-        found = " ".join(filter(None, (info["name"], info["version"])))
+        suggested, endpoint = settings.backend, None
         file = ctx.runtime.config_path
         if info["model_type"] == "generator" and settings.backend != "nim":
-            suggested = "nim"
+            # The configured URL may be another backend's route; nim adds /infer to the /v1 base.
+            suggested, endpoint = "nim", info["url"] + "/v1"
+            found = " ".join(filter(None, (info["name"], info["version"])))
             backend["advice"] = (
                 f"The server looks like a Generator NIM ({found}). Set settings.generate.backend "
-                f"to nim in {file}; flags and COSMOS_GENERATE_<FIELD> override the file"
+                f"to nim and settings.generate.endpoint to {endpoint} in {file}; flags and "
+                "COSMOS_GENERATE_<FIELD> override the file"
             )
-        elif info["name"] == "vllm" and settings.backend == "nim":
+        elif settings.backend == "nim" and info["model_type"] is None and info["models"]:
             suggested = None
-            # Without nim, requests name the configured model: check that one.
-            info = await endpoint_info.describe(settings.endpoint, settings.api_key, settings.model)
             backend["advice"] = (
-                f"The server looks like {found}, not a NIM. Remove the nim backend "
-                f"(settings.generate.backend in {file}, COSMOS_GENERATE_BACKEND or --backend), "
-                "or set an openai.* backend"
+                f"The server does not say it is a NIM: {info['url']}/v1/metadata gives no "
+                f"model_type. Remove the nim backend (settings.generate.backend in {file}, "
+                "COSMOS_GENERATE_BACKEND or --backend), or set an openai.* backend; requests "
+                "then name settings.generate.model, one of: " + ", ".join(info["models"])
             )
         capabilities = endpoint_info.capabilities(info["model"])
         source = None
@@ -453,6 +454,7 @@ class Generate(Tool):
             backend,
             suggested,
             nim="generator",
+            endpoint=endpoint,
         )
 
 

@@ -237,9 +237,10 @@ class Vlm(Tool):
     async def check(self, ctx: Context, settings: VlmSettings) -> dict[str, Any]:
         info = await endpoint_info.describe(settings.endpoint, settings.api_key, settings.model)
         configured = "backend" in settings.model_fields_set
-        detected = {"vllm": "vllm", "nim": "cosmos_reason_nim"}.get(info["name"])
-        if info["model_type"] not in (None, "reasoner"):
-            detected = None  # report() blocks a Generator NIM
+        # owned_by names vLLM; only /v1/metadata names a NIM's kind (report() blocks a generator).
+        detected = "vllm" if info["name"] == "vllm" else None
+        if info["model_type"] == "reasoner":
+            detected = "cosmos_reason_nim"
         backend: dict[str, Any] = {"value": settings.backend, "configured": configured}
         suggested = settings.backend
         if not configured and detected and detected != settings.backend:
