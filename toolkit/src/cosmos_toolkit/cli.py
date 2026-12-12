@@ -1,0 +1,383 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: OpenMDW-1.1
+"""Thin Click adapter: built-ins and external plugins go through identical command generation."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from contextvars import ContextVar
+from pathlib import Path
+from textwrap import indent
+from types import UnionType
+from typing import Any, Union, get_args, get_origin
+
+import click
+from pydantic import BaseModel
+
+from . import __version__
+from .builtins import builtin_tools
+from .configure import configure_command, summary
+from .contracts import Action, Tool, ToolkitError
+from .discovery import discover, resolve
+from .dispatch import execute, secret_type
+from .job_commands import commands as job_commands
+from .onboarding import setup_command
+from .runtime import Runtime
+
+_HUMAN: ContextVar[bool] = ContextVar("cosmos_human_output", default=False)
+
+
+def _human_text(value: Any) -> str:
+    if isinstance(value, dict):
+        lines = []
+        for key, item in value.items():
+            label = str(key).replace("_", " ")
+            rendered = _human_text(item)
+            if (isinstance(item, dict | list) and item) or "\n" in rendered:
+                lines.append(f"{label}:\n{indent(rendered, '  ')}")
+            else:
+                lines.append(f"{label}: {rendered}")
+        return "\n".join(lines) or "(none)"
+    if isinstance(value, list):
+        return (
+            "\n".join("- " + _human_text(item).replace("\n", "\n  ") for item in value) or "(none)"
+        )
+    if value is None:
+        return "(none)"
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    return str(value)
+
+
+def _human_option(ctx: click.Context, param: click.Parameter, value: bool) -> None:
+    if value:
+        _HUMAN.set(True)
+
+
+def human_option() -> click.Option:
+    return click.Option(
+        ["--human"],
+        is_flag=True,
+        is_eager=True,
+        expose_value=False,
+        callback=_human_option,
+        help="Render output as readable text instead of JSON",
+    )
+
+
+def emit(value: Any) -> None:
+    if not _HUMAN.get():
+        click.echo(json.dumps(value, ensure_ascii=True))
+    elif value["ok"] or "error" not in value:
+        click.echo(_human_text(value["result"]))
+    else:
+        error = value["error"]
+        click.echo(f"Error [{error['code']}]: {error['message']}")
+
+
+def _mapping(raw: str | None, label: str) -> dict[str, Any]:
+    if raw is None:
+        return {}
+    try:
+        value = json.loads(raw)
+    except (ValueError, RecursionError) as exc:
+        raise ToolkitError("invalid_input", f"{label} must be a JSON object", 2) from exc
+    if not isinstance(value, dict):
+        raise ToolkitError("invalid_input", f"{label} must be a JSON object", 2)
+    return value
+
+
+def _value(raw: str, annotation: Any) -> Any:
+    members = (
+        get_args(annotation) if get_origin(annotation) in (Union, UnionType) else (annotation,)
+    )
+    if any(member in (str, Path) for member in members):
+        return raw
+    try:
+        return json.loads(raw)
+    except ValueError:
+        return raw
+
+
+def _options(model: type[BaseModel], *, settings: bool = False) -> list[click.Option]:
+    options = []
+    for name, field in model.model_fields.items():
+        if settings and name == "timeout":
+            continue
+        if secret_type(field.annotation):
+            if settings:
+                continue
+            raise ToolkitError("plugin_contract", "Secret input fields are not CLI arguments", 3)
+        if name in {
+            "json",
+            "settings_json",
+            "help",
+            "human",
+            "check",
+            "probe",
+            "asynchronous",
+            "idempotency_key",
+            "timeout",
+        }:
+            raise ToolkitError("plugin_contract", f"Input field {name!r} is reserved by the CLI", 3)
+        flag = name.replace("_", "-")
+        boolean = field.annotation is bool
+        declaration = f"--{flag}/--no-{flag}" if boolean else f"--{flag}"
+        options.append(
+            click.Option(
+                [declaration, name],
+                default=None,
+                type=bool if boolean else str,
+                help=field.description or ("Setting override" if settings else "Input"),
+            )
+        )
+    return options
+
+
+def command(runtime: Runtime, tool: Tool, name: str, action: Action) -> click.Command:
+    async def run(values: dict[str, Any]) -> Any:
+        from .execution import LAST_JOB
+        from .readiness import check
+
+        checking = values.pop("check", False)
+        probing = values.pop("probe", False)
+        asynchronous = values.pop("asynchronous", False)
+        idempotency_key = values.pop("idempotency_key", None)
+        timeout = values.pop("timeout", None)
+        raw_inputs = values.pop("json", None)
+        raw_settings = values.pop("settings_json", None)
+        inputs = _mapping(raw_inputs, "--json")
+        overrides = _mapping(raw_settings, "--settings-json")
+        if timeout is not None and "timeout" in tool.Settings.model_fields:
+            values["timeout"] = timeout
+        flags = {key: value for key, value in values.items() if value is not None}
+        if raw_inputs is not None and flags.keys() & action.Input.model_fields.keys():
+            raise ToolkitError("invalid_input", "Use --json or input flags, not both", 2)
+        for key, raw in flags.items():
+            model = action.Input if key in action.Input.model_fields else tool.Settings
+            destination = inputs if model is action.Input else overrides
+            if key in destination:
+                raise ToolkitError("invalid_input", f"Duplicate field {key!r}", 2)
+            destination[key] = (
+                _value(raw, model.model_fields[key].annotation) if isinstance(raw, str) else raw
+            )
+        if checking or probing:
+            # Per-call setting flags count, so a check matches the call it precedes.
+            result = await check(
+                runtime, tool, probe=probing, overrides=overrides, action=name or None
+            )
+            if not result["ready"]:
+                emit(
+                    {
+                        "ok": False,
+                        "result": result,
+                        "error": {
+                            "code": "configuration",
+                            "message": "Tool is not ready; see blockers",
+                        },
+                    }
+                )
+                raise click.exceptions.Exit(3)
+            return {"ok": True, "result": result}
+        result = await execute(
+            runtime,
+            tool.name,
+            name,
+            inputs,
+            overrides,
+            asynchronous=asynchronous,
+            idempotency_key=idempotency_key,
+            timeout=timeout,
+        )
+        return {"ok": True, "result": result, "job": LAST_JOB.get()}
+
+    def callback(**values: Any) -> None:
+        emit(asyncio.run(run(values)))
+
+    return click.Command(
+        name or tool.name,
+        callback=callback,
+        help=action.summary or tool.summary,
+        params=[
+            human_option(),
+            click.Option(["--check"], is_flag=True, help="Validate readiness; no inference or job"),
+            click.Option(
+                ["--probe"], is_flag=True, help="Check then run one minimal request; no job"
+            ),
+            click.Option(
+                ["--async", "asynchronous"],
+                is_flag=True,
+                help="Run detached; return job immediately",
+            ),
+            click.Option(
+                ["--idempotency-key"], help="Reattach to the same input without resubmitting"
+            ),
+            click.Option(
+                ["--timeout"],
+                type=click.FloatRange(min=0, min_open=True),
+                help="Execution deadline in seconds",
+            ),
+            click.Option(["--json"], help="Input object as JSON; replaces input flags"),
+            click.Option(["--settings-json"], help="Non-secret settings overrides as JSON"),
+            *_options(action.Input),
+            *_options(tool.Settings, settings=True),
+        ],
+    )
+
+
+def tools() -> list[dict[str, Any]]:
+    """A metadata-only capability list remains available even with broken plugin imports/config."""
+    snapshot = discover()
+    builtins = builtin_tools()
+    # Keep the management command first in both human and machine discovery.
+    names = sorted(builtins, key=lambda name: (name != "plugin", name))
+    result = [{"name": name, "summary": builtins[name].summary, "plugin": None} for name in names]
+    for name in sorted({name for p in snapshot.plugins for name in p.tools} - builtins.keys()):
+        owners = snapshot.owners(name)
+        result.append(
+            {
+                "name": name,
+                "summary": owners[0].summary,
+                "plugin": owners[0].name,
+                "conflict": len(owners) > 1,
+                "error": owners[0].error,
+            }
+        )
+    return result
+
+
+class Commands(click.Group):
+    def list_commands(self, ctx: click.Context) -> list[str]:
+        return [item["name"] for item in tools()] + list(self.commands)
+
+    def format_commands(self, ctx: click.Context, formatter: click.HelpFormatter) -> None:
+        runtime = ctx.ensure_object(Runtime)
+        rows = []
+        for item in tools():
+            # What cosmos configure bound for the tool: its functions, model and server.
+            bound = summary(runtime, item["name"])
+            rows.append(
+                (item["name"], item["summary"] + (f". Configured: {bound}" if bound else ""))
+            )
+        with formatter.section("Tools"):
+            formatter.write_dl(
+                rows + [(name, cmd.get_short_help_str()) for name, cmd in self.commands.items()]
+            )
+
+    def get_command(self, ctx: click.Context, cmd_name: str) -> click.Command | None:
+        runtime = ctx.ensure_object(Runtime)
+        if cmd_name in self.commands:
+            return self.commands[cmd_name]
+        if cmd_name not in self.list_commands(ctx):
+            return None
+        tool = resolve(runtime, cmd_name)
+        actions = tool.commands()
+        if "" in actions:
+            return command(runtime, tool, "", actions[""])
+
+        def readiness_callback(ctx: click.Context, param: click.Parameter, value: bool) -> None:
+            if value and not ctx.resilient_parsing:
+                from .readiness import check
+
+                result = asyncio.run(check(runtime, tool, probe=param.name == "probe"))
+                emit({"ok": result["ready"], "result": result})
+                ctx.exit(0 if result["ready"] else 3)
+
+        return click.Group(
+            tool.name,
+            help=tool.summary,
+            params=[
+                human_option(),
+                *[
+                    click.Option(
+                        [f"--{flag}"],
+                        is_flag=True,
+                        is_eager=True,
+                        expose_value=False,
+                        callback=readiness_callback,
+                    )
+                    for flag in ("check", "probe")
+                ],
+            ],
+            commands={
+                name: command(runtime, tool, name, action) for name, action in actions.items()
+            },
+        )
+
+    def main(self, *args: Any, standalone_mode: bool = True, **kwargs: Any) -> Any:
+        token = _HUMAN.set(False)
+        code = 0
+        try:
+            result = super().main(*args, standalone_mode=False, **kwargs)
+            if isinstance(result, int):
+                code = result
+            else:
+                return result
+        except ToolkitError as exc:
+            error = {"code": exc.code, "message": str(exc)}
+            if exc.details is not None:
+                error["details"] = exc.details
+            if hasattr(exc, "job"):
+                error.update({k: exc.job[k] for k in ("job_id", "trace_id")})
+                for observation in reversed(exc.job.get("observations", [])):
+                    if observation["record_type"] == "backend_request":
+                        error["backend_request_id"] = observation["data"].get("backend_request_id")
+                        break
+            emit({"ok": False, "error": error, **({"job": exc.job} if hasattr(exc, "job") else {})})
+            code = exc.exit_code
+        except click.ClickException as exc:
+            emit({"ok": False, "error": {"code": "invalid_input", "message": exc.format_message()}})
+            code = 2
+        except (KeyboardInterrupt, click.Abort):
+            emit({"ok": False, "error": {"code": "cancelled", "message": "Command cancelled"}})
+            code = 130
+        except Exception as exc:
+            emit(
+                {
+                    "ok": False,
+                    "error": {"code": "internal", "message": f"Unexpected {type(exc).__name__}"},
+                }
+            )
+            code = 1
+        finally:
+            _HUMAN.reset(token)
+        if standalone_mode:
+            raise SystemExit(code)
+        return code
+
+
+@click.group(cls=Commands, invoke_without_command=True)
+@click.option("--describe", "describe_tools", is_flag=True, help="List command metadata as JSON")
+@click.option("--catalog", help="Local catalog file or HTTPS URL (also COSMOS_CATALOG)")
+@click.version_option(__version__)
+@click.option(
+    "--human",
+    is_flag=True,
+    is_eager=True,
+    expose_value=False,
+    callback=_human_option,
+    help="Render output as readable text instead of JSON",
+)
+@click.pass_context
+def cli(ctx: click.Context, describe_tools: bool, catalog: str | None) -> None:
+    """Cosmos typed tools. Use 'plugin schema' for JSON schemas and --json for invocation."""
+    if ctx.obj is None:
+        ctx.obj = Runtime(catalog=catalog)
+    elif catalog:
+        ctx.obj.catalog_override = catalog
+    if describe_tools:
+        if ctx.invoked_subcommand:
+            raise ToolkitError("invalid_input", "Use --describe without a tool command", 2)
+        emit({"ok": True, "result": {"tools": tools()}})
+    elif ctx.invoked_subcommand is None:
+        click.echo(ctx.get_help())
+
+
+cli.add_command(configure_command())
+cli.add_command(job_commands())
+cli.add_command(setup_command())
+
+
+def main() -> None:
+    cli()
