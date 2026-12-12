@@ -102,11 +102,13 @@ serves the model; the model's `max_model_len` when the server gives it; and the 
 and version as `cosmos configure` stored them. When `config.yaml` gives generate actions
 settings of their own, as `cosmos configure` writes them, `generate --check` checks each
 configured action, lists them under `functions` and sets `capabilities[action]` to whether
-that action's binding has no blocker and its model is not known unable to run it; actions
+that action's binding has no blocker, its model is not known unable to run it and the call
+does not refuse its backend; actions
 with the same settings share one request. An action with neither settings of its own nor an
 endpoint set for the whole tool is not configured and is left out; any other whose settings
 do not resolve is a blocker. Otherwise the check covers one binding, as does
-`cosmos generate <action> --check`, which checks that action with its flags. An endpoint is
+`cosmos generate <action> --check`, which checks that action with its setting flags. An
+endpoint is
 blocked when its path has no `/v1` and is a server root or a prefix the server lists models
 under (calls post to it as given), does not answer, rejects or requires an API key, gives no
 model list, or does not serve the model. The `nim` backend sends no model, so its check takes
@@ -117,7 +119,7 @@ come from the Cosmos3 workflows in `docs/reference/models.md`: no checkpoint edi
 single-purpose text-to-image and image-to-video checkpoints run only their own action, and
 Cosmos3-Edge does not run `transfer`. `image-edit` with a Cosmos3 model is refused before the
 request, and `cosmos generate <action> --check` is not ready for an action its model is known
-not to run. Their jobs
+not to run or whose call refuses its backend. Their jobs
 record the server `cosmos configure` stored for their endpoint, with no request: its name,
 version, the model, whether `configure` bound that model (unknown for another), `max_model_len`
 and revision, as a `server` observation, so
@@ -153,8 +155,11 @@ same resolved input/settings, implementation and deadline duration returns the
 existing job. A different snapshot is rejected. Keys are retained for the life of
 the database; they are global to this Cosmos home. Non-secret settings are frozen
 at submission. Typed secrets are stored as references, never values: the environment
-variable, or the reference `config.yaml` held for the call at submission. They are resolved
-when the runner starts.
+variable, or the reference `config.yaml` held for the call at submission, from the same read
+of the file as the call's other settings. They are resolved when the runner starts; a job
+that recorded no reference reads none from `config.yaml` later. A plugin's `ctx.vlm` client
+is the exception: it reads the `vlm` settings when the job first calls the model, not at
+submission.
 
 | Event | Durable status |
 |---|---|

@@ -88,7 +88,7 @@ def commands() -> click.Group:
             raise ToolkitError("invalid_input", "Action definition changed since submission", 2)
         # Definition changes cannot accidentally run against an old input/settings schema.
         action.Input.model_validate(job.input["inputs"], by_name=True, by_alias=False)
-        runtime.restore_settings(tool, job.input["settings"], job.input["action"])
+        runtime.restore_settings(tool, job.input["settings"])
         job, resumed = runtime.jobstore.resume(job_id)
         if not resumed:
             raise ToolkitError("conflict", "Job is not in a resumable state", 3)

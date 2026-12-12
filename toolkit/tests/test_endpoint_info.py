@@ -179,6 +179,28 @@ def test_check_drops_credentials(invoke, monkeypatch):
     assert json.loads(reply.output)["result"]["endpoint"] == "http://h:8000/v1"
 
 
+def test_check_sends_the_endpoint_query_as_calls_do(invoke, monkeypatch):
+    # A gateway that routes by a query parameter; the check still reports no query.
+    seen = []
+
+    def gateway(request):
+        seen.append(str(request.url))
+        if request.url.params.get("tenant") != "a":
+            return httpx.Response(404)
+        return vllm(routes={"/v1/chat/completions": chat})(request)
+
+    mock(monkeypatch, gateway)
+    args = ["--endpoint", "http://h:8000/v1?tenant=a", "--model", MODEL]
+    code, result = check(invoke, "vlm", "--check", *args)
+    assert (code, result["blockers"], result["endpoint"]) == (0, [], "http://h:8000/v1")
+    reply = invoke("vlm", "--prompt", "What moves?", *args)
+    assert reply.exit_code == 0, reply.output
+    assert seen == [
+        "http://h:8000/v1/models?tenant=a",
+        "http://h:8000/v1/chat/completions?tenant=a",
+    ]
+
+
 def test_vlm_check_blockers(invoke, monkeypatch, tmp_path):
     args = ["vlm", "--check", "--endpoint", "http://h:8000/v1", "--model", MODEL]
     mock(monkeypatch, vllm(models=("other/model",)))
@@ -295,6 +317,30 @@ def test_generate_check_with_one_binding_for_every_action(invoke, monkeypatch):
     assert code == 3 and set(result["capabilities"].values()) == {False}
 
 
+def test_check_applies_the_backend_rule_of_the_call(invoke, monkeypatch, tmp_path):
+    # The call refuses a backend its action does not run on, before any request. Checking that
+    # action says so; checking the tool marks the action not capable.
+    seen = []
+    mock(monkeypatch, vllm(seen=seen))
+    args = ["--endpoint", "http://h:8001/v1", "--model", MODEL, "--backend", "openai.video.sync"]
+    code, result = check(invoke, "generate", "text2image", "--check", *args)
+    messages = [b["message"] for b in result["blockers"]]
+    assert code == 3
+    assert messages == ["The model or backend these settings name cannot run text2image"]
+    output = ["--output", str(tmp_path / "a.png")]
+    reply = invoke("generate", "text2image", "--prompt", "robot", *output, *args)
+    assert reply.exit_code == 2, reply.output
+    error = json.loads(reply.stdout)["error"]["message"]
+    assert error == "Text-to-image requires an image generation backend"
+    assert seen == ["/v1/models"]
+    monkeypatch.setenv("COSMOS_GENERATE_ENDPOINT", "http://h:8001/v1")
+    monkeypatch.setenv("COSMOS_GENERATE_MODEL", MODEL)
+    monkeypatch.setenv("COSMOS_GENERATE_BACKEND", "openai.video.sync")
+    code, result = check(invoke, "generate", "--check")
+    assert (code, result["blockers"]) == (0, [])
+    assert result["capabilities"] == NANO | {"text2image": False, "image-edit": False}
+
+
 def test_generate_check_reports_configured_actions(invoke, monkeypatch, runtime):
     # Actions bound to two servers: each is checked once, and a down server blocks only its own.
     def serve(request):
@@ -342,8 +388,9 @@ def test_generate_check_reports_configured_actions(invoke, monkeypatch, runtime)
     # Checking that action alone says it cannot run, as the call would.
     code, result = check(invoke, "generate", "image-edit", "--check")
     messages = [b["message"] for b in result["blockers"]]
-    assert (code, messages) == (3, ["The model these settings name cannot run image-edit"])
-    assert result["capabilities"] == NANO | {"image-edit": False}
+    assert messages == ["The model or backend these settings name cannot run image-edit"]
+    # Its backend is one no other action runs on.
+    assert code == 3 and result["capabilities"] == dict.fromkeys(ACTIONS, False)
 
     # Actions left to a binding for the whole tool are configured: when it does not resolve,
     # each is a blocker. A setting for the whole tool other than an endpoint binds nothing.

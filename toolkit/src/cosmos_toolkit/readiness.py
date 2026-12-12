@@ -117,7 +117,7 @@ async def check(
                 result["blockers"].append(
                     {
                         "code": "configuration",
-                        "message": f"The model these settings name cannot run {action}",
+                        "message": f"The model or backend these settings name cannot run {action}",
                         "next_action": _step(runtime, tool, "configuration"),
                     }
                 )

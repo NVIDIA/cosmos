@@ -156,25 +156,30 @@ class Runtime:
             self._jobstore = JobStore(self.home / "jobs.sqlite3")
         return self._jobstore
 
-    def snapshot_settings(self, tool: Tool, bound: BaseModel, action: str = "") -> dict[str, Any]:
+    def snapshot_settings(
+        self, tool: Tool, overrides: dict[str, Any], action: str = ""
+    ) -> dict[str, Any]:
+        """A job's record of a call's settings, with each secret's reference, never its value.
+
+        One read of config.yaml gives the settings and the references. A second read could find
+        the action bound to another server, and pair that server's key with this endpoint.
+        """
         from .dispatch import public
 
-        snapshot = public(bound)
+        configured = self.configured(tool, action) if tool.settings_from_config else {}
+        snapshot = public(self.settings(tool, overrides, action, configured=configured))
         for name, field in tool.Settings.model_fields.items():
             if secret_type(field.annotation):
                 variable = f"COSMOS_{tool.name}_{name}".upper().replace("-", "_")
                 marker: dict[str, Any] = {"field": name, "source": "env"}
                 if variable not in os.environ:
                     marker = {"field": name, "source": "config"}
-                    configured = self.configured(tool, action) if tool.settings_from_config else {}
                     if name in configured:
-                        # The reference, never the secret: rebinding the action before the job
-                        # runs cannot pair another server's key with this job's endpoint.
                         marker["reference"] = configured[name]
                 snapshot[name] = {"$cosmos_secret": marker}
         return snapshot
 
-    def restore_settings(self, tool: Tool, snapshot: dict[str, Any], action: str = "") -> BaseModel:
+    def restore_settings(self, tool: Tool, snapshot: dict[str, Any]) -> BaseModel:
         values = dict(snapshot)
         # Resolve only secret fields from their original source; all other values are frozen.
         for name, field in tool.Settings.model_fields.items():
@@ -188,17 +193,13 @@ class Runtime:
                 if variable not in os.environ:
                     raise ToolkitError("configuration", f"Missing secret reference {variable}", 3)
                 values[name] = _env_value(field.annotation, os.environ[variable])
+            elif "reference" in marker:
+                # What the file set when the job was submitted, null included.
+                values[name] = _config_value(field.annotation, marker["reference"], read=True)
             else:
-                # What the file set when the job was submitted, null included. A job from before
-                # the setting was declared has no record, and reads the file as it is now.
-                recorded = marker
-                if not marker:
-                    configured = self.configured(tool, action)
-                    recorded = {"reference": configured[name]} if name in configured else {}
-                if "reference" in recorded:
-                    values[name] = _config_value(field.annotation, recorded["reference"], read=True)
-                else:
-                    values.pop(name, None)
+                # The file set none, or the job is from before the setting was declared. The file
+                # is not read now: the action may be bound to another server since.
+                values.pop(name, None)
         try:
             return tool.Settings.model_validate(values, by_name=True, by_alias=False)
         except ValidationError as exc:
@@ -232,11 +233,15 @@ class Runtime:
         except OSError as exc:
             raise ToolkitError("configuration", f"Cannot write {self.config_path}", 3) from exc
 
-    def action_settings(self, tool: Tool) -> dict[str, dict[str, Any]]:
+    def action_settings(
+        self, tool: Tool, config: Config | None = None
+    ) -> dict[str, dict[str, Any]]:
         """settings.<tool>.actions: the actions the file gives settings of their own."""
         if "actions" in tool.Settings.model_fields:  # the tool's own setting
             return {}
-        actions = self.config().settings.get(tool.name, {}).get("actions") or {}
+        if config is None:
+            config = self.config()
+        actions = config.settings.get(tool.name, {}).get("actions") or {}
         if not actions:
             return {}
         # A tool without actions runs one command, named "": it takes no action settings.
@@ -249,11 +254,15 @@ class Runtime:
         return actions
 
     def configured(self, tool: Tool, action: str = "") -> dict[str, Any]:
-        """The file's settings.<tool>, with settings.<tool>.actions.<action> over them."""
-        block = dict(self.config().settings.get(tool.name, {}))
+        """The file's settings.<tool>, with settings.<tool>.actions.<action> over them.
+
+        Both come from one read of the file.
+        """
+        config = self.config()
+        block = dict(config.settings.get(tool.name, {}))
         if "actions" not in tool.Settings.model_fields:
             block.pop("actions", None)
-        return block | self.action_settings(tool).get(action, {})
+        return block | self.action_settings(tool, config).get(action, {})
 
     @contextlib.contextmanager
     def locked(self) -> Iterator[None]:
@@ -277,8 +286,18 @@ class Runtime:
             finally:
                 fcntl.flock(stream, fcntl.LOCK_UN)
 
-    def settings(self, tool: Tool, overrides: dict[str, Any], action: str = "") -> BaseModel:
-        values = self.configured(tool, action) if tool.settings_from_config else {}
+    def settings(
+        self,
+        tool: Tool,
+        overrides: dict[str, Any],
+        action: str = "",
+        *,
+        configured: dict[str, Any] | None = None,
+    ) -> BaseModel:
+        """Overrides over the environment over configured, the file's block (read when None)."""
+        if configured is None:
+            configured = self.configured(tool, action) if tool.settings_from_config else {}
+        values = dict(configured)
         for field in tool.Settings.model_fields:
             variable = f"COSMOS_{tool.name}_{field}".upper().replace("-", "_")
             annotation = tool.Settings.model_fields[field].annotation

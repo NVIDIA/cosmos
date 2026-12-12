@@ -110,9 +110,11 @@ async def describe(
         "max_model_len": None,
     }
     headers = endpoint_headers("application/json", api_key)
+    # The endpoint's query goes with the request, as with calls: a gateway may route by it.
+    query = httpx.URL(str(endpoint)).query or None
     async with httpx.AsyncClient(timeout=timeout, headers=headers) as client:
         try:
-            response = await client.get(f"{base}/models")
+            response = await client.get(httpx.URL(f"{base}/models").copy_with(query=query))
         except (httpx.ConnectError, httpx.ConnectTimeout):
             info["reachable"] = False
             return info

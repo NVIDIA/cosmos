@@ -271,12 +271,14 @@ are the ones `cosmos configure` stored. When `config.yaml` gives generate action
 their own, as configure writes them, `generate --check` checks each configured action and lists
 it under `functions`. An action with neither settings of its own nor an endpoint set for the
 whole tool is not configured and left out; any other whose settings do not resolve is a
-blocker. `capabilities[action]` is false when the action's binding has a blocker or its model
-is known not to run it. `cosmos generate <action> --check` checks that action, with its flags,
-and is not ready when its model is known not to run it. An endpoint path without `/v1` is a
+blocker. `capabilities[action]` is false when the action's binding has a blocker, its model
+is known not to run it, or the call refuses its backend. `cosmos generate <action> --check`
+checks that action, with its setting flags, and is not ready when its model is known not to
+run it or the call refuses its backend. An endpoint path without `/v1` is a
 blocker when it is a server root, or a prefix the server lists models under, since calls post
 to it as given. A check sends nothing to the function's route, so it cannot tell that the
-server serves that route, and only `/v1/models` is asked whether it takes the key. Each `vlm`
+server serves that route, and only `/v1/models` is asked whether it takes the key, with the
+endpoint's query parameters as calls send them, which the URLs it reports leave out. Each `vlm`
 and `generate` job records the server `cosmos configure` stored for its endpoint, with no
 request: its name, version, model, whether configure bound that model, `max_model_len` and
 revision, as a `server` observation (`cosmos jobs get JOB_ID`). A job on an endpoint configure

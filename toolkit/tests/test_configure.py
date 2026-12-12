@@ -17,7 +17,7 @@ from pydantic import SecretStr, create_model
 
 from cosmos_toolkit.contracts import Tool, ToolkitError
 from cosmos_toolkit.generate import GENERATE_TOOL
-from cosmos_toolkit.runtime import Config
+from cosmos_toolkit.runtime import Config, Runtime
 from cosmos_toolkit.vlm import VLM_TOOL
 
 MODEL = "nvidia/Cosmos3-Nano"
@@ -404,18 +404,21 @@ def test_action_settings(runtime, monkeypatch):
     bound = runtime.settings(GENERATE_TOOL, {}, "predict")
     assert (bound.backend, bound.video_url_mode) == ("openai.video.async", "reference")
     assert runtime.settings(GENERATE_TOOL, {}, "transfer").backend == "openai.video.sync"
-    snapshot = runtime.snapshot_settings(GENERATE_TOOL, bound, "predict")
+    snapshot = runtime.snapshot_settings(GENERATE_TOOL, {}, "predict")
     # Rebinding the action before the job runs leaves the job its own key for its endpoint.
     monkeypatch.setenv("OTHER_KEY", "other")
     other = own | {"api_key": {"env": "OTHER_KEY"}}
     runtime.save(Config(settings={"generate": tool | {"actions": {"predict": other}}}))
-    restored = runtime.restore_settings(GENERATE_TOOL, snapshot, "predict")
+    restored = runtime.restore_settings(GENERATE_TOOL, snapshot)
     assert restored.api_key.get_secret_value() == "s3cr3t"
 
     # A job whose secret the file did not set never takes one set later.
     runtime.save(Config(settings={"generate": tool}))
-    snapshot = runtime.snapshot_settings(GENERATE_TOOL, runtime.settings(GENERATE_TOOL, {}))
+    snapshot = runtime.snapshot_settings(GENERATE_TOOL, {})
     runtime.save(Config(settings={"generate": tool | {"api_key": {"env": "OTHER_KEY"}}}))
+    assert runtime.restore_settings(GENERATE_TOOL, snapshot).api_key is None
+    # Nor does a job from before the setting was declared, which recorded nothing for it.
+    del snapshot["api_key"]
     assert runtime.restore_settings(GENERATE_TOOL, snapshot).api_key is None
 
     runtime.save(Config(settings={"generate": tool | {"actions": {"typo": own}}}))
@@ -447,8 +450,45 @@ def test_action_settings(runtime, monkeypatch):
 
     runtime.save(Config(settings={"keyed": {"token": None}}))
     keyed = Keyed()
-    snapshot = runtime.snapshot_settings(keyed, runtime.settings(keyed, {}))
+    snapshot = runtime.snapshot_settings(keyed, {})
     assert runtime.restore_settings(keyed, snapshot).token is None
+
+
+def test_a_job_never_pairs_its_endpoint_with_another_servers_key(invoke, monkeypatch, tmp_path):
+    # Every read of config.yaml finds generate bound to another server s<n>: its endpoint set for
+    # the whole tool, its key, KEY_<n>, for text2image alone. As if cosmos configure ran between any
+    # two reads, the job still sends one server its own key.
+    for n in range(1, 50):
+        monkeypatch.setenv(f"KEY_{n}", f"key-{n}")
+    reads = iter(range(1, 50))
+    read = Runtime.config
+
+    def rebound(self):
+        n = next(reads)
+        own = {"text2image": {"api_key": {"env": f"KEY_{n}"}}}
+        tool = {"endpoint": f"http://s{n}/v1", "model": MODEL, "actions": own}
+        self.save(Config(settings={"generate": tool}))
+        return read(self)
+
+    monkeypatch.setattr(Runtime, "config", rebound)
+    seen = []
+
+    def serve(request):
+        seen.append((request.url.host, request.headers.get("Authorization")))
+        return httpx.Response(200, json={"data": [{"b64_json": PNG}]})
+
+    transport = httpx.MockTransport(serve)
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: CLIENT(transport=transport, **kw))
+    reply = invoke(
+        "generate", "text2image", "--prompt", "robot", "--output", str(tmp_path / "a.png")
+    )
+    assert reply.exit_code == 0, reply.output
+    [(host, authorization)] = seen
+    n = host.removeprefix("s")
+    assert authorization == f"Bearer key-{n}"
+    recorded = json.loads(reply.stdout)["job"]["input"]["settings"]
+    assert recorded["endpoint"] == f"http://{host}/v1"
+    assert recorded["api_key"]["$cosmos_secret"]["reference"] == {"env": f"KEY_{n}"}
 
 
 def test_a_route_list_never_takes_an_action_from_another_server(invoke, monkeypatch, runtime):

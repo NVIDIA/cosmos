@@ -107,7 +107,8 @@ async def execute(
     except ValidationError as exc:
         fields = ", ".join(".".join(map(str, e["loc"])) for e in exc.errors())
         raise ToolkitError("invalid_input", f"Invalid input fields: {fields}", 2) from exc
-    bound = runtime.settings(tool, settings, action_name)
+    # The settings and key reference the job runs with, from one read of config.yaml.
+    snapshot = runtime.snapshot_settings(tool, settings, action_name)
     parent = CURRENT_JOB.get()
     job, created = runtime.jobstore.create(
         tool_name + ("." + action_name if action_name else ""),
@@ -115,7 +116,7 @@ async def execute(
             "tool": tool_name,
             "action": action_name,
             "inputs": public(parsed),
-            "settings": runtime.snapshot_settings(tool, bound, action_name),
+            "settings": snapshot,
             "definition": action_signature(action),
         },
         key=idempotency_key,

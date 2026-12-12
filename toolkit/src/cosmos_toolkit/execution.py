@@ -95,8 +95,8 @@ async def run_job(
         if job.input.get("definition") != action_signature(action):
             raise ToolkitError("invalid_input", "Action definition changed since submission", 2)
         parsed = action.Input.model_validate(job.input["inputs"], by_name=True, by_alias=False)
-        # Environment/config changes never change a submitted call's effective settings.
-        settings = runtime.restore_settings(tool, job.input["settings"], job.input["action"])
+        # The settings as submitted; each secret is read now from the reference recorded then.
+        settings = runtime.restore_settings(tool, job.input["settings"])
         function = action.resume if resume else action.run
         if function is None:
             raise ToolkitError("not_resumable", "This action has no resume implementation", 2)

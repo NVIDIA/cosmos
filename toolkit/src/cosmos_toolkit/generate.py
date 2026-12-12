@@ -38,7 +38,17 @@ from .image_edits import (
 from .outputs import MediaOutput, save_media, source_file
 
 IMAGE_GENERATIONS = ("openai.images.generations", "trtllm.images.generations")
-IMAGE_BACKENDS = ("openai.images.edits", *IMAGE_GENERATIONS)
+VIDEO_BACKENDS = (None, "openai.video.sync", "openai.video.async", "nim")
+# The backends each action runs on, None for its default. Calls refuse any other, and --check
+# reports the action as one these settings cannot run. The video actions share generate_video,
+# which tests against VIDEO_BACKENDS, so they share that tuple.
+BACKENDS = {
+    "text2image": (None, "nim", *IMAGE_GENERATIONS),
+    "image-edit": (None, "openai.images.edits"),
+    "image2video": VIDEO_BACKENDS,
+    "predict": VIDEO_BACKENDS,
+    "transfer": VIDEO_BACKENDS,
+}
 
 
 class Settings(Empty):
@@ -205,7 +215,7 @@ async def generate_video(
 ) -> Generated:
     if settings.backend == "nim":
         return await generate_nim(ctx, inputs, settings)
-    if settings.backend in IMAGE_BACKENDS:
+    if settings.backend not in VIDEO_BACKENDS:
         raise ToolkitError("invalid_input", "Video actions require a video backend", 2)
     headers = endpoint_headers("video/mp4", settings.api_key)
     try:
@@ -237,7 +247,7 @@ async def generate_video(
 
 
 async def image_edit(ctx: Context, inputs: EditImage, settings: Settings) -> Generated:
-    if settings.backend not in {None, "openai.images.edits"}:
+    if settings.backend not in BACKENDS["image-edit"]:
         raise ToolkitError("invalid_input", "Image editing requires an image edits backend", 2)
     endpoint_info.refuse_unsupported(settings.model, "image-edit")
     if inputs.size is not None:  # refuse a bad size before the download and any request
@@ -289,7 +299,7 @@ def nim_image_payload(inputs: TextToImage) -> dict[str, Any]:
 
 
 async def text_to_image(ctx: Context, inputs: TextToImage, settings: Settings) -> Generated:
-    if settings.backend not in (None, "nim", *IMAGE_GENERATIONS):
+    if settings.backend not in BACKENDS["text2image"]:
         raise ToolkitError("invalid_input", "Text-to-image requires an image generation backend", 2)
     if settings.backend == "trtllm.images.generations" and inputs.flow_shift is not None:
         # TensorRT-LLM takes the checkpoint's flow schedule and rejects the field with HTTP 422.
@@ -422,6 +432,7 @@ class Generate(Tool):
             settings.endpoint, settings.api_key, served_model(settings)
         )
         known = endpoint_info.capabilities(info["model"])
+        known |= {a: False for a, backends in BACKENDS.items() if settings.backend not in backends}
         return endpoint_info.report(ctx, "generate", settings, info, known)
 
 
