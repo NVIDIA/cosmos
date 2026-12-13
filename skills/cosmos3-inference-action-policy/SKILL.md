@@ -262,7 +262,9 @@ docker run -d --name cosmos3-vllm-omni-policy-notebook \
   --runtime nvidia --gpus '"device=0"' \
   -e CUDA_DEVICE_ORDER=PCI_BUS_ID \
   -e PYTHONPATH=/workspace/cosmos-framework \
+  -e HF_TOKEN \
   -v "$COSMOS3_REPO:/workspace/cosmos-framework" \
+  -v "${HF_HOME:-$HOME/.cache/huggingface}:/root/.cache/huggingface" \
   -p 8001:8000 --ipc=host \
   vllm/vllm-omni:cosmos3 \
   vllm serve nvidia/Cosmos3-Edge-Policy-DROID \
@@ -279,7 +281,7 @@ curl http://localhost:8001/v1/models
 
 Readiness (skill note: the block's last `curl` runs while the model still loads and returns `curl: (52) Empty reply` — poll instead:
 `timeout 600 bash -c 'until curl -sf localhost:8001/v1/models; do sleep 10; done' || docker logs cosmos3-vllm-omni-policy-notebook`; ~80–95 s to ready for Edge on one H100, eval 2026-11-08): the notebook's `check_vllm_server()` polls `GET /v1/models` every 10 s for up to 600 s and returns the first
-model id ("Check `docker logs -f cosmos3-vllm-omni-policy-notebook`" on timeout). Skill notes: the launch passes no `HF_TOKEN` and mounts no Hugging Face cache (the setup guide's Prerequisites require Hugging Face access to the gated
+model id ("Check `docker logs -f cosmos3-vllm-omni-policy-notebook`" on timeout). Skill notes: the `-e HF_TOKEN` and Hugging Face cache `-v` lines are skill additions (the notebook's launch has neither; the setup guide's Prerequisites require Hugging Face access to the gated
 checkpoints); when done, keep the logs before removing the container — `docker logs cosmos3-vllm-omni-policy-notebook > <OUT>/vllm-server.log 2>&1; docker stop cosmos3-vllm-omni-policy-notebook; docker rm cosmos3-vllm-omni-policy-notebook`.
 
 Client: run the notebook's three Python cells (paths; "Prepare a DROID Policy Input"; "Run One-Shot Policy Inference

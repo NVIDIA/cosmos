@@ -330,6 +330,8 @@ docker rm -f cosmos3-vllm-omni-notebook 2>/dev/null || true
 docker run -d --name cosmos3-vllm-omni-notebook \
   --runtime nvidia --gpus '"device=0"' \
   -e CUDA_DEVICE_ORDER=PCI_BUS_ID \
+  -e HF_TOKEN \
+  -v "${HF_HOME:-$HOME/.cache/huggingface}:/root/.cache/huggingface" \
   -v "$PWD:/workspace" \
   -v "$PWD:$PWD" \
   -w /workspace \
@@ -350,8 +352,8 @@ curl http://localhost:8001/v1/models
 Edge: the same block with `vllm serve nvidia/Cosmos3-Edge`. Prerequisites: "To disable guardrails server-wide, pass
 `--no-guardrails` to `vllm serve`" (both blocks do); "When running with guardrails enabled, also set and pass `HF_TOKEN`
 to the container". Setup guide: "always pass `--init-timeout 1800`"; "vLLM-Omni prints `Application startup complete.`
-when the API is ready". Skill note (not in the source): the block mounts no Hugging Face cache and passes no `HF_TOKEN`, so
-every new container downloads the checkpoint anonymously (`../cosmos3-inference-generate-media/references/skill-notes.md` § 4: headless pattern, token).
+when the API is ready". Skill note (not in the source): the `-e HF_TOKEN` and Hugging Face cache `-v` lines are skill additions (the notebook's
+block has neither, so every new container downloads the checkpoint anonymously; `../cosmos3-inference-generate-media/references/skill-notes.md` § 4: headless pattern, token).
 
 Client: "`%pip install matplotlib pandas pyarrow "lerobot[dataset]"`" and "`%pip install av==18.0.0`", plus `requests`. Skill note (not in the source): headless
 client venv for the AV request — `uv venv --no-config .venv-client --python 3.12 --seed --managed-python && uv pip install --no-config --python .venv-client/bin/python requests pillow ipython av==18.0.0`,
