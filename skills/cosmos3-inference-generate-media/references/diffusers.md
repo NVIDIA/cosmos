@@ -179,46 +179,33 @@ Backend-only variables the cell sets (the notebook's echo loop printed these tog
 
 ## 3. Install Diffusers Dependencies
 
+Run this block in Bash from the Generate Media skill directory or set `SKILL_DIR` to its
+absolute path. Choose a writable venv path in § 2 and keep its exports in this shell.
+
 ```bash
 set -euo pipefail
-
-if ! command -v uv >/dev/null 2>&1; then
-  echo "uv is not installed. Install it first: https://docs.astral.sh/uv/getting-started/installation/"
-  exit 1
-fi
-
-export UV_LINK_MODE="${UV_LINK_MODE:-copy}"
-uv venv "$COSMOS3_DIFFUSERS_VENV" --python 3.13 --seed --managed-python --allow-existing --no-config
+export COSMOS3_DIFFUSERS_VENV="${COSMOS3_DIFFUSERS_VENV:-$PWD/.venv-cosmos3-diffusers}"
+export COSMOS3_TORCH_BACKEND="${COSMOS3_TORCH_BACKEND:-cu130}"
+bash "${SKILL_DIR:-$PWD}/scripts/install-standalone.sh" diffusers
 source "$COSMOS3_DIFFUSERS_VENV/bin/activate"
-uv pip install --no-config --python "$COSMOS3_DIFFUSERS_VENV" --torch-backend="$COSMOS3_TORCH_BACKEND" \
-  "diffusers @ git+https://github.com/huggingface/diffusers.git" \
-  accelerate \
-  av \
-  cosmos_guardrail \
-  huggingface_hub \
-  imageio \
-  imageio-ffmpeg \
-  ipykernel \
-  torch \
-  torchvision \
-  transformers \
-  "nvidia-modelopt==0.44.0" \
-  && uv pip uninstall --no-config --python "$COSMOS3_DIFFUSERS_VENV" opencv-python \
-  && uv pip install --no-config --python "$COSMOS3_DIFFUSERS_VENV" opencv-python-headless==5.0.0.93
-
-echo
-echo "Installed dependencies into: $COSMOS3_DIFFUSERS_VENV"
 ```
 
-Skill note (not in the notebook): the `--no-config` on the `uv venv` and `uv pip install` lines above, the `--python "$COSMOS3_DIFFUSERS_VENV"` on the three `uv pip` commands (next-but-one note), and the `&& uv pip uninstall … opencv-python && uv pip install … opencv-python-headless==5.0.0.93` continuation that closes the `uv pip install` command (next note), are skill additions (declared deviations from the notebook, like the `-e` lines in sglang.md § 2) — the notebook's lines carry neither, and every other line of the block is the notebook's verbatim. It is needed when running commands from a separate cosmos-framework checkout whose `pyproject.toml` pins `[tool.uv] required-version = "==0.11.29"`, and uv applies that pin from any cwd under the checkout: without the flag, any other uv (0.13.0 in the eval image) exits 2 on both commands with `error: Required uv version ==0.11.29 does not match the running version …`. `--no-config` (or `UV_NO_CONFIG=1`, or running both commands from a cwd outside the checkout with an absolute `COSMOS3_DIFFUSERS_VENV`) keeps that pin, and the framework's other `[tool.uv]` settings, away from this standalone venv; `UV_*` environment variables such as the exported `UV_LINK_MODE` still apply. The presence check above (`command -v uv`) does not catch the pin, and the notebook's remedy `uv self update 0.11.29` refuses for a pip/apt/vendored uv (`Self-update is only available for uv binaries installed via the standalone installation scripts`). This standalone venv does not need 0.11.29 at all; SKILL.md Variant 1 carries the same two flags.
-
-Skill note (not in the notebook): `Cosmos3OmniPipeline` imports `cosmos_guardrail` → `cv2` at import time (diffusers' `pipeline_cosmos3_omni.py` does so at module scope once the package is installed), also with `enable_safety_checker=False`, and `cosmos_guardrail` pulls the GUI `opencv-python` wheel, which needs libxcb/libGL. The setup guide's swap (TensorRT-LLM section) — `uv pip uninstall --no-config opencv-python && uv pip install --no-config opencv-python-headless==5.0.0.93` — is therefore folded into the block's `uv pip install` command above as its closing `&& …` continuation (a declared deviation, same mechanism as the `--no-config` of the previous note), so it cannot be skipped: with the swap as separate lines after the install, an agent that copies this block instead of SKILL.md's can run the import check first and hit the `libxcb.so.1` ImportError (eval run 2026-10-24). Then check `python -c "from diffusers import Cosmos3OmniPipeline; print('pipeline import OK')"` before any checkpoint download. The apt fallback of § 1 / payloads.md § 2.4 (`apt-get update && apt-get install -y libxcb1 libgl1 libglib2.0-0 ffmpeg`) needs root and, on minimal images, the `apt-get update` first.
-
-Skill note (not in the notebook): the `--python "$COSMOS3_DIFFUSERS_VENV"` on the three `uv pip` commands of the block is a skill addition (declared deviation, same mechanism as the two notes above). The notebook runs the block in one kernel cell, where `source "$COSMOS3_DIFFUSERS_VENV/bin/activate"` makes the venv the target of the following `uv pip` lines. An agent that runs the lines in separate shell calls loses the export and the activation between them: in the eval run of 2026-10-26 the `uv pip install` of a later call went into the evaluator's own venv, and the agent's import check then ran against that interpreter. With the explicit target the command installs into this venv whether or not it is activated, and with `COSMOS3_DIFFUSERS_VENV` unset it stops (`error: No virtual environment found …`) instead of installing elsewhere. Run the block as one shell call; a line re-run on its own needs the `export COSMOS3_DIFFUSERS_VENV=…` line with it, and the import check (SKILL.md Variant 1) and the generation snippets of § 8.2 / § 8.4 below run with `"$COSMOS3_DIFFUSERS_VENV/bin/python"` for the same reason.
+The [standalone installer](../scripts/install-standalone.sh) adapts the notebook for
+headless hosts. It selects uv 0.13.15 with `--no-config`, checks the requested Torch
+backend before creating the venv and targets the venv's Python for every package command.
+It replaces GUI OpenCV with the headless wheel before checking `cv2` and
+`Cosmos3OmniPipeline`. Stop if installation or the import check fails.
 
 ## 4. Select the Diffusers Kernel
 
-Jupyter-only step (the install cell registered a `Cosmos3 Diffusers (Python 3.13)` kernel and the notebook switched to it, then re-ran a restore cell identical to the § 2 configuration cell).
+For Jupyter, register the environment, select **Cosmos3 Diffusers (Python 3.13)** and repeat
+the configuration cell in § 2. For scripts, run `"$COSMOS3_DIFFUSERS_VENV/bin/python"`
+directly in each shell. Activation in one shell does not carry over to a new one.
+
+```bash
+"$COSMOS3_DIFFUSERS_VENV/bin/python" -m ipykernel install --user \
+  --name cosmos3-diffusers --display-name "Cosmos3 Diffusers (Python 3.13)"
+```
 
 ## 5. Verify GPU and Python Environment
 

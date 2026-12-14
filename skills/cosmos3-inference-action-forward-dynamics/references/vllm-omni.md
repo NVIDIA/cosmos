@@ -17,7 +17,7 @@ POST /v1/videos
 
 Forward dynamics predicts future visual observations from an initial image and an action trajectory. This notebook contains separate AV, robotics, UMI, and human hand-pose sections that each build their own input spec, run inference, and visualize generated videos.
 
-> **Skill note (not in the source):** this file is the cookbook notebook `run_fd_with_vllm_omni.ipynb` (retired into this skill from `.agents/skills/cookbooks/cosmos3/generator/action/run_fd_with_vllm_omni.ipynb`, cosmos-framework `main` bbd4a67) migrated 1:1: every markdown cell and every code cell in the notebook's order, code cells fenced (`python`; `%%bash` cells as `bash` with the magic line removed), outputs omitted (the committed notebook has none). The cells use the Action skill and separate Framework checkout configured in SKILL.md for inputs and runtime dependencies.
+> **Skill note (not in the source):** this file is the cookbook notebook `run_fd_with_vllm_omni.ipynb` (retired into this skill from `.agents/skills/cookbooks/cosmos3/generator/action/run_fd_with_vllm_omni.ipynb`, cosmos-framework `main` bbd4a67) adapted for per-run Docker ports and cleanup: every markdown cell and every code cell in the notebook's order, code cells fenced (`python`; `%%bash` cells as `bash` with the magic line removed), outputs omitted (the committed notebook has none). The cells use the Action skill and separate Framework checkout configured in SKILL.md for inputs and runtime dependencies.
 
 ## Install Notebook Dependencies
 
@@ -30,21 +30,34 @@ Run this cell in the notebook kernel before the data-loading and visualization c
 
 ## Start vLLM-Omni Server
 
-Choose either Cosmos3-Nano or Cosmos3-Edge and start that server in a terminal from the cookbook root (`.agents/skills`). The commands are mutually exclusive: both use the same container name and publish the container's port `8000` to host port `8001`, which matches the notebook's default `http://localhost:8001` endpoint.
+Set `COSMOS3_GPU` to an assigned GPU UUID or index (default `0`) for one-GPU launches.
+The shared launcher waits up to 30 minutes for `/v1/models` to return a
+model ID on a Docker-assigned loopback port. Start the client from this shell
+so it inherits `COSMOS3_VLLM_BASE_URL`. In a separate shell restore the printed
+`COSMOS3_SERVER_DIR` and read `url` again. After the request, even on failure,
+run `python3 "$SKILL_DIR/../cosmos3-inference-generate-media/scripts/docker_server.py" stop`.
+This saves the last 1,000 log lines and checks removal of this run’s container.
+
+Choose either Cosmos3-Nano or Cosmos3-Edge and start that server from the calling skill directory with `SKILL_DIR` set as in `SKILL.md`.
+
+> Skill note (not in the source): the `-e HF_TOKEN` and Hugging Face cache `-v` lines in the launch blocks below are skill additions, matching `../../cosmos3-inference-generate-media/references/vllm-omni.md` and this file's "Serve the selected checkpoint" block. Without them every new container downloads the checkpoint again, anonymously and rate-limited; every other line is the notebook's.
 
 ### Cosmos3-Nano
 
 ```bash
-docker rm -f cosmos3-vllm-omni-notebook 2>/dev/null || true
-
-docker run -d --name cosmos3-vllm-omni-notebook \
-  --runtime nvidia --gpus '"device=0"' \
+set -euo pipefail
+COSMOS3_SERVER_DIR=$(mktemp -d)
+export COSMOS3_SERVER_DIR
+python3 "$SKILL_DIR/../cosmos3-inference-generate-media/scripts/docker_server.py" vllm \
+  --runtime nvidia --gpus "device=${COSMOS3_GPU:-0}" \
   -e CUDA_DEVICE_ORDER=PCI_BUS_ID \
+  -e HF_TOKEN \
+  -v "${HF_HOME:-$HOME/.cache/huggingface}:/root/.cache/huggingface" \
   -v "$PWD:/workspace" \
   -v "$PWD:$PWD" \
   -w /workspace \
-  -p 8001:8000 --ipc=host \
-  vllm/vllm-omni:cosmos3 \
+  --ipc=host \
+  -- vllm/vllm-omni:cosmos3 \
   vllm serve nvidia/Cosmos3-Nano \
     --no-guardrails \
     --omni \
@@ -52,24 +65,26 @@ docker run -d --name cosmos3-vllm-omni-notebook \
     --allowed-local-media-path / \
     --port 8000 \
     --init-timeout 1800
-
-# Wait until this returns model metadata before running the inference cells.
-curl http://localhost:8001/v1/models
+COSMOS3_VLLM_BASE_URL=$(cat "$COSMOS3_SERVER_DIR/url")
+export COSMOS3_VLLM_BASE_URL
 ```
 
 ### Cosmos3-Edge
 
 ```bash
-docker rm -f cosmos3-vllm-omni-notebook 2>/dev/null || true
-
-docker run -d --name cosmos3-vllm-omni-notebook \
-  --runtime nvidia --gpus '"device=0"' \
+set -euo pipefail
+COSMOS3_SERVER_DIR=$(mktemp -d)
+export COSMOS3_SERVER_DIR
+python3 "$SKILL_DIR/../cosmos3-inference-generate-media/scripts/docker_server.py" vllm \
+  --runtime nvidia --gpus "device=${COSMOS3_GPU:-0}" \
   -e CUDA_DEVICE_ORDER=PCI_BUS_ID \
+  -e HF_TOKEN \
+  -v "${HF_HOME:-$HOME/.cache/huggingface}:/root/.cache/huggingface" \
   -v "$PWD:/workspace" \
   -v "$PWD:$PWD" \
   -w /workspace \
-  -p 8001:8000 --ipc=host \
-  vllm/vllm-omni:cosmos3 \
+  --ipc=host \
+  -- vllm/vllm-omni:cosmos3 \
   vllm serve nvidia/Cosmos3-Edge \
     --no-guardrails \
     --omni \
@@ -77,9 +92,8 @@ docker run -d --name cosmos3-vllm-omni-notebook \
     --allowed-local-media-path / \
     --port 8000 \
     --init-timeout 1800
-
-# Wait until this returns model metadata before running the inference cells.
-curl http://localhost:8001/v1/models
+COSMOS3_VLLM_BASE_URL=$(cat "$COSMOS3_SERVER_DIR/url")
+export COSMOS3_VLLM_BASE_URL
 ```
 
 The request cells below use whichever Nano or Edge server is active at the configured endpoint. To keep outputs from separate model runs, set `COSMOS3_VLLM_OUTPUT_ROOT` to a different directory before running the configuration cell.
@@ -145,6 +159,7 @@ PY
 #### Serve the selected checkpoint
 
 ```bash
+set -euo pipefail
 export HF_HOME="$(realpath -m "${HF_HOME:-$HOME/.cache/huggingface}")"
 FP8_MODEL_DIR="$(realpath "$FP8_MODEL_DIR")"
 test -f "$FP8_MODEL_DIR/hf_quant_config.json"
@@ -160,29 +175,34 @@ add_mount() {
 }
 add_mount "$HF_HOME" /root/.cache/huggingface
 add_mount "$HF_HOME" "$HF_HOME" ro
-add_mount "$PWD/.agents/skills" /workspace
+add_mount "$PWD" /workspace
 add_mount "$PWD" "$PWD"
 add_mount "$FP8_MODEL_DIR" "$FP8_MODEL_DIR" ro
 if [ -n "${FP8_SOURCE_DIR:-}" ]; then
   FP8_SOURCE_DIR="$(realpath "$FP8_SOURCE_DIR")"
   add_mount "$FP8_SOURCE_DIR" "$FP8_SOURCE_DIR" ro
 fi
-docker run --runtime nvidia --gpus all \
+COSMOS3_SERVER_DIR=$(mktemp -d)
+export COSMOS3_SERVER_DIR
+python3 "$SKILL_DIR/../cosmos3-inference-generate-media/scripts/docker_server.py" vllm \
+  --runtime nvidia --gpus all \
   -e HF_TOKEN \
   "${MOUNTS[@]}" \
   -w /workspace \
-  -p 8001:8000 --ipc=host \
-  vllm/vllm-omni:cosmos3 \
+  --ipc=host \
+  -- vllm/vllm-omni:cosmos3 \
   vllm serve "$FP8_MODEL_DIR" \
     --served-model-name "$SERVED_MODEL" \
     --no-guardrails \
     --omni --model-class-name Cosmos3OmniDiffusersPipeline \
     --allowed-local-media-path / --port 8000 --init-timeout 1800
+COSMOS3_VLLM_BASE_URL=$(cat "$COSMOS3_SERVER_DIR/url")
+export COSMOS3_VLLM_BASE_URL
 ```
 
 For Super, add the upstream `--tensor-parallel-size 4` and
-`--enable-layerwise-offload` options if needed. Poll
-`curl http://localhost:8001/v1/models` until ready and verify the ID equals
+`--enable-layerwise-offload` options if needed. Use
+`curl -fsS "$COSMOS3_VLLM_BASE_URL/v1/models"` to verify the ID equals
 `SERVED_MODEL`, then run the matching request and visualization cells below.
 The image and activation policy require runtime validation on your GPU setup.
 
@@ -217,7 +237,7 @@ COSMOS3_OUTPUT_ROOT = Path(
     os.environ.get("COSMOS3_VLLM_OUTPUT_ROOT", Path.cwd() / "outputs" / "cosmos3_action_vllm")
 ).resolve()
 COSMOS3_INPUT_DIR = COSMOS3_OUTPUT_ROOT / "inputs"
-VLLM_BASE_URL = os.environ.get("COSMOS3_VLLM_BASE_URL", "http://localhost:8001").rstrip("/")
+VLLM_BASE_URL = os.environ["COSMOS3_VLLM_BASE_URL"].rstrip("/")
 
 
 def resolve_input(rel_path: str) -> str:
@@ -482,7 +502,7 @@ def check_vllm_server(timeout_s: int = 600, interval_s: int = 10) -> None:
             time.sleep(interval_s)
     raise RuntimeError(
         f"vLLM server did not become ready at {VLLM_BASE_URL} within {timeout_s}s. "
-        "Check `docker logs -f cosmos3-vllm-omni-notebook`."
+        "Check server.log under COSMOS3_SERVER_DIR after teardown."
     ) from last_error
 
 
@@ -731,7 +751,7 @@ def check_vllm_server(timeout_s: int = 600, interval_s: int = 10) -> None:
             time.sleep(interval_s)
     raise RuntimeError(
         f"vLLM server did not become ready at {VLLM_BASE_URL} within {timeout_s}s. "
-        "Check `docker logs -f cosmos3-vllm-omni-notebook`."
+        "Check server.log under COSMOS3_SERVER_DIR after teardown."
     ) from last_error
 
 
@@ -1078,7 +1098,7 @@ def check_vllm_server_for_umi(timeout_s: int = 600, interval_s: int = 10) -> Non
             time.sleep(interval_s)
     raise RuntimeError(
         f"vLLM server did not become ready at {VLLM_BASE_URL} within {timeout_s}s. "
-        "Check `docker logs -f cosmos3-vllm-omni-notebook`."
+        "Check server.log under COSMOS3_SERVER_DIR after teardown."
     ) from last_error
 
 

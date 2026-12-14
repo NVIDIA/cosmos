@@ -46,6 +46,9 @@ export HF_TOKEN=<your_token>
 
 ## 2. Configure Paths
 
+For the AV eval, export `COSMOS3_OUTPUT_ROOT=/app/artifacts/outputs` **before** configuring paths. Keep the notebook’s `action_inverse_dynamics_av_custom/av_inverse_0/` subdirectories. After generation run `python3 "$SKILL_DIR/scripts/verify_av.py" framework /app/artifacts/outputs` to verify the staged `sample_outputs.json` and its finite 60 × 9 trajectory.
+
+
 First export the skill and Framework paths from SKILL.md. The Framework runtime can live anywhere.
 
 You can override the important knobs before running the next cell:
@@ -264,28 +267,14 @@ print("checkpoint path:", os.environ["COSMOS3_CHECKPOINT_PATH"])
 
 This cell clones the runtime into `$COSMOS3_REPO` if it is missing. The default clone URL uses HTTPS so users do not need to configure an SSH key unless their access requires it.
 
-> **Skill note (not in the source):** a new clone is checked out at the cosmos-framework revision this skill was validated with (`COSMOS_FRAMEWORK_REV`, defaulted in the cell). An existing checkout is left as is; the cell warns when it is at a different revision. Set `COSMOS_FRAMEWORK_REV` before the cell to use another revision.
+Set `SKILL_DIR` as in [the skill](../SKILL.md). In the sandbox, use `COSMOS_FRAMEWORK_ROOT=/app/worktrees/repo`.
+Run this step and the install cell in one Bash shell. The [helper](../../framework-env.sh)
+checks the physical path depth and refuses to change an existing checkout at another revision.
+Keep any private `HF_HUB_CACHE` selected by the import preflight for inference.
 
 ```bash
 set -euo pipefail
-
-mkdir -p "$(dirname "$COSMOS3_REPO")"
-COSMOS_FRAMEWORK_REV="${COSMOS_FRAMEWORK_REV:-2af37d506d47d9d8b6652ef174afffeda5cf316a}"  # cosmos-framework revision this skill was validated with
-
-if [ -d "$COSMOS3_REPO/.git" ]; then
-  echo "Using existing framework checkout: $COSMOS3_REPO"
-else
-  echo "Cloning $COSMOS3_GIT_URL into $COSMOS3_REPO"
-  git clone "$COSMOS3_GIT_URL" "$COSMOS3_REPO"
-  git -C "$COSMOS3_REPO" checkout --quiet "$COSMOS_FRAMEWORK_REV"
-fi
-
-cd "$COSMOS3_REPO"
-if [ -d .git ] && [ "$(git rev-parse HEAD)" != "$COSMOS_FRAMEWORK_REV" ]; then
-  echo "WARNING: $COSMOS3_REPO is at $(git rev-parse --short HEAD), not the validated revision $COSMOS_FRAMEWORK_REV" >&2
-fi
-git status --short --branch
-git remote -v
+source "$SKILL_DIR/../framework-env.sh" checkout
 ```
 
 ## 4. Install Cosmos Framework Dependencies
@@ -312,14 +301,16 @@ Expected behavior:
 ```bash
 set -euo pipefail
 
-if ! command -v uv >/dev/null 2>&1; then
-  echo "uv is not installed. Install it first: https://docs.astral.sh/uv/getting-started/installation/"
-  exit 1
-fi
+uv --version 2>/dev/null | grep -q '^uv 0\.11\.29' || {
+  curl -LsSf https://astral.sh/uv/0.11.29/install.sh | env UV_INSTALL_DIR="$HOME/.local/bin" sh
+  export PATH="$HOME/.local/bin:$PATH"
+  hash -r
+}
 
 export GIT_LFS_SKIP_SMUDGE=1
 cd "$COSMOS3_REPO"
 uv sync --all-extras --group="$COSMOS3_UV_GROUP"
+source "$SKILL_DIR/../framework-env.sh" preflight "${COSMOS3_CHECKPOINT_PATH:-Cosmos3-Nano}"
 ```
 
 ## 5. Verify GPU and Python Environment
@@ -507,7 +498,7 @@ Inverse-dynamics inference is driven by a JSONL spec, one line per run. Unlike f
 This cell builds that spec from local AV videos, writing it under:
 
 ```text
-$COSMOS3_REPO/outputs/cookbooks/cosmos3/generator/action/inputs/action_inverse_dynamics_av_custom.jsonl
+$COSMOS3_OUTPUT_ROOT/inputs/action_inverse_dynamics_av_custom.jsonl
 ```
 
 It does not modify the shipped framework examples. The `vision_path` is written as an absolute path, because the loader resolves relative paths against the spec file's own directory.
@@ -515,11 +506,8 @@ It does not modify the shipped framework examples. The `vision_path` is written 
 ```python
 # `resolve_input` and the COSMOS3_* paths come from the configuration cell.
 
-# Local inputs, relative to the cookbook root.
-input_videos = {
-    "av_inverse_0": "cookbooks/cosmos3/generator/action/assets/videos/av_0.mp4",
-    "av_inverse_1": "cookbooks/cosmos3/generator/action/assets/videos/av_1.mp4",
-}
+# Use only the bundled clip for the AV eval. Add other videos only for separate runs.
+input_videos = {"av_inverse_0": "assets/videos/av_0.mp4"}
 
 records = [
     {
@@ -571,7 +559,7 @@ for record in records:
 Runs `Cosmos3-Nano` on every line of the spec. Inverse dynamics predicts an action rather than a video, so each run writes its result to:
 
 ```text
-<output>/<name>/sample_outputs.json
+$COSMOS3_OUTPUT_ROOT/action_inverse_dynamics_av_custom/<name>/sample_outputs.json
 ```
 
 The predicted action trajectory is stored under `outputs[0].content["action"]`.

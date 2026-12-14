@@ -346,8 +346,16 @@ tool calls and `tensorrt_llm` failed to import; Route B's devel container has bo
 
 ```bash
 # Variant 6 launch script — measure, pick ONE route, start exactly one trtllm-serve
-source "${TRTLLM_VENV:?Route A venv path (Route B devel container: skip this line)}/bin/activate"; export CUDA_HOME="$(python -c 'import nvidia,os;print(os.path.join(nvidia.__path__[0],"cu13"))')"
-export TRTLLM_ROOT="${TRTLLM_ROOT:-$PWD}"; export TRTLLM_DISABLE_COSMOS3_GUARDRAILS=1   # smoke runs: skip the gated guardrail (request bodies also send use_guardrails: false)
+# Route A defaults to the workspace used for the install. Set TRTLLM_ROOT explicitly for Route B.
+if [[ -x "${TRTLLM_VENV:-$PWD/.venv-trtllm}/bin/python" ]]; then
+  export TRTLLM_VENV="${TRTLLM_VENV:-$PWD/.venv-trtllm}"
+  source "$TRTLLM_VENV/bin/activate" || exit 1
+  CUDA_HOME=$("$TRTLLM_VENV/bin/python" -I -c 'import nvidia,os; print(os.path.join(nvidia.__path__[0], "cu13"))') || exit 1
+  export CUDA_HOME
+  export TRTLLM_ROOT="${TRTLLM_ROOT:-$PWD/TensorRT-LLM}"
+fi
+export TRTLLM_ROOT="${TRTLLM_ROOT:-$PWD}"
+export TRTLLM_DISABLE_COSMOS3_GUARDRAILS=1   # smoke runs: skip the gated guardrail (request bodies also send use_guardrails: false)
 CFG="$TRTLLM_ROOT/examples/visual_gen/configs/cosmos3-t2i-1gpu.yaml"
 test -f "$CFG" || { echo "TRTLLM_ROOT=$TRTLLM_ROOT does not look like a TensorRT-LLM checkout"; exit 1; }
 # the GPU must be empty: a server from an earlier attempt (still loading or orphaned) makes this launch OOM

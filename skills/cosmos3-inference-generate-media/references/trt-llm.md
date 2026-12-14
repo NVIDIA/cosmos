@@ -82,27 +82,45 @@ trtllm-serve nvidia/Cosmos3-Edge-FP8 \
   --port 8000
 ```
 
-Docker form (skill note; the same flags in the `release:1.4.0rc4` container, for a host without TensorRT-LLM; `--host 0.0.0.0` is needed for the published port, and `TRTLLM_DISABLE_COSMOS3_GUARDRAILS=1` is the smoke-path setting explained under Guardrails below). Wait for `curl -fsS http://localhost:8000/health`, which returned 200 about 1–2 minutes after the start with the weights cached:
+**Docker form for one GPU** (skill adaptation). Run this from the calling skill with
+`SKILL_DIR` set to its absolute path. Select an allocated GPU by UUID or index
+with `COSMOS3_GPU` (default `0`). The shared launcher probes MPI inside the
+`release:1.4.0rc4` container before loading the model. On hosts where Open MPI
+hangs at UCX initialization it retries the probe with `OMPI_MCA_pml=ob1` only
+in that container. Each probe has a 30-second timeout and a five-second kill
+grace period. A second failure stops startup. The VisualGen route still needs
+`--host 0.0.0.0` inside Docker and the YAML below. The smoke run uses
+`TRTLLM_DISABLE_COSMOS3_GUARDRAILS=1` as described under Guardrails.
 
 ```bash
-cat > "$PWD/cosmos3-edge-fp8-1gpu.yaml" <<'EOF'
-torch_compile_config:
-  enable: false
-EOF
-
-docker run -d --name cosmos3-edge-fp8 \
-  --runtime nvidia --gpus '"device=0"' --ipc=host \
+set -euo pipefail
+COSMOS3_SERVER_DIR=$(mktemp -d)
+export COSMOS3_SERVER_DIR
+COSMOS3_SERVER="$SKILL_DIR/../cosmos3-inference-generate-media/scripts/docker_server.py"
+python3 "$COSMOS3_SERVER" trt-single \
+  --runtime nvidia --gpus "device=${COSMOS3_GPU:-0}" --ipc=host \
   --ulimit memlock=-1 --ulimit stack=67108864 \
   -e HF_HOME=/root/.cache/huggingface -e HF_TOKEN \
+  -e NVIDIA_DRIVER_CAPABILITIES=compute,utility,video \
   -e TRTLLM_DISABLE_COSMOS3_GUARDRAILS=1 \
   -v "$HOME/.cache/huggingface:/root/.cache/huggingface" \
-  -v "$PWD/cosmos3-edge-fp8-1gpu.yaml:/cfg/cosmos3-edge-fp8-1gpu.yaml:ro" \
-  -p 8000:8000 \
-  nvcr.io/nvidia/tensorrt-llm/release:1.4.0rc4 \
-  bash -lc 'exec trtllm-serve nvidia/Cosmos3-Edge-FP8 --host 0.0.0.0 --port 8000 --visual_gen_args /cfg/cosmos3-edge-fp8-1gpu.yaml'
+  -- nvcr.io/nvidia/tensorrt-llm/release:1.4.0rc4 \
+  bash -lc 'set -e
+    printf "torch_compile_config:\\n  enable: false\\n" > /tmp/cosmos3-edge-fp8-1gpu.yaml
+    exec trtllm-serve nvidia/Cosmos3-Edge-FP8 --host 0.0.0.0 --port 8000 \
+      --visual_gen_args /tmp/cosmos3-edge-fp8-1gpu.yaml'
+COSMOS3_TRTLLM_BASE_URL=$(cat "$COSMOS3_SERVER_DIR/url")
+export COSMOS3_TRTLLM_BASE_URL COSMOS3_TRTLLM_EDGE_BASE_URL="$COSMOS3_TRTLLM_BASE_URL"
 ```
 
-Stop it with `docker rm -f cosmos3-edge-fp8`.
+The launcher writes the YAML inside the container and waits up to 30 minutes for HTTP 200 on `/health` at the Docker-assigned
+loopback port. Use the exports above for both Generate Media and Action clients.
+In a new shell restore `COSMOS3_SERVER_DIR` from the printed directory and repeat
+the URL exports. After the request, even on failure, run
+`python3 "$SKILL_DIR/../cosmos3-inference-generate-media/scripts/docker_server.py" stop`.
+In a single launch-and-request script use `trap 'python3 "$COSMOS3_SERVER" stop' EXIT`
+after startup. The launcher retains `server.log` in the private directory and checks
+removal of the recorded container ID.
 
 Send the Edge requests above to this server (`COSMOS3_TRTLLM_EDGE_BASE_URL`). Measured on that container (warm server, 50 steps, guidance 5.0 for video and 4.0 for text-to-image): text-to-image 640x640 in 1.3 s; text-to-video 832x480, 121 frames, H.264 at 24 fps in about 28 s; image-to-video in about 30 s, both with guardrails off. The outputs decode as expected (checked with `ffprobe -count_frames`): the PNG is 640x640 RGB, and both video modes are H.264, 832x480, 24 fps, 121 frames. The Hub-ID server (`nvidia/Cosmos3-Edge-FP8`, revision 9a55df14) returned a text-to-image PNG of the same size (557,608 bytes) as the local-checkout server, so both serve the same weights. Not measured on H100.
 
@@ -473,6 +491,7 @@ Send a text-to-video request with the synchronous video API:
 
 ```python
 import json
+import os
 from pathlib import Path
 
 import requests
@@ -481,7 +500,7 @@ prompt = json.load(open("assets/prompts/text2video/robot_kitchen.json"))
 negative = json.load(open("assets/negative_prompts/text2video/neg_prompt.json"))
 
 response = requests.post(
-    "http://localhost:8000/v1/videos/sync",
+    os.environ.get("COSMOS3_TRTLLM_BASE_URL", "http://localhost:8000").rstrip("/") + "/v1/videos/sync",
     json={
         "prompt": json.dumps(prompt, ensure_ascii=True, separators=(",", ":")),
         "negative_prompt": json.dumps(negative, ensure_ascii=True, separators=(",", ":")),
@@ -526,6 +545,7 @@ the Cosmos3 workers, which decode the conditioning window with NVDEC:
 
 ```python
 import json
+import os
 from pathlib import Path
 
 import requests
@@ -536,7 +556,7 @@ v2v_negative = json.load(open("assets/negative_prompts/image2video/neg_prompt.js
 
 with source_video.open("rb") as video_file:
     response = requests.post(
-        "http://localhost:8000/v1/videos/sync",
+        os.environ.get("COSMOS3_TRTLLM_BASE_URL", "http://localhost:8000").rstrip("/") + "/v1/videos/sync",
         data={
             "prompt": json.dumps(v2v_prompt, ensure_ascii=True, separators=(",", ":")),
             "negative_prompt": json.dumps(v2v_negative, ensure_ascii=True, separators=(",", ":")),
@@ -640,49 +660,62 @@ runs on 1x H100 80 GB with a CUDA 13 driver and no CUDA toolkit; the upstream Te
 pip-install guide, <https://nvidia.github.io/TensorRT-LLM/installation/linux.html>, lists
 the same OpenMPI and cu130 torch-index steps):
 
+Run this as one Bash script in a writable workspace. Set `SKILL_DIR` to the absolute
+directory of the calling skill, including when following the Action or Transfer recipes.
+The [standalone installer](../scripts/install-standalone.sh) selects uv 0.13.15 for this
+environment only. It targets a managed Python 3.12 and the NVIDIA and cu130 indexes.
+The rc27 wheel requires the PyTorch 2.13 CUDA 13 build and prerelease dependencies
+of CUTLASS DSL and FlashAttention. Its CUDA libraries come from `nvidia/cu13` in
+the venv. Keep rc27 for the image routes even though the YAML checkout reports rc26.
+
 ```bash
-apt-get update && apt-get install -y git libopenmpi-dev openmpi-bin ffmpeg   # mpi4py needs libmpi.so; ffmpeg for MP4
+set -euo pipefail
+media_skill="${SKILL_DIR:-$PWD}"
+if [[ ! -f "$media_skill/scripts/install-standalone.sh" ]]; then
+  media_skill="$media_skill/../cosmos3-inference-generate-media"
+fi
+test -f "$media_skill/scripts/install-standalone.sh" || {
+  echo "Set SKILL_DIR to the installed calling skill directory." >&2
+  exit 1
+}
+
+# Debian/Ubuntu. Skip apt when the tools are already installed.
+if ! command -v git >/dev/null || ! command -v mpicc >/dev/null || ! command -v mpirun >/dev/null ||
+   ! ffmpeg -version >/dev/null 2>&1 || ! ffprobe -version >/dev/null 2>&1; then
+  apt=(apt-get)
+  if (( EUID != 0 )); then apt=(sudo apt-get); fi
+  "${apt[@]}" update
+  "${apt[@]}" install -y git libopenmpi-dev openmpi-bin ffmpeg
+fi
+ffmpeg -version >/dev/null
+ffprobe -version >/dev/null
+
 export TRTLLM_VENV="${TRTLLM_VENV:-$PWD/.venv-trtllm}"
-# --seed: the venv has pip (a bare host's python may have none); a uv-managed interpreter ships libpython
-#   (system interpreter instead: apt-get install -y libpython3.X)
-# --no-config: the uv pin — stock uv 0.13+, not Variant 2's 0.11.29 (see SKILL.md, Read this first)
-uv venv "$TRTLLM_VENV" --python 3.12 --seed --managed-python --allow-existing --no-config
+bash "$media_skill/scripts/install-standalone.sh" trtllm
 source "$TRTLLM_VENV/bin/activate"
-# The export and the activation exist only in the shell that ran them, so every command below names the venv explicitly
-# (--python "$TRTLLM_VENV/bin/python", "$TRTLLM_VENV/bin/…"): run in a later shell call it still targets this venv, whereas a
-# bare `uv pip install` lands in whichever Python is first on PATH (eval run 2026-10-28, trtllm-nano × cursor: the evaluator's own
-# venv, where `llist` has no wheel and the source build wanted clang). Skill addition (the F2c mechanism of Variant 1).
-# PyPI has only sdists of tensorrt_llm; the wheels live on pypi.nvidia.com, so both index flags are
-# required (uv's default first-index strategy would stop at the PyPI sdist). rc27 is the first tag
-# containing the pinned commit bca6761 and its binaries are built against torch 2.13 (rc27 + torch
-# 2.12 -> undefined symbol in libth_common.so). Keep rc27 even though the checkout reports
-# __version__ 1.3.0rc26: the rc26 wheel passes /health and generates, then /v1/images/generations
-# (and /v1/images/edits) return HTTP 500 — NameError get_steady_clock_now_in_seconds,
-# openai_server.py:3164 — fixed in bca6761, first shipped in rc27; video routes (/v1/videos/*) are
-# unaffected, so Variant 6 on rc26 is fine (video route; its image-route fallback needs rc27). Do NOT float to newer rcs: rc28 needs torch>=2.13,
-# rc29/1.4.0rc* need torch 2.14; 1.4.0rc1 served Nano but is unverified for Edge/distilled.
-uv pip install --no-config --python "$TRTLLM_VENV/bin/python" --index-strategy unsafe-best-match \
-  --extra-index-url https://pypi.nvidia.com --extra-index-url https://download.pytorch.org/whl/cu130 \
-  "tensorrt_llm==1.3.0rc27" "torch==2.13.0+cu130" "torchvision==0.28.0+cu130"
-# torch/nvidia-* from the cu130 index provide the wheel's CUDA-13 libraries (libcublasLt.so.13 ...)
-# under site-packages/nvidia/cu13; the system's CUDA 11/12 libraries do not satisfy them — never
-# symlink .so.12 to .so.13. CC=gcc may be needed if a dependency has no cp312 wheel; clang and a
-# system CUDA toolkit are NOT needed (clang only matters for `pip install -e .`).
-export CUDA_HOME="$("$TRTLLM_VENV/bin/python" -c 'import nvidia,os;print(os.path.join(nvidia.__path__[0],"cu13"))')"
-# DeepGEMM asserts _find_cuda_home() at import ('Decoding operators failed to load' / serve exits
-# before /health); no nvcc is used for bf16 serving. If FP8 block-scale kernels are ever JIT-compiled,
-# add nvidia-cuda-nvcc-cu13 to the same tree.
-# Preflight before any checkpoint download — two checks, so an import failure is not misreported as a
-# VisualGen-less build (run the block as a script: `exit 1` would close an interactive shell)
-"$TRTLLM_VENV/bin/python" -c "import tensorrt_llm" || { echo "tensorrt_llm import failed — OpenMPI / CUDA_HOME prerequisites above"; exit 1; }
-"$TRTLLM_VENV/bin/trtllm-serve" serve --help | grep -q visual_gen_args || { echo "this tensorrt_llm has no Cosmos3 VisualGen"; exit 1; }   # the group-level --help does not list serve options
-# Pinned checkout, YAML configs only (Edge needs none). Its version.py reports 1.3.0rc26 — that is NOT the
-# wheel to install (see the comment above); fetch the SHA directly.
-# Optional minimal form: --filter=blob:none on the fetch, then `git sparse-checkout set examples/visual_gen/configs` before the checkout.
-git init TensorRT-LLM && cd TensorRT-LLM && git remote add origin https://github.com/NVIDIA/TensorRT-LLM.git
-git fetch --depth 1 origin bca6761ab84fbcd58fc7f914eade7de48b32e35e
-GIT_LFS_SKIP_SMUDGE=1 git checkout FETCH_HEAD
-export TRTLLM_ROOT="$PWD"
+CUDA_HOME=$("$TRTLLM_VENV/bin/python" -I -c 'import nvidia,os; print(os.path.join(nvidia.__path__[0], "cu13"))')
+export CUDA_HOME
+test -d "$CUDA_HOME"
+# Check the installed wheel and the serve subcommand before fetching weights.
+"$TRTLLM_VENV/bin/python" -I -c 'import tensorrt_llm; print(tensorrt_llm.__version__)'
+"$TRTLLM_VENV/bin/trtllm-serve" serve --help | grep visual_gen_args >/dev/null || {
+  echo "This tensorrt_llm has no Cosmos3 VisualGen" >&2
+  exit 1
+}
+
+# The checkout supplies YAML only. Keep the shell outside it so Python imports the wheel.
+export TRTLLM_ROOT="${TRTLLM_ROOT:-$PWD/TensorRT-LLM}"
+config_rev=bca6761ab84fbcd58fc7f914eade7de48b32e35e
+if [[ ! -e "$TRTLLM_ROOT" ]]; then
+  git init "$TRTLLM_ROOT"
+  git -C "$TRTLLM_ROOT" fetch --depth 1 https://github.com/NVIDIA/TensorRT-LLM.git "$config_rev"
+  GIT_LFS_SKIP_SMUDGE=1 git -C "$TRTLLM_ROOT" checkout --detach "$config_rev"
+fi
+if [[ "$(git -C "$TRTLLM_ROOT" rev-parse HEAD)" != "$config_rev" ||
+      ! -d "$TRTLLM_ROOT/examples/visual_gen/configs" ]]; then
+  echo "Use a fresh TRTLLM_ROOT path or the pinned checkout $config_rev." >&2
+  exit 1
+fi
 ```
 
 ### 7.3 Pinned checkout: fetch the SHA directly; configs only (SKILL.md Variant 5)
@@ -693,6 +726,19 @@ fetch the SHA directly as above (the commit exists: 2026-09-09, 1.3.0rc26). The 
 only the source of `examples/visual_gen/configs/*.yaml` for Nano, Super and the 4-Step
 students; never put it on `PYTHONPATH` or `pip install -e` it over an installed wheel. Edge
 (`trtllm-serve nvidia/Cosmos3-Edge`, no config override) needs no checkout on the wheel path.
+
+For a new server shell after Route A, start in the same writable workspace as § 7.2.
+Keep the working directory outside `TRTLLM_ROOT` to prevent the checkout from
+shadowing the installed wheel. If you chose custom paths, export them first.
+
+```bash
+export TRTLLM_VENV="${TRTLLM_VENV:-$PWD/.venv-trtllm}"
+export TRTLLM_ROOT="${TRTLLM_ROOT:-$PWD/TensorRT-LLM}"
+source "$TRTLLM_VENV/bin/activate" || exit 1
+CUDA_HOME=$("$TRTLLM_VENV/bin/python" -I -c 'import nvidia,os; print(os.path.join(nvidia.__path__[0], "cu13"))') || exit 1
+export CUDA_HOME
+test -d "$CUDA_HOME" && test -x "$TRTLLM_VENV/bin/trtllm-serve" || exit 1
+```
 
 ### 7.4 Skill launch script (not in the notebook) — Route B: source build in the devel container (SKILL.md Variant 5)
 
@@ -745,7 +791,7 @@ headless servers follow with the guide's headless OpenCV swap
 
 Run the serve commands with `TRTLLM_ROOT` pointing at the pinned checkout (Nano/Super/4-Step
 read their YAML from it; Edge needs none) and TensorRT-LLM, OpenMPI and `ffmpeg` installed
-and `CUDA_HOME` set (install block: § 7.2 above). Notebook: "to disable [guardrails], set `TRTLLM_DISABLE_COSMOS3_GUARDRAILS=1`
+and `CUDA_HOME` set (install in § 7.2, then activate in § 7.3). Notebook: "to disable [guardrails], set `TRTLLM_DISABLE_COSMOS3_GUARDRAILS=1`
 before starting the server or set `use_guardrails` to `False` in the request `extra_params`":
 
 ```bash

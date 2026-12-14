@@ -248,23 +248,25 @@ steps, `guidance_scale=1.0`, `use_system_prompt=False`, seed 0 — "it passes no
 Reference: [`references/vllm-omni.md`](references/vllm-omni.md) — read it before the first command (Prerequisites,
 "Start vLLM-Omni for One-Shot Policy Rollout", "Prepare a DROID Policy Input", "Run One-Shot Policy Inference").
 
-"Choose either the Cosmos3-Nano or Cosmos3-Edge DROID checkpoint and start it in a terminal from the cookbook root
-(`.agents/skills`). Before running it, set `COSMOS3_REPO` to the root of a local checkout of the **cosmos-framework**
+"Choose either the Cosmos3-Nano or Cosmos3-Edge DROID checkpoint and start it from this skill directory.
+Before running it, set `COSMOS3_REPO` to the root of a local checkout of the **cosmos-framework**
 repository" (`export COSMOS3_REPO="$COSMOS_FRAMEWORK_ROOT"`). "The server container mounts this checkout at
-`/workspace/cosmos-framework`." "They publish the container's port `8000` to host port `8001`, matching the default
-`http://localhost:8001` endpoint." The Edge launch (the Nano block differs only in the model name,
+`/workspace/cosmos-framework`." The Edge launch (the Nano block differs only in the model name,
 `nvidia/Cosmos3-Nano-Policy-DROID`):
 
 ```bash
-docker rm -f cosmos3-vllm-omni-policy-notebook 2>/dev/null || true
-
-docker run -d --name cosmos3-vllm-omni-policy-notebook \
-  --runtime nvidia --gpus '"device=0"' \
+set -euo pipefail
+COSMOS3_SERVER_DIR=$(mktemp -d)
+export COSMOS3_SERVER_DIR
+python3 "$SKILL_DIR/../cosmos3-inference-generate-media/scripts/docker_server.py" vllm \
+  --runtime nvidia --gpus "device=${COSMOS3_GPU:-0}" \
   -e CUDA_DEVICE_ORDER=PCI_BUS_ID \
   -e PYTHONPATH=/workspace/cosmos-framework \
+  -e HF_TOKEN \
   -v "$COSMOS3_REPO:/workspace/cosmos-framework" \
-  -p 8001:8000 --ipc=host \
-  vllm/vllm-omni:cosmos3 \
+  -v "${HF_HOME:-$HOME/.cache/huggingface}:/root/.cache/huggingface" \
+  --ipc=host \
+  -- vllm/vllm-omni:cosmos3 \
   vllm serve nvidia/Cosmos3-Edge-Policy-DROID \
     --no-guardrails \
     --omni \
@@ -272,15 +274,19 @@ docker run -d --name cosmos3-vllm-omni-policy-notebook \
     --allowed-local-media-path / \
     --port 8000 \
     --init-timeout 1800
-
-# Wait until this returns model metadata before running the inference cells.
-curl http://localhost:8001/v1/models
+COSMOS3_VLLM_BASE_URL=$(cat "$COSMOS3_SERVER_DIR/url")
+export COSMOS3_VLLM_BASE_URL
 ```
 
-Readiness (skill note: the block's last `curl` runs while the model still loads and returns `curl: (52) Empty reply` — poll instead:
-`timeout 600 bash -c 'until curl -sf localhost:8001/v1/models; do sleep 10; done' || docker logs cosmos3-vllm-omni-policy-notebook`; ~80–95 s to ready for Edge on one H100, eval 2026-11-08): the notebook's `check_vllm_server()` polls `GET /v1/models` every 10 s for up to 600 s and returns the first
-model id ("Check `docker logs -f cosmos3-vllm-omni-policy-notebook`" on timeout). Skill notes: the launch passes no `HF_TOKEN` and mounts no Hugging Face cache (the setup guide's Prerequisites require Hugging Face access to the gated
-checkpoints); when done, keep the logs before removing the container — `docker logs cosmos3-vllm-omni-policy-notebook > <OUT>/vllm-server.log 2>&1; docker stop cosmos3-vllm-omni-policy-notebook; docker rm cosmos3-vllm-omni-policy-notebook`.
+The shared launcher waits up to 30 minutes for `/v1/models` to return a
+model ID on a Docker-assigned loopback port. Start the client from this shell
+so it inherits `COSMOS3_VLLM_BASE_URL`. In a separate shell restore the printed
+`COSMOS3_SERVER_DIR` and read `url` again. After the request, even on failure,
+run `python3 "$SKILL_DIR/../cosmos3-inference-generate-media/scripts/docker_server.py" stop`.
+This saves the last 1,000 log lines and checks removal of this run’s container.
+
+The client’s `check_vllm_server()` also checks model metadata before a request.
+The skill forwards `HF_TOKEN` and mounts the host cache for gated checkpoint downloads.
 
 Client: run the notebook's three Python cells (paths; "Prepare a DROID Policy Input"; "Run One-Shot Policy Inference
 Through `/v1/videos`") as ONE script from this skill directory; the "Inspect" cell is the viewer. The cells name
@@ -367,6 +373,10 @@ Setup guide: "On-device **TensorRT** path … builds engines on the target (Jets
 developer build). Policy on v0.11.0 builds engines with the direct builder." "Use TensorRT-Edge-LLM **v0.11.0**. Complete
 the upstream Installation guide first (Python package on the host; C++ runtime on the device). Policy examples need
 `-DBUILD_EXPERIMENTAL_MODELS=ON` so `cosmos3_policy_inference` exists, and `-DENABLE_CUTE_DSL=ALL` for `tensorrt-edgellm-build`."
+
+Run the [§ 2 builder check](references/trt-edge-llm.md#2-build-the-policy-engines) in the
+builder environment before downloading weights. Verify `INetworkDefinition.add_rotary_embedding`
+and use matching TensorRT Python and native libraries.
 Notebook: a v0.11.0 checkout built with those flags "and a Python environment with `pip install -e ".[builder]"`"; "Run this
 on the target GPU". Skill note: the C++ runtime build needs a CUDA toolkit and a v0.11.0-qualified TensorRT (10.16.0.72 or 11.0.0.114 on x86 —
 `tensorrt_edgellm/_native/dependencies.py`) on the build host; the eval's task container has neither, so build inside a CUDA development container (e.g.

@@ -20,6 +20,10 @@ variants that share the same model family, prompt format and bundled assets.
 
 From the directory containing this `SKILL.md`, run `export SKILL_DIR="$(pwd -P)"`. Use that directory for bundled assets and reference examples. For the native Framework backend, set `COSMOS_FRAMEWORK_ROOT` to the absolute path of a separate [Framework checkout](https://github.com/NVIDIA/cosmos-framework). The native examples call it `COSMOS3_REPO`.
 
+For native Framework inference, use `COSMOS_FRAMEWORK_ROOT=/app/worktrees/repo` in the evaluation sandbox. Elsewhere choose an absolute path at least three directories deep after symlink resolution. The validated Framework revision indexes `parents[7]` when importing LiDAR support.
+
+Keep the native setup and inference in one Bash shell. The [Framework helper](../framework-env.sh) checks out the validated revision, enters its root and tests the inference import with the installed Python after `uv sync`. If Framework would reject symlinked model blobs, the preflight selects a private `HF_HUB_CACHE`. Keep that export for inference and allow space for a fresh download.
+
 Before the first command of any variant — including a single-image smoke:
 
 1. Read the variant's reference file (linked under its heading, with the
@@ -36,8 +40,9 @@ Before the first command of any variant — including a single-image smoke:
    that pin from any cwd under the checkout. Variant 1 (standalone diffusers venv)
    → pass `--no-config`; Variant 2 (`uv sync` in the checkout) → `uv` must be
    exactly 0.11.29 (payloads.md § 2.4; [`cosmos3-setup/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-setup/SKILL.md) step 3).
-   Variants 1, 5 and 6 (standalone venvs) keep the stock uv (0.13+) and pass
-   `--no-config`; do NOT install uv 0.11.29 for them (why: `references/skill-notes.md` § 6).
+   Variants 1, 5 and 6 use the [standalone installer](scripts/install-standalone.sh).
+   It runs uv 0.13.15 with `--no-config` alongside the system uv and leaves the Framework pin intact.
+   See `references/skill-notes.md` § 6.
 4. After a failure, go back to the reference section that covers the failing
    step before improvising a fix. Do not look for the original notebooks; the
    reference files replace them.
@@ -104,32 +109,20 @@ headless OpenCV swap. For Cosmos3-Edge on an Intel GPU, set
 `COSMOS3_TORCH_BACKEND=xpu` (see the [validated Diffusers setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#diffusers)). XPU
 is Edge-only; Nano, Super, and the distilled checkpoints stay on CUDA.
 
+Run this Bash block from the skill directory or export its absolute path as `SKILL_DIR`.
+The installer checks the backend, installs the headless OpenCV wheel and imports the pipeline
+before any checkpoint download. Use a writable absolute venv path and run the block together.
+
 ```bash
+set -euo pipefail
 export COSMOS3_DIFFUSERS_VENV="${COSMOS3_DIFFUSERS_VENV:-$PWD/.venv-cosmos3-diffusers}"
 export COSMOS3_TORCH_BACKEND="${COSMOS3_TORCH_BACKEND:-cu130}"
-# --no-config also supports running from a separate Framework checkout, whose
-# pyproject.toml pins uv ==0.11.29 for its own venv. UV_* environment variables still apply.
-uv venv "$COSMOS3_DIFFUSERS_VENV" --python 3.13 --seed --managed-python --allow-existing --no-config
+bash "${SKILL_DIR:-$PWD}/scripts/install-standalone.sh" diffusers
 source "$COSMOS3_DIFFUSERS_VENV/bin/activate"
-# The export and the activation above exist only in the shell that ran them. Run this block as ONE shell call; a line
-# re-run in a separate call needs the export line again. Every uv/python line below therefore names the venv itself
-# (--python "$COSMOS3_DIFFUSERS_VENV", "$COSMOS3_DIFFUSERS_VENV/bin/python"): with the variable set it targets this venv
-# whether or not it is activated, with the variable unset it stops ("No virtual environment found") instead of
-# installing elsewhere (eval run 2026-10-26: `uv pip install` run in a later call without the export/activation went
-# into the evaluator's own venv, and the import check then ran against that interpreter).
-# Cosmos3OmniPipeline imports cosmos_guardrail -> cv2 at import time, also with enable_safety_checker=False;
-# cosmos_guardrail pulls the GUI opencv-python wheel (needs libxcb/libGL). The headless swap (setup guide,
-# TensorRT-LLM section) is part of this install step — one compound command, so the import check below cannot
-# run before it (eval run 2026-10-24: an agent ran the check before the separate swap lines -> libxcb ImportError).
-uv pip install --no-config --python "$COSMOS3_DIFFUSERS_VENV" --torch-backend="$COSMOS3_TORCH_BACKEND" \
-  "diffusers @ git+https://github.com/huggingface/diffusers.git" \
-  accelerate av cosmos_guardrail huggingface_hub imageio imageio-ffmpeg \
-  torch torchvision transformers \
-  "nvidia-modelopt==0.44.0" \
-  && uv pip uninstall --no-config --python "$COSMOS3_DIFFUSERS_VENV" opencv-python \
-  && uv pip install --no-config --python "$COSMOS3_DIFFUSERS_VENV" opencv-python-headless==5.0.0.93
-"$COSMOS3_DIFFUSERS_VENV/bin/python" -c "import cv2; from diffusers import Cosmos3OmniPipeline; print('pipeline import OK')"   # must pass before any checkpoint download
 ```
+
+For a new shell, set `COSMOS3_DIFFUSERS_VENV` again and call its Python by absolute path.
+For background runs, put the exports and generation command in the same shell.
 
 Notes: `references/diffusers.md` § 8.1 (headless servers — the apt fallback). Text-to-image: run § 8.2 of
 `references/diffusers.md` (the Nano snippet) as ONE file with `"$COSMOS3_DIFFUSERS_VENV/bin/python"`, verbatim, from this
@@ -155,8 +148,8 @@ written under `<OUT>/pytorch/payloads/<use_case>/` (§ 4.1–4.2) before `cd "$C
 ```python
 import json, os
 from pathlib import Path
-SKILL = Path.cwd().resolve()                               # run from this skill directory (the one with assets/)
-OUT = Path(os.environ.get("OUT", "outputs")).resolve()     # payloads.md § 4.1
+SKILL = Path(os.environ["SKILL_DIR"]).resolve()
+OUT = Path(os.environ.get("OUT", SKILL / "outputs")).resolve()     # payloads.md § 4.1
 compact = lambda p: json.dumps(json.load(open(p)), ensure_ascii=True, separators=(",", ":"))
 # create_payload("t2i_edge", backend="pytorch"): FIXED_SAMPLING + text2image rules + "resolution": "480" (Nano `t2i`: "720").
 # Video cases: "text2video", the text2video prompt asset, negative_prompt = compact(<neg asset>), 189 frames (`t2v_edge_noaudio`: "480", 121).
@@ -172,15 +165,15 @@ payload_path.write_text(json.dumps(payload, indent=2) + "\n")
 
 ```bash
 # Environment, as in the notebook's "Configure Paths and Environment" cell: run from the
-# framework checkout root; the dependency group follows the driver's CUDA version
+# skill directory first. The helper enters the checkout. The dependency group follows the driver's CUDA version
 # (cu130-train for CUDA 13, cu128-train for CUDA 12.8); UV_PROJECT_ENVIRONMENT is
 # respected when set, otherwise the checkout's .venv is used.
-export OUT="${OUT:-$PWD/outputs}"                                   # still in the skill directory
+set -euo pipefail
+export OUT="${OUT:-$SKILL_DIR/outputs}"
 export COSMOS3_REPO="${COSMOS3_REPO:-${COSMOS_FRAMEWORK_ROOT:?set the absolute Framework checkout path}}"
-cd "$COSMOS3_REPO"
+export COSMOS3_UV_ENV="${UV_PROJECT_ENVIRONMENT:-$COSMOS3_REPO/.venv}"
+source "$SKILL_DIR/../framework-env.sh" checkout || exit 1
 export COSMOS3_UV_GROUP="${COSMOS3_UV_GROUP:-cu130-train}"
-export UV_PROJECT_ENVIRONMENT="${UV_PROJECT_ENVIRONMENT:-$PWD/.venv}"
-export COSMOS3_UV_ENV="$UV_PROJECT_ENVIRONMENT"
 # The framework pins [tool.uv] required-version (==0.11.29 today); any other uv aborts `uv sync`.
 # `uv self update` only works for a standalone-installer uv, so install the pinned version side-by-side.
 REQ_UV="$(sed -n 's/^required-version = "==\(.*\)"/\1/p' pyproject.toml)"; REQ_UV="${REQ_UV:-0.11.29}"
@@ -191,6 +184,7 @@ if [ "$(uv --version 2>/dev/null | awk '{print $2}')" != "$REQ_UV" ]; then
 fi
 GIT_LFS_SKIP_SMUDGE=1 uv sync --all-extras --group="$COSMOS3_UV_GROUP"
 [ -x "$COSMOS3_UV_ENV/bin/python" ] || { echo "uv sync completed, but $COSMOS3_UV_ENV/bin/python is missing; check UV_PROJECT_ENVIRONMENT"; exit 1; }
+LD_LIBRARY_PATH= source "$SKILL_DIR/../framework-env.sh" preflight Cosmos3-Edge Cosmos3-Nano || exit 1
 LD_LIBRARY_PATH= "$COSMOS3_UV_ENV/bin/torchrun" --nproc-per-node=1 \
   -m cosmos_framework.scripts.inference --parallelism-preset=throughput \
   --no-guardrails --checkpoint-path "Cosmos3-Edge" --seed=0 \
@@ -309,6 +303,12 @@ For the published FP8 revisions of Nano, Super and the two distilled Super
 four-step checkpoints, use the [FP8 TensorRT-LLM reference](references/fp8-trt-llm.md).
 It includes the offline generation commands, output checks and base FP8 Reasoner examples.
 
+**Edge-FP8 on one GPU** — skip Routes A and B. Use the Docker block in the
+`Cosmos3-Edge-FP8` subsection of `references/trt-llm.md` § 2. It checks MPI before serving,
+waits for `/health` and exports `COSMOS3_TRTLLM_BASE_URL` and `COSMOS3_TRTLLM_EDGE_BASE_URL`
+for its assigned loopback port. Keep those exports for the Edge request below and run
+the block’s `stop` command afterward, including on failure.
+
 **Route A (default: bare GPU host, no Docker)** — the `tensorrt_llm==1.3.0rc27` wheel (§ 7.1 of `references/trt-llm.md`: why
 that pin): run § 7.2 of `references/trt-llm.md` as ONE shell call, verbatim (save it as a script: its preflights `exit 1`); do not
 compose an install command from the prose. § 7.3: why the pin is fetched as a SHA and the checkout is YAML source only.
@@ -317,10 +317,9 @@ compose an install command from the prose. § 7.3: why the pin is fetched as a S
 call inside the devel container, verbatim. § 7.5: why the `TRTLLM_USE_PRECOMPILED=1` shortcut must not be used on this
 checkout. § 7.6: only if you keep guardrails on (not the smoke path). Edge-FP8 (`nvidia/Cosmos3-Edge-FP8`) is not a § 7.7 line and not a Route A/B install: use the Docker form in the `Cosmos3-Edge-FP8` subsection of § 2 in `references/trt-llm.md` (`release:1.4.0rc4`, a `--visual_gen_args` YAML with `torch_compile_config.enable: false`, `TRTLLM_DISABLE_COSMOS3_GUARDRAILS=1` for the smoke path), then the Edge request below.
 
-Serve: run the Edge or Nano line of § 7.7 of `references/trt-llm.md`, verbatim, from the Route A venv — in the same shell call, first repeat the
-`TRTLLM_VENV` export, the `source "$TRTLLM_VENV/bin/activate"` and the `CUDA_HOME` export of § 7.2 (a new shell call has none of them; Route B's
-devel container has the install and `CUDA_HOME` already); § 7.7 itself sets only `TRTLLM_ROOT` and `TRTLLM_DISABLE_COSMOS3_GUARDRAILS=1`. Do not
-compose a serve command from the prose. § 7.8: the explicit `trtllm-serve serve` form, the Nano YAML fits 80 GB (memory is set by the `--visual_gen_args` YAML; `compilation_config` for smaller GPUs); headless launch / teardown: `references/skill-notes.md` § 4.
+For Route A, run the environment block of § 7.3 from the install workspace immediately
+before the Edge or Nano line of § 7.7. Route B already provides `CUDA_HOME` and the server.
+§ 7.8: the explicit `trtllm-serve serve` form, the Nano YAML fits 80 GB (memory is set by the `--visual_gen_args` YAML; `compilation_config` for smaller GPUs); headless launch / teardown: `references/skill-notes.md` § 4.
 
 "TensorRT-LLM exposes `/health` when the server is ready": the notebook's
 `check_trtllm_server` polls `GET <server root>/health` until 200 (up to 1800 s, every

@@ -339,7 +339,7 @@ prompt = "You are an autonomous vehicle planning system."
 
 with image_path.open("rb") as image_file:
     response = requests.post(
-        "http://localhost:8000/v1/videos/sync",
+        os.environ.get("COSMOS3_TRTLLM_BASE_URL", "http://localhost:8000").rstrip("/") + "/v1/videos/sync",
         data={
             "prompt": prompt,
             "format": "safetensors",
@@ -377,13 +377,12 @@ Notebook Walkthrough) before the first command; the migrated notebooks are
 `../cosmos3-inference-action-forward-dynamics/references/vllm-omni.md`,
 `../cosmos3-inference-action-inverse-dynamics/references/vllm-omni.md` and `../cosmos3-inference-action-policy/references/vllm-omni.md`.
 
-"Set up the environment and start the server: vLLM-Omni setup
-([README.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#vllm-omni)) (Docker recommended). From the
-cookbook root (`.agents/skills`), set `export COSMOS3_WORKDIR=$PWD` and `export COSMOS3_HOST_PORT=8001`, then run the
-Docker command from the env setup guide. Wait until this succeeds:"
+Use the target skill’s `references/vllm-omni.md` launch block. It waits for
+model metadata on a private loopback port and exports `COSMOS3_VLLM_BASE_URL`.
+Keep that value for all client calls and use the same run directory for cleanup.
 
 ```bash
-curl http://localhost:8001/v1/models
+curl -fsS "$COSMOS3_VLLM_BASE_URL/v1/models"
 ```
 
 "Forward-dynamics requests are multipart `POST`s to `/v1/videos` — a start image under `files={"input_reference": ...}`

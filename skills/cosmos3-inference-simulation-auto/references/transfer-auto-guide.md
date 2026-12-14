@@ -208,18 +208,12 @@ and the notebook need no GPU libraries; the notebook environment needs `httpx`, 
 `attrs`, `safetensors`, `matplotlib`, `ipython`, `huggingface_hub`, FFmpeg, and FFprobe, and a Hugging Face
 token with read access to the model repository for the sample download.
 
-Install FFmpeg on the notebook client host; its package also includes FFprobe. On Ubuntu/Debian:
+Before starting the server, check the client with the [video tools installer](../scripts/install-ffmpeg.sh).
+It installs FFmpeg and FFprobe on Debian or Ubuntu if needed, using apt directly as root.
+On macOS install them with `brew install ffmpeg` first.
 
 ```bash
-sudo apt-get update
-sudo apt-get install -y ffmpeg
-```
-
-On macOS with Homebrew, use `brew install ffmpeg`. Verify both commands are available:
-
-```bash
-ffmpeg -version
-ffprobe -version
+bash "${SKILL_DIR:-$PWD}/scripts/install-ffmpeg.sh" || exit 1
 ```
 
 Both notebook examples load the already-exported `nvidia/Cosmos3-Nano-Transfer-Auto` model artifact. The notebook does

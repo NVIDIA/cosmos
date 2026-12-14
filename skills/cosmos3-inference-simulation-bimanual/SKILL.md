@@ -25,16 +25,16 @@ follow the selected input.
 
 ## Paths
 
-From the directory containing this `SKILL.md`, export the skill path before switching working directories. Native inference also needs a separate [Cosmos Framework checkout](https://github.com/NVIDIA/cosmos-framework). In the evaluation sandbox the skill is under `/app/cosmos/skills/`; use `/app/repo` for the Framework runtime.
+From the directory containing this `SKILL.md`, export the skill path before switching working directories. Native inference also needs a separate [Cosmos Framework checkout](https://github.com/NVIDIA/cosmos-framework). For native Framework inference, use `COSMOS_FRAMEWORK_ROOT=/app/worktrees/repo` in the evaluation sandbox. Elsewhere choose an absolute path at least three directories deep after symlink resolution. The validated Framework revision indexes `parents[7]` when importing LiDAR support.
 
 ```bash
 export SKILL_DIR="$(pwd -P)"
 export SIM_BIMANUAL_SKILL="$SKILL_DIR"
-export FRAMEWORK_DIR="${COSMOS_FRAMEWORK_ROOT:-${FRAMEWORK_DIR:-$HOME/cosmos-framework}}"
+export FRAMEWORK_DIR="${COSMOS_FRAMEWORK_ROOT:-${FRAMEWORK_DIR:-$HOME/worktrees/cosmos-framework}}"
 export COSMOS_FRAMEWORK_ROOT="$FRAMEWORK_DIR"
 ```
 
-If the native runtime is missing, clone it at the cosmos-framework revision this skill was validated with: `git clone https://github.com/NVIDIA/cosmos-framework.git "$FRAMEWORK_DIR" && git -C "$FRAMEWORK_DIR" checkout 2af37d506d47d9d8b6652ef174afffeda5cf316a`.
+Keep the native setup and inference in one Bash shell. The [Framework helper](../framework-env.sh) checks out the validated revision, enters its root and tests the inference import with the installed Python after `uv sync`.
 
 The guide and server clients are under `references/`; SGLang imports `scripts/bimanual_helpers.py` from the skill. All backends download the published examples from Hugging Face. Native inference writes under the specified working directory. Set `COSMOS3_OUTPUT_DIR` (vLLM-Omni) or `BIMANUAL_OUTPUT_DIR` (SGLang) for a writable client output folder.
 
@@ -72,7 +72,8 @@ inference-only environment, follow [setup](https://github.com/NVIDIA/cosmos-fram
 > **Skill note (not in the source):** the source installs `--group cu130 --extra guardrail` only. At the cosmos-framework revision this skill pins, `python -m cosmos_framework.scripts.inference` imports `wandb` (through `cosmos_framework/runtime/profiling/allocator_stats.py`), which only the `train` extra installs, so that install stops with `ModuleNotFoundError: No module named 'wandb'`. This skill adds `--extra train`.
 
 ```bash
-cd "$FRAMEWORK_DIR"
+set -euo pipefail
+source "$SKILL_DIR/../framework-env.sh" checkout
 git lfs install --local
 export UV_CACHE_DIR="${UV_CACHE_DIR:-$FRAMEWORK_DIR/.uv-cache}"
 mkdir -p "$UV_CACHE_DIR"
@@ -80,7 +81,8 @@ uvx --from 'uv==0.11.29' uv lock --check
 uvx --from 'uv==0.11.29' uv sync --locked --group cu130 --extra train --extra guardrail
 source .venv/bin/activate
 export COSMOS_INTERNAL=0 COSMOS_TRAINING=0
-python -m cosmos_framework.scripts.inference --help
+source "$SKILL_DIR/../framework-env.sh" preflight
+.venv/bin/python -m cosmos_framework.scripts.inference --help
 ```
 
 Use the exact `uv` version shown above: it is the resolver used to generate and
@@ -292,7 +294,8 @@ From the same activated Framework environment:
 INPUT_MANIFEST="${INPUT_MANIFEST:-$HF_EXAMPLE_DIR/agibot_example.jsonl}"
 OUTPUT_DIR="${OUTPUT_DIR:-$PWD/outputs/sim_bimanual_hf_examples}"
 export COSMOS_TRAINING=0
-torchrun --standalone --nproc-per-node=1 \
+cd "$FRAMEWORK_DIR" || exit 1
+.venv/bin/torchrun --standalone --nproc-per-node=1 \
   -m cosmos_framework.scripts.inference \
   -i "$INPUT_MANIFEST" \
   -o "$OUTPUT_DIR" \

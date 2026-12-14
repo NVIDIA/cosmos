@@ -262,28 +262,14 @@ print("checkpoint path:", os.environ["COSMOS3_CHECKPOINT_PATH"])
 
 This cell clones the runtime into `$COSMOS3_REPO` if it is missing. The default clone URL uses HTTPS so users do not need to configure an SSH key unless their access requires it.
 
-> **Skill note (not in the source):** a new clone is checked out at the cosmos-framework revision this skill was validated with (`COSMOS_FRAMEWORK_REV`, defaulted in the cell). An existing checkout is left as is; the cell warns when it is at a different revision. Set `COSMOS_FRAMEWORK_REV` before the cell to use another revision.
+Set `SKILL_DIR` as in [the skill](../SKILL.md). In the sandbox, use `COSMOS_FRAMEWORK_ROOT=/app/worktrees/repo`.
+Run this step and the install cell in one Bash shell. The [helper](../../framework-env.sh)
+checks the physical path depth and refuses to change an existing checkout at another revision.
+Keep any private `HF_HUB_CACHE` selected by the import preflight for inference.
 
 ```bash
 set -euo pipefail
-
-mkdir -p "$(dirname "$COSMOS3_REPO")"
-COSMOS_FRAMEWORK_REV="${COSMOS_FRAMEWORK_REV:-2af37d506d47d9d8b6652ef174afffeda5cf316a}"  # cosmos-framework revision this skill was validated with
-
-if [ -d "$COSMOS3_REPO/.git" ]; then
-  echo "Using existing framework checkout: $COSMOS3_REPO"
-else
-  echo "Cloning $COSMOS3_GIT_URL into $COSMOS3_REPO"
-  git clone "$COSMOS3_GIT_URL" "$COSMOS3_REPO"
-  git -C "$COSMOS3_REPO" checkout --quiet "$COSMOS_FRAMEWORK_REV"
-fi
-
-cd "$COSMOS3_REPO"
-if [ -d .git ] && [ "$(git rev-parse HEAD)" != "$COSMOS_FRAMEWORK_REV" ]; then
-  echo "WARNING: $COSMOS3_REPO is at $(git rev-parse --short HEAD), not the validated revision $COSMOS_FRAMEWORK_REV" >&2
-fi
-git status --short --branch
-git remote -v
+source "$SKILL_DIR/../framework-env.sh" checkout
 ```
 
 ## 4. Install Cosmos Framework Dependencies
@@ -321,6 +307,7 @@ fi
 export GIT_LFS_SKIP_SMUDGE=1
 cd "$COSMOS3_REPO"
 uv sync --all-extras --group="$COSMOS3_UV_GROUP"
+source "$SKILL_DIR/../framework-env.sh" preflight "${COSMOS3_CHECKPOINT_PATH:-Cosmos3-Nano}"
 ```
 
 ## 5. Verify GPU and Python Environment

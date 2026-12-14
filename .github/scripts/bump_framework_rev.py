@@ -23,7 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SKILLS = ROOT / "skills"
 SHA = r"[0-9a-f]{40}"
-DEFAULT = re.compile(rf'COSMOS_FRAMEWORK_REV:-({SHA})')
+DEFAULT = re.compile(rf'COSMOS_FRAMEWORK_REV(?:=|:-)({SHA})')
 PATTERNS = [
     DEFAULT,
     # `git checkout <rev>` on a line about the framework checkout (not the TensorRT-LLM source pins).

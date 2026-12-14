@@ -35,16 +35,16 @@ of recipe terms are in [`references/overview.md`](references/overview.md).
 
 ## Paths
 
-From the directory containing this `SKILL.md`, export the skill path before switching working directories. Native inference also needs a separate [Cosmos Framework checkout](https://github.com/NVIDIA/cosmos-framework). In the evaluation sandbox the skill is under `/app/cosmos/skills/`; use `/app/repo` for the Framework runtime.
+From the directory containing this `SKILL.md`, export the skill path before switching working directories. Native inference also needs a separate [Cosmos Framework checkout](https://github.com/NVIDIA/cosmos-framework). For native Framework inference, use `COSMOS_FRAMEWORK_ROOT=/app/worktrees/repo` in the evaluation sandbox. Elsewhere choose an absolute path at least three directories deep after symlink resolution. The validated Framework revision indexes `parents[7]` when importing LiDAR support.
 
 ```bash
 export SKILL_DIR="$(pwd -P)"
 export SIM_TRANSFER_SKILL="$SKILL_DIR"
-export FRAMEWORK_DIR="${COSMOS_FRAMEWORK_ROOT:-${FRAMEWORK_DIR:-$HOME/cosmos-framework}}"
+export FRAMEWORK_DIR="${COSMOS_FRAMEWORK_ROOT:-${FRAMEWORK_DIR:-$HOME/worktrees/cosmos-framework}}"
 export COSMOS_FRAMEWORK_ROOT="$FRAMEWORK_DIR"
 ```
 
-If the native runtime is missing, clone it at the cosmos-framework revision this skill was validated with: `git clone https://github.com/NVIDIA/cosmos-framework.git "$FRAMEWORK_DIR" && git -C "$FRAMEWORK_DIR" checkout 2af37d506d47d9d8b6652ef174afffeda5cf316a`.
+Keep the native setup and inference in one Bash shell. The [Framework helper](../framework-env.sh) checks out the validated revision, enters its root and tests the inference import with the installed Python after `uv sync`.
 
 - Native inference uses the skill's `assets/sample_args.json` defaults and `scripts/prepare_hf_sample.py` to prepare inputs. It writes requests under `$SIM_TRANSFER_OUTPUT/requests` and results under `$SIM_TRANSFER_OUTPUT/generated` (`SIM_TRANSFER_LONG_OUTPUT` for example1).
 - Served inference uses [vLLM-Omni](references/vllm-omni.md) or [SGLang](references/sglang.md). Both download example2 into a writable output directory. Set `COSMOS3_OUTPUT_DIR` (vLLM-Omni) or `TRANSFER_OUTPUT_DIR` (SGLang) to an absolute path shared by the client and the server. Each server command below mounts that directory at its host path for the request's control videos.
@@ -152,7 +152,8 @@ caption your own RGB clips, follow [caption preparation](references/caption-guid
 
 ```bash
 # Skill note (not in the source): the defaults file is now in the assets folder of this skill. The source passed --defaults-file "$SIM_TRANSFER_SKILL/inference/assets/sample_args.json".
-python -m cosmos_framework.scripts.inference \
+cd "$FRAMEWORK_DIR" || exit 1
+.venv/bin/python -m cosmos_framework.scripts.inference \
   -i "$SIM_TRANSFER_OUTPUT/requests/depth.json" \
   -o "$SIM_TRANSFER_OUTPUT/generated/depth" \
   "${SIM_TRANSFER_CHECKPOINT_ARGS[@]}" \

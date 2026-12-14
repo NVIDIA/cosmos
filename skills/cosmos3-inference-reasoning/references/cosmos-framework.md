@@ -116,28 +116,14 @@ print("CUDA_VISIBLE_DEVICES:", os.environ["CUDA_VISIBLE_DEVICES"])
 
 This cell clones Framework at the configured checkout path if it is missing. The default clone URL uses HTTPS so users do not need to configure an SSH key unless their access requires it.
 
-> **Skill note (not in the source):** a new clone is checked out at the cosmos-framework revision this skill was validated with (`COSMOS_FRAMEWORK_REV`, defaulted in the cell). An existing checkout is left as is; the cell warns when it is at a different revision. Set `COSMOS_FRAMEWORK_REV` before the cell to use another revision.
+Set `SKILL_DIR` as in [the skill](../SKILL.md). In the sandbox, use `COSMOS_FRAMEWORK_ROOT=/app/worktrees/repo`.
+Run this step and the install cell in one Bash shell. The [helper](../../framework-env.sh)
+checks the physical path depth and refuses to change an existing checkout at another revision.
+Keep any private `HF_HUB_CACHE` selected by the import preflight for inference.
 
 ```bash
 set -euo pipefail
-
-mkdir -p "$(dirname "$COSMOS3_REPO")"
-COSMOS_FRAMEWORK_REV="${COSMOS_FRAMEWORK_REV:-2af37d506d47d9d8b6652ef174afffeda5cf316a}"  # cosmos-framework revision this skill was validated with
-
-if [ -d "$COSMOS3_REPO/.git" ]; then
-  echo "Using existing framework checkout: $COSMOS3_REPO"
-else
-  echo "Cloning $COSMOS3_GIT_URL into $COSMOS3_REPO"
-  git clone "$COSMOS3_GIT_URL" "$COSMOS3_REPO"
-  git -C "$COSMOS3_REPO" checkout --quiet "$COSMOS_FRAMEWORK_REV"
-fi
-
-cd "$COSMOS3_REPO"
-if [ -d .git ] && [ "$(git rev-parse HEAD)" != "$COSMOS_FRAMEWORK_REV" ]; then
-  echo "WARNING: $COSMOS3_REPO is at $(git rev-parse --short HEAD), not the validated revision $COSMOS_FRAMEWORK_REV" >&2
-fi
-git status --short --branch
-git remote -v
+source "$SKILL_DIR/../framework-env.sh" checkout
 ```
 
 ## 4. Install Cosmos Framework Dependencies
@@ -155,7 +141,7 @@ The default `cu130-train` group installs CUDA 13 wheels, which need a CUDA 13 dr
 
 Expected behavior:
 
-- Creates `.venv` inside `packages/cosmos3`.
+- Creates `.venv` in the Framework checkout.
 - Downloads CUDA/Torch dependencies.
 - May take several minutes.
 - May print a uv cache hardlink warning if your cache and repo are on different filesystems; this is usually harmless.
@@ -163,13 +149,15 @@ Expected behavior:
 ```bash
 set -euo pipefail
 
-if ! command -v uv >/dev/null 2>&1; then
-  echo "uv is not installed. Install it first: https://docs.astral.sh/uv/getting-started/installation/"
-  exit 1
-fi
+uv --version 2>/dev/null | grep -q '^uv 0\.11\.29' || {
+  curl -LsSf https://astral.sh/uv/0.11.29/install.sh | env UV_INSTALL_DIR="$HOME/.local/bin" sh
+  export PATH="$HOME/.local/bin:$PATH"
+  hash -r
+}
 
 cd "$COSMOS3_REPO"
 uv sync --all-extras --group="$COSMOS3_UV_GROUP"
+source "$SKILL_DIR/../framework-env.sh" preflight Cosmos3-Nano
 ```
 
 ## 5. Verify GPU and Python Environment

@@ -27,6 +27,10 @@ signals." Five variants, one per cookbook notebook, sharing the same specs, cont
 
 From the directory containing this `SKILL.md`, run `export SKILL_DIR="$(pwd -P)"`. Use that directory for bundled assets and reference examples. For the native Framework backend, set `COSMOS_FRAMEWORK_ROOT` to the absolute path of a separate [Framework checkout](https://github.com/NVIDIA/cosmos-framework). The native examples call it `COSMOS3_REPO`.
 
+For native Framework inference, use `COSMOS_FRAMEWORK_ROOT=/app/worktrees/repo` in the evaluation sandbox. Elsewhere choose an absolute path at least three directories deep after symlink resolution. The validated Framework revision indexes `parents[7]` when importing LiDAR support.
+
+Keep the native setup and inference in one Bash shell. The [Framework helper](../framework-env.sh) checks out the validated revision, enters its root and tests the inference import with the installed Python after `uv sync`. If Framework would reject symlinked model blobs, the preflight selects a private `HF_HUB_CACHE`. Keep that export for inference and allow space for a fresh download.
+
 Before the first command of any variant — including a single edge smoke:
 
 1. Read the variant's reference file in full (linked under its heading, with the sections the smoke path needs) and the matching backend section
@@ -104,6 +108,19 @@ ls -l assets/*/control_*.mp4   # five videos. Alternative: `git lfs pull --inclu
 
 The preview cells load `scripts/preview_helpers.py` from the skill directory. Its `preview_transfer` / `preview_multi_control` need ffmpeg (`imageio_ffmpeg` or `ffmpeg` on PATH) and read
 `COSMOS3_TRANSFER_ROOT` / `COSMOS3_TRANSFER_OUTPUT_ROOT`.
+
+Before a video request, check the client environment you will use for verification.
+The `imageio-ffmpeg` wheel supplies only FFmpeg. If the system lacks `ffprobe` and
+the client lacks PyAV, use the isolated verifier below for the PyAV command in
+[Verify the output](#verify-the-output).
+
+```bash
+if ! ffprobe -version >/dev/null 2>&1 && ! python -c 'import av' 2>/dev/null; then
+  uv venv --no-config --python 3.12 --managed-python --allow-existing .venv-video-check || exit 1
+  uv pip install --no-config --python .venv-video-check/bin/python av==18.0.0 || exit 1
+  .venv-video-check/bin/python -c 'import av' || exit 1
+fi
+```
 
 ## Model sizes vs GPU (as the sources state them)
 
@@ -193,9 +210,9 @@ shell call what the notebook's § 3 cell puts into `os.environ`:
 
 ```bash
 # Skill note (not in the notebook): the § 3 cell's environment for the %%bash cells of references/cosmos-framework.md
-export COSMOS3_TRANSFER_ROOT="$PWD"                                                   # this skill directory (framework-specs/, assets/)
+export COSMOS3_TRANSFER_ROOT="$SKILL_DIR"                                                   # this skill directory (framework-specs/, assets/)
 export COSMOS3_SPECS_DIR="$COSMOS3_TRANSFER_ROOT/framework-specs"                     # the § 3 cell resolves and exports it; the %%bash cells read their spec from it
-export COSMOS3_TRANSFER_OUTPUT_ROOT="${COSMOS3_TRANSFER_OUTPUT_ROOT:-$PWD/outputs/notebooks}"
+export COSMOS3_TRANSFER_OUTPUT_ROOT="${COSMOS3_TRANSFER_OUTPUT_ROOT:-$SKILL_DIR/outputs/notebooks}"
 export COSMOS3_REPO="${COSMOS3_REPO:-${COSMOS_FRAMEWORK_ROOT:?set the absolute Framework checkout path}}"
 export COSMOS3_GIT_URL="${COSMOS3_GIT_URL:-https://github.com/NVIDIA/cosmos-framework.git}"; export HF_TOKEN="${HF_TOKEN:-}"   # HF_TOKEN: the § 2 cell (empty when `hf auth login` is used)
 export COSMOS3_UV_GROUP="${COSMOS3_UV_GROUP:-cu130-train}"   # skill note (not in the notebook): driver CUDA 13.x → cu130-train, 12.x → cu128-train ("Read this first" 2; setup guide: "The notebooks honor `COSMOS3_UV_GROUP` (default `cu130-train`); set `export COSMOS3_UV_GROUP=cu128-train` … on CUDA 12.x systems"; aarch64: always cu130-train, natten). The notebook's own x86_64 default cu128-train left Transformer Engine without libcudart on toolkit-free CUDA 13 hosts (eval 2026-11-08, 2 of 4 first runs: `RuntimeError: cudart shared object not found`; fix row: references/cosmos-framework.md after § 7)
@@ -204,6 +221,8 @@ export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0}"; export COSMOS3_NUM_GPU
 export COSMOS3_MASTER_ADDR="${COSMOS3_MASTER_ADDR:-127.0.0.1}"; export COSMOS3_MASTER_PORT="${COSMOS3_MASTER_PORT:-29500}"   # 29500 = the README's Super block (--master-port=29500); the notebook's § 3 cell picks a free port (free_local_port()) instead
 export LD_LIBRARY_PATH="$(tr ':' '\n' <<<"${LD_LIBRARY_PATH:-}" | grep -v -E 'torch|cudnn|nccl|tensorrt|triton|site-packages|dist-packages' | paste -sd: -)"   # skill note (not in the notebook): drops only the inherited NGC library dirs that conflict with the venv's torch and keeps a cuda-compat dir (docs/setup.md: do not clear LD_LIBRARY_PATH unconditionally); the notebook's `unset` / `os.environ.pop` / `env -u LD_LIBRARY_PATH` lines are its NGC-container shortcut — run the cells without them; verify after § 6: `.venv/bin/python -c 'import torch; torch.cuda.init(); print(torch.cuda.get_device_name())'`
 ```
+
+Use the [§ 5 checkout](references/cosmos-framework.md#5-clone-cosmos-framework) and § 6 install and preflight before § 9. In a fresh shell, repeat the exports and run `source "$SKILL_DIR/../framework-env.sh" preflight Cosmos3-Nano` before inference.
 
 The notebook's § 9 cell is the README command with `-i "$COSMOS3_SPECS_DIR/edge.json"`, `-o "$COSMOS3_TRANSFER_OUTPUT_ROOT/Cosmos3-Nano"`
 and `cd "$COSMOS3_REPO"`; its output is `<COSMOS3_TRANSFER_OUTPUT_ROOT>/Cosmos3-Nano/transfer_edge/vision.mp4`. § 19 (Nano, `framework-specs/multi_control.json`):
@@ -394,10 +413,14 @@ Reference: [`references/trt-llm.md`](references/trt-llm.md) — read it before t
 the helper cell — `wait_for_server`, `CONTROL_CASES`, `run_transfer` — "Canny / Edge transfer"), `references/transfer-readme.md` "Run with
 TensorRT-LLM", and the setup guide's "TensorRT-LLM Generator" section (install, `TRTLLM_ROOT`, Nano / Super launch, routes, `ffmpeg`, `use_guardrails`).
 
+For the Route A wheel, install with [the shared recipe](../cosmos3-inference-generate-media/references/trt-llm.md)
+§ 7.2 and start each server shell with § 7.3 from the install workspace. The checkout
+supplies YAML only. Launching Python inside it can shadow the installed bindings.
+
 Install: "Follow the shared TensorRT-LLM setup, then launch one server from the TensorRT-LLM checkout" (notebook). Setup guide: "Install TensorRT-LLM following its upstream documentation."
-Skill note (not in the sources): the install is the Route A block of `../cosmos3-inference-generate-media/references/trt-llm.md` § 7.2, run as ONE script — stock uv with `--no-config`, OpenMPI,
+Skill note (not in the sources): the install is the Route A block of `../cosmos3-inference-generate-media/references/trt-llm.md` § 7.2, run as ONE script — the standalone uv 0.13.15 with `--no-config`, OpenMPI,
 `tensorrt_llm==1.3.0rc27` (pypi.nvidia.com) + `torch==2.13.0+cu130` (the cu130 torch index), its `CUDA_HOME` line (the venv's `nvidia/cu13`), the configs-only checkout `bca6761` (§ 7.3) —
-then `export TRTLLM_ROOT`; eval 2026-11-08: edge HTTP 200 on 1x H100 from 3 of 4 runs with that wheel (the fourth passed on an editable 1.4.0rc0 install — an unvalidated mix, not a route).
+then export its absolute path as `TRTLLM_ROOT` in each new shell. The eval on 2026-11-08 returned edge HTTP 200 on 1x H100 from 3 of 4 runs with that wheel (the fourth passed on an editable 1.4.0rc0 install — an unvalidated mix, not a route).
 Not `pip install tensorrt-llm` (PyPI has only sdists), not the guide's `TRTLLM_USE_PRECOMPILED=1 pip install -e .` (§ 7.5: it resolves an unpublished `+<sha>` wheel). The guide's source build
 (`git checkout cc63e66…`, the `nvcr.io/nvidia/tensorrt-llm/devel:<tag>` container, `build_wheel.py`, `pip install -e .`) "is the right path when you need a checkout that contains a recent Cosmos3
 VisualGen change". Then `pip install cosmos_guardrail==0.3.2` (headless hosts: swap in `opencv-python-headless==5.0.0.93`) "unless you explicitly disable guardrails before starting the server";

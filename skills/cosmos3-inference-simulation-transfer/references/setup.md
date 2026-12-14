@@ -1,6 +1,6 @@
 # Prepare the Cosmos Framework environment
 
-Set `SIM_TRANSFER_SKILL` to the absolute skill directory as described in [the skill](../SKILL.md). Set `FRAMEWORK_DIR` to a separate [public Framework checkout](https://github.com/NVIDIA/cosmos-framework). Install its code and lockfile together. Subsequent native commands run in that environment.
+Set `SKILL_DIR` and `SIM_TRANSFER_SKILL` to the absolute skill directory as described in [the skill](../SKILL.md). Set `FRAMEWORK_DIR` to a separate [public Framework checkout](https://github.com/NVIDIA/cosmos-framework). Install its code and lockfile together. Subsequent native commands run in that environment.
 
 ## Install the matched environment
 
@@ -9,13 +9,8 @@ NVIDIA driver. The command below invokes that uv version through `uvx`.
 Set `FRAMEWORK_DIR` to the destination for a new checkout:
 
 ```bash
-export FRAMEWORK_DIR="${FRAMEWORK_DIR:?Set the absolute Framework checkout destination}"
-COSMOS_FRAMEWORK_REV="${COSMOS_FRAMEWORK_REV:-2af37d506d47d9d8b6652ef174afffeda5cf316a}"  # cosmos-framework revision this skill was validated with
-[ -d "$FRAMEWORK_DIR/.git" ] || { git clone https://github.com/NVIDIA/cosmos-framework.git "$FRAMEWORK_DIR" \
-  && git -C "$FRAMEWORK_DIR" checkout --quiet "$COSMOS_FRAMEWORK_REV"; }
-cd "$FRAMEWORK_DIR"
-[ "$(git rev-parse HEAD)" = "$COSMOS_FRAMEWORK_REV" ] \
-  || echo "WARNING: $FRAMEWORK_DIR is not at the validated cosmos-framework revision $COSMOS_FRAMEWORK_REV" >&2
+set -euo pipefail
+source "$SKILL_DIR/../framework-env.sh" checkout
 
 : "${SIM_TRANSFER_SKILL:?Set the absolute path to the Cosmos skill}"
 test -f "$SIM_TRANSFER_SKILL/assets/sample_args.json"
@@ -26,12 +21,15 @@ export COSMOS_DEVICE=cuda WANDB_MODE=disabled
 export OMP_NUM_THREADS=1 TOKENIZERS_PARALLELISM=false
 ```
 
-A new clone is checked out at the cosmos-framework revision this skill was
-validated with (`COSMOS_FRAMEWORK_REV`). For an existing checkout, skip cloning,
-set `FRAMEWORK_DIR` to its root and run the remaining commands there; the block
-warns when it is at a different revision. For CUDA 12.8, use `cu128-train` consistently.
+The [helper](../../framework-env.sh) uses the validated Framework revision and checks the physical path. Use `/app/worktrees/repo` in the sandbox. For CUDA 12.8, use `cu128-train` consistently.
 Both training groups include matched NPP packages. Complete the
 [native-library and CUDA-toolkit setup](environment.md) on each host.
+After the native libraries are available, run the import check in this shell before continuing.
+
+```bash
+source "$SKILL_DIR/../framework-env.sh" preflight || exit 1
+```
+
 Use the [multi-node launcher](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-transfer/references/multinode-training.md) for two four-GPU
 hosts.
 

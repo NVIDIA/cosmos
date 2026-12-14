@@ -138,8 +138,13 @@ the understanding tower).
 
 ## 6. uv version detail (SKILL.md "Read this first", item 3)
 
-Do NOT install uv 0.11.29 for Variants 1, 5 and 6 (standalone venvs): it cannot resolve tensorrt_llm's
-pre-release dependency `nvidia-cutlass-dsl==4.8.0.dev0` without `--prerelease=allow`,
-which then also pulls `mpmath 1.5.0a1` and breaks the import (`ImportError: cannot
-import name 'bitcount' from 'mpmath.libmp'`; eval run 2026-10-24) — 0.11.29 is for
-`uv sync` in Variant 2 only.
+The [standalone installer](../scripts/install-standalone.sh) runs uv 0.13.15 with
+`--no-config`. This version recognizes the Diffusers `cu130` backend and resolves the
+Route A wheel's development and beta requirements. It uses the host uv to run the
+pinned tool, or `python3 -m pip` in a temporary directory if uv is absent. It leaves
+Framework's uv 0.11.29 unchanged.
+
+Keep prerelease overrides specific to CUTLASS DSL and FlashAttention in Route A.
+A global `--prerelease=allow` previously pulled `mpmath 1.5.0a1` and broke
+`from mpmath.libmp import bitcount`. The installer gives large wheels 600 seconds by
+default. Set `UV_HTTP_TIMEOUT` to override that timeout.

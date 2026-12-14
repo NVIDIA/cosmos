@@ -31,14 +31,13 @@ The sample comes from the same repository and includes both caption styles. Step
 pip install httpx pillow numpy attrs safetensors matplotlib ipython huggingface_hub
 ```
 
-Install FFmpeg with the `libx264` encoder on the client host; the package also includes FFprobe. On Ubuntu/Debian:
+Before starting the server, check the client with the [video tools installer](../scripts/install-ffmpeg.sh).
+It installs FFmpeg and FFprobe on Debian or Ubuntu if needed, using apt directly as root.
+On macOS install them with `brew install ffmpeg` first.
 
 ```bash
-sudo apt-get update
-sudo apt-get install -y ffmpeg
+bash "${SKILL_DIR:-$PWD}/scripts/install-ffmpeg.sh" || exit 1
 ```
-
-On macOS with Homebrew, use `brew install ffmpeg`. Verify that both `ffmpeg -version` and `ffprobe -version` work.
 
 > **Skill note (not in the source):** the helpers call FFmpeg with `-fps_mode`, which needs FFmpeg 5.1 or newer. Ubuntu 22.04 installs 4.4.2, and the first helper call then stops with `Unrecognized option 'fps_mode'`. Run the block below right after the install above: it looks for the option and, when the installed FFmpeg lacks it, puts the FFmpeg 7.0.2 of `imageio-ffmpeg==0.6.0` first on `PATH`, the version the repository's cookbook checks run these helpers with (`ffprobe` from the distribution package is enough). In a Python environment without `pip`, such as one made by `uv venv`, the block installs the package with `uv pip`, run from `/` because uv stops inside the Framework checkout unless it is the pinned 0.11.29. The `PATH` line holds for the current shell only. Where `/usr/local/bin` is writable and holds no `ffmpeg` (root in a container), the block also links that FFmpeg there, ahead of `/usr/bin` on the default `PATH`, so shells and Python processes started later find it; elsewhere, run the block again in the shell that starts the client:
 
@@ -50,6 +49,9 @@ if [ -z "$(ffmpeg -hide_banner -h full 2>/dev/null | grep -- '-fps_mode')" ]; th
   export PATH="$PWD/ffmpeg7:$PATH"
   if [ -w /usr/local/bin ] && [ ! -e /usr/local/bin/ffmpeg ] && [ -x "$PWD/ffmpeg7/ffmpeg" ]; then ln -sf "$(readlink -f "$PWD/ffmpeg7/ffmpeg")" /usr/local/bin/ffmpeg; fi
 fi
+ffmpeg -hide_banner -h full 2>/dev/null | grep -- '-fps_mode' >/dev/null || exit 1
+ffmpeg -hide_banner -encoders | grep -w libx264 >/dev/null || exit 1
+ffprobe -version >/dev/null || exit 1
 ```
 
 **Inputs:** The examples use the shared daytime sample published with the model under `assets/sample_data`: one scene with seven synchronized cameras, each with an RGB recording, a WSM control, and a caption. Step 3 downloads the files these examples need, about 100 MiB, into the Hugging Face cache and checks them against the sample's `SHA256SUMS`. To use a copy you already have, set `AUTO_SAMPLE_ROOT` to its `sample_data` folder.
@@ -155,6 +157,7 @@ from helpers.auto_helpers import (
     prepare_request,
     split_cameras,
     submit_joint,
+    validate_camera_outputs,
     validate_lidar,
     validate_lidar_output,
     validate_rgb_conditions,
@@ -524,6 +527,7 @@ A rejected request leaves `response_error.txt` with the server's response instea
 num_frames, fps = wsm_manifest["num_frames"], wsm_manifest["fps"]
 wsm_info = validate_video(wsm_video, num_frames=len(SAMPLE_CAMERAS) * num_frames, fps=fps, width=832, height=480)
 wsm_cameras = split_cameras(wsm_video, WSM_OUTPUT_DIR, SAMPLE_CAMERAS, num_frames, fps)
+validate_camera_outputs(wsm_video, wsm_cameras, wsm_manifest)
 write_sample_outputs(WSM_OUTPUT_DIR, [{
     "name": wsm_manifest["name"],
     "status": "success",
@@ -535,6 +539,9 @@ write_sample_outputs(WSM_OUTPUT_DIR, [{
     "cameras": wsm_cameras,
     **wsm_info,
 }])
+record, = json.loads((WSM_OUTPUT_DIR / "sample_outputs.json").read_text())
+if record["status"] != "success" or list(record["cameras"]) != list(SAMPLE_CAMERAS):
+    raise ValueError("Expected one successful WSM record in manifest camera order")
 print(f"{wsm_info['frames']} camera-major frames, {wsm_info['width']}×{wsm_info['height']}, {wsm_info['fps']:g} FPS; "
       f"full decode passed; split into {len(wsm_cameras)} cameras of {num_frames} frames")
 ```

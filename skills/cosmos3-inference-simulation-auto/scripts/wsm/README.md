@@ -41,8 +41,17 @@ headers needed to build ModernGL/glcontext on platforms without prebuilt wheels
 (including Linux ARM):
 
 ```bash
-sudo apt-get update
-sudo apt-get install -y ffmpeg libgl1 libegl1 libx11-dev libgl-dev libegl-dev build-essential python3-dev
+set -euo pipefail
+apt=(apt-get)
+if (( EUID != 0 )); then
+  command -v sudo >/dev/null || { echo "Install the packages below as an administrator." >&2; exit 1; }
+  apt=(sudo apt-get)
+fi
+"${apt[@]}" update
+"${apt[@]}" install -y ffmpeg libgl1 libegl1 libx11-dev libgl-dev libegl-dev build-essential python3-dev
+ffmpeg -version >/dev/null
+ffprobe -version >/dev/null
+ffmpeg -hide_banner -encoders | grep -w libx264 >/dev/null || { echo "FFmpeg needs libx264." >&2; exit 1; }
 ```
 
 ```bash

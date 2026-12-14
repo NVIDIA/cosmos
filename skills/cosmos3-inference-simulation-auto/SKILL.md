@@ -27,6 +27,10 @@ This skill replaces the inference skills `cosmos3-nano-transfer-auto-inference` 
 
 From the directory containing this `SKILL.md`, export `SKILL_DIR="$(pwd -P)"`. The helpers, WSM renderer, templates and negative prompt all live here. The reference cells also accept the legacy `COSMOS_COOKBOOK_ROOT` set to this directory, its parent, or the Cosmos repository root.
 
+For native Framework inference, use `COSMOS_FRAMEWORK_ROOT=/app/worktrees/repo` in the evaluation sandbox. Elsewhere choose an absolute path at least three directories deep after symlink resolution. The validated Framework revision indexes `parents[7]` when importing LiDAR support.
+
+Keep the native setup and inference in one Bash shell. The [Framework helper](../framework-env.sh) checks out the validated revision, enters its root and tests the inference import with the installed Python after `uv sync`.
+
 - **Native inference:** Set `COSMOS_FRAMEWORK_ROOT` to the absolute path of a separate [Cosmos Framework checkout](https://github.com/NVIDIA/cosmos-framework) and follow the [runtime setup](references/framework-runtime.md). The native references put timestamped outputs under `$COSMOS_FRAMEWORK_ROOT/outputs`; the shell examples use `AUTO_OUTPUT`.
 - **vLLM-Omni and SGLang:** Run the clients from this skill. Only the optional vLLM-Omni LiDAR visualization imports Framework’s sensor geometry; install Framework in the client environment or set `COSMOS_FRAMEWORK_ROOT` for that preview. SGLang opens requests by host path, so mount the directory containing this skill at the same absolute path on the server. The default output directory is inside the skill’s `outputs/`; keep any SGLang output override inside the mounted directory.
 - **Standalone WSM renderer:** The package and example scene ship under `scripts/wsm/`. Its reference defaults to `$SKILL_DIR/outputs/wsm/`; override with `AUTO_WSM_OUTPUT_ROOT`.
@@ -142,7 +146,7 @@ export COSMOS_INTERNAL=0 COSMOS_TRAINING=0
 # Skill note (not in the source): the negative prompt is now this skill's assets/negative-prompt.txt; this was .agents/skills/cosmos3-nano-transfer-auto/inference/assets/negative-prompt.txt.
 cd "${COSMOS_FRAMEWORK_ROOT:?set the separate Framework checkout}"
 AUTO_NEGATIVE_PROMPT="$(cat "${SKILL_DIR:?set the Auto skill directory}/assets/negative-prompt.txt")"
-torchrun --standalone --nproc-per-node=4 \
+.venv/bin/torchrun --standalone --nproc-per-node=4 \
   -m cosmos_framework.scripts.inference \
   -i "${AUTO_REQUEST:?set a prepared request}" \
   -o "${AUTO_OUTPUT:?set a fresh output directory}" \
@@ -313,7 +317,7 @@ Do not guess missing history settings from the model name.
 ```bash
 export COSMOS_INTERNAL=0 COSMOS_TRAINING=0
 cd "${COSMOS_FRAMEWORK_ROOT:?set the separate Framework checkout}"
-torchrun --standalone --nproc-per-node=4 \
+.venv/bin/torchrun --standalone --nproc-per-node=4 \
   -m cosmos_framework.scripts.inference \
   -i "${AUTO_REQUEST:?set a prepared request}" \
   -o "${AUTO_OUTPUT:?set a fresh output directory}" \

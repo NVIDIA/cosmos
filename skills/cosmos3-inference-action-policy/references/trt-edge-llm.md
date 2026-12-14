@@ -148,6 +148,20 @@ set -euo pipefail
 : "${POLICY_ENGINE_DIR:?run the setup cell first}"
 : "${POLICY_CHECKPOINT:?run the setup cell first}"
 
+# Run in the builder environment before downloading the checkpoint or creating an engine.
+command -v tensorrt-edgellm-build >/dev/null || { echo "Activate the builder environment." >&2; exit 1; }
+python3 - <<'PY'
+import tensorrt as trt
+
+if not hasattr(trt.INetworkDefinition, "add_rotary_embedding"):
+    raise SystemExit(
+        f"TensorRT {trt.__version__} lacks INetworkDefinition.add_rotary_embedding. "
+        "Select the matching Python and native TensorRT libraries in the x86 pre-flight table "
+        "(tested on x86 CUDA 13 with 10.16.0.72) and restart this setup cell."
+    )
+print("TensorRT builder API verified", trt.__version__)
+PY
+
 if [[ -f "$POLICY_CHECKPOINT/config.json" ]]; then
   MODEL_DIR="$POLICY_CHECKPOINT"
 else

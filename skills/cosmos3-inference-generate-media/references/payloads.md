@@ -219,7 +219,9 @@ Every server notebook resolves one base URL per model short name from a per-mode
 | `run_distilled_with_trt_llm.ipynb` | `COSMOS3_TRTLLM_BASE_URL` (`http://localhost:8000`)               | `COSMOS3_TRTLLM_T2I_4STEP_BASE_URL` → `Cosmos3-Super-Text2Image-4Step`; `COSMOS3_TRTLLM_I2V_4STEP_BASE_URL` → `Cosmos3-Super-Image2Video-4Step`                                                                    | `COSMOS3_TRTLLM_API_KEY` (`tensorrt_llm`) | both modes `/v1/videos/generations` (text-to-image runs as a one-frame video request); readiness `GET <server root>/health`                                                                                                                                                                                                                                      |
 | `run_with_nim.ipynb`               | `NIM_PORT` (`8000`) → `BASE_URL = f"http://127.0.0.1:{NIM_PORT}"` | —                                                                                                                                                                                                                  | — (NGC key at container launch)           | `POST /v1/infer`; readiness `GET /v1/health/ready`; `/v1/models`, `/v1/metadata`, `/v1/version`, live OpenAPI schema `/openapi.json`                                                                                                                                                                                                                             |
 
-The Prerequisites cells document the local defaults as exports:
+The Prerequisites cells show defaults for servers on fixed ports.
+For Edge-FP8 Docker keep the two URLs exported by [the launcher](trt-llm.md)
+instead of overriding them with the defaults below.
 
 ```bash
 # run_with_vllm_omni.ipynb

@@ -25,6 +25,10 @@ bundled sample media. README: "Run the Cosmos3 Reasoner (vision-language reasoni
 
 From the directory containing this `SKILL.md`, run `export SKILL_DIR="$(pwd -P)"`. Use that directory for bundled assets and reference examples. For the native Framework backend, set `COSMOS_FRAMEWORK_ROOT` to the absolute path of a separate [Framework checkout](https://github.com/NVIDIA/cosmos-framework). The native examples call it `COSMOS3_REPO`.
 
+For native Framework inference, use `COSMOS_FRAMEWORK_ROOT=/app/worktrees/repo` in the evaluation sandbox. Elsewhere choose an absolute path at least three directories deep after symlink resolution. The validated Framework revision indexes `parents[7]` when importing LiDAR support.
+
+Keep the native setup and inference in one Bash shell. The [Framework helper](../framework-env.sh) checks out the validated revision, enters its root and tests the inference import with the installed Python after `uv sync`. If Framework would reject symlinked model blobs, the preflight selects a private `HF_HUB_CACHE`. Keep that export for inference and allow space for a fresh download.
+
 Before the first command of any variant — including a single image-caption smoke:
 
 1. Read the variant's reference file in full (linked under its heading, with the sections the smoke path needs) and
@@ -126,25 +130,24 @@ variables yourself, from this skill directory, in every shell call that runs a b
 # Skill note (not in the notebook): the notebook's "Configure Paths" cell as exports; run from this skill directory
 export COSMOS3_REPO="${COSMOS3_REPO:-${COSMOS_FRAMEWORK_ROOT:?set the absolute Framework checkout path}}" COSMOS3_GIT_URL="${COSMOS3_GIT_URL:-https://github.com/NVIDIA/cosmos-framework.git}"   # an existing checkout, or the § 3 cell clones COSMOS3_GIT_URL there
 export COSMOS3_UV_GROUP="${COSMOS3_UV_GROUP:-cu130-train}"          # CUDA 13 driver; cu128-train for a CUDA 12.x driver (§ 4 table)
-export COSMOS_REASONER_ASSETS="$PWD/assets" CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0}" COSMOS3_MASTER_ADDR=127.0.0.1
+export COSMOS_REASONER_ASSETS="$SKILL_DIR/assets" CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0}" COSMOS3_MASTER_ADDR=127.0.0.1
 export COSMOS3_OUTPUT_ROOT="${COSMOS3_OUTPUT_ROOT:-$COSMOS3_REPO/outputs/cookbooks/cosmos3/reasoner/nano}"
 export COSMOS3_INPUT_DIR="$COSMOS3_OUTPUT_ROOT/inputs"
 export COSMOS3_NANO_TEXT_MASTER_PORT=29501 COSMOS3_NANO_IMAGE_MASTER_PORT=29502 COSMOS3_CAPABILITY_MASTER_PORT=29503   # the skill's own fixed values; the notebook picks free ports (free_local_port()), the README quickstart uses 29501
 ```
 
-Install (§ 4 cell, verbatim; "Creates `.venv` inside `packages/cosmos3`", "May take several minutes"; uv 0.11.29 first —
-Read this first item 5):
+Run the pinned checkout and § 4 installation from the same shell after exporting the variables above.
 
 ```bash
 set -euo pipefail
-
-if ! command -v uv >/dev/null 2>&1; then
-  echo "uv is not installed. Install it first: https://docs.astral.sh/uv/getting-started/installation/"
-  exit 1
-fi
-
-cd "$COSMOS3_REPO"
+uv --version 2>/dev/null | grep -q '^uv 0\.11\.29' || {
+  curl -LsSf https://astral.sh/uv/0.11.29/install.sh | env UV_INSTALL_DIR="$HOME/.local/bin" sh
+  export PATH="$HOME/.local/bin:$PATH"
+  hash -r
+}
+source "$SKILL_DIR/../framework-env.sh" checkout
 uv sync --all-extras --group="$COSMOS3_UV_GROUP"
+source "$SKILL_DIR/../framework-env.sh" preflight Cosmos3-Nano
 ```
 
 Then run the § 5 bash cell (GPU check) as one shell call, and the first § 6 Python cell (the input writer; the second § 6 cell
@@ -217,10 +220,9 @@ Readiness: run the § 2 "Wait for the server to be ready" block verbatim — it 
 `http://127.0.0.1:${VLLM_PORT:-8001}/health` every 2 s for up to 1800 polls ("allowing up to 30 minutes on the first run while the weights download and CUDA graphs compile"), exits 0 on "vLLM server is ready." and 1 on "Container exited
 early". Super (§ 2): `nvidia/Cosmos3-Super --tensor-parallel-size 4 --mm-encoder-tp-mode data` on `--gpus all`.
 
-Request — the README's OpenAI-client quickstart (`references/reasoner-readme.md` "Run with TensorRT-LLM"), verbatim in its
-port-**8001** form; the "Run with vLLM" form is the same code at port 8000 and says "point the client at `http://localhost:8001/v1`"
-for the notebook launch. Skill note (not in the source): first run `docker exec "$CONTAINER" test -r "$COSMOS_REASONER_ASSETS/robot_153.jpg" || docker cp "$COSMOS_REASONER_ASSETS" "$CONTAINER:$COSMOS_ROOT/"`
-(`CONTAINER` = cosmos3-reasoner-vllm / -sglang / -trtllm): a daemon that does not share this filesystem (socket-shared or remote) mounts `COSMOS_ROOT` empty, and the `file://` request then fails 500/400 "No such file or directory":
+Use the README’s vLLM OpenAI-client quickstart with this notebook’s port **8001**.
+For assets, first run `docker exec "$CONTAINER" test -r "$COSMOS_REASONER_ASSETS/robot_153.jpg" || docker cp "$COSMOS_REASONER_ASSETS" "$CONTAINER:$COSMOS_ROOT/"`
+(`CONTAINER` = cosmos3-reasoner-vllm / -sglang, or the § 2 run’s ID from `"$COSMOS3_SERVER_DIR/cid"` for TensorRT-LLM): a daemon that does not share this filesystem (socket-shared or remote) mounts `COSMOS_ROOT` empty, and the `file://` request then fails 500/400 "No such file or directory":
 
 ```python
 from pathlib import Path
@@ -309,42 +311,20 @@ command; setup guide [`cookbooks/cosmos3/README.md#tensorrt-llm-reasoner`](https
 "**Cosmos3-Nano** and **Cosmos3-Super** use the prebuilt `nvcr.io/nvidia/tensorrt-llm/release:1.3.0rc22` Docker image"
 (the § 1 pull cell, "~20 GB on first run"); "**Cosmos3-Edge** requires TensorRT-LLM >= `v1.4.0rc2` and uses
 `nvcr.io/nvidia/tensorrt-llm/release:1.4.0rc2`" (its § 2 cell pulls it; source-build fallback at `39a44fab`). Client
-dependencies: `pip install -q "openai>=1.0" pillow huggingface_hub`; the notebook has no Nano/Super FP8 section. Nano launch (§ 2, verbatim, after the
-exports of Read this first item 3; `COSMOS3_TRTLLM_IMAGE` is `nvcr.io/nvidia/tensorrt-llm/release:1.3.0rc22` from § 1):
+dependencies: `pip install -q "openai>=1.0" pillow huggingface_hub`; the notebook has no Nano/Super FP8 section.
 
-```bash
-set -euo pipefail
-: "${COSMOS_ROOT:?run the setup cell first}"
-: "${COSMOS3_TRTLLM_IMAGE:?run the setup cell first}"
+Run the § 1 setup and **one** § 2 launch cell from this
+skill directory. The shared [launcher](../cosmos3-inference-generate-media/scripts/docker_server.py)
+allocates a loopback port and waits up to 30 minutes for `/health`. On a single GPU it probes MPI
+in the container and retries a failed probe with `OMPI_MCA_pml=ob1`. Super keeps its four-GPU
+defaults (`--tensor_parallel_size 4`). Use the Edge-FP8 cell for `nvidia/Cosmos3-Edge-FP8`
+(`release:1.4.0rc4`, `TRTLLM_MEDIA_ALLOWED_LOCAL_PATH`, `--max_num_tokens 131072` and
+`--num_serve_frontends 1`). Only that cell uses the single-frontend workaround.
 
-CONTAINER=cosmos3-reasoner-trtllm
-
-# Remove any existing notebook server first.
-docker rm -f "$CONTAINER" 2>/dev/null || true
-
-docker run -d --name "$CONTAINER" \
-  --runtime nvidia --gpus '"device=0"' \
-  --ulimit memlock=-1 --ulimit stack=67108864 \
-  -e HF_HOME=/root/.cache/huggingface \
-  -e HF_TOKEN \
-  -v "$HOME/.cache/huggingface:/root/.cache/huggingface" \
-  -v "$COSMOS_ROOT:$COSMOS_ROOT" \
-  -p 8001:8000 --ipc=host \
-  "$COSMOS3_TRTLLM_IMAGE" \
-  bash -lc 'python -m pip install --no-cache-dir opencv-python-headless && \
-    exec trtllm-serve nvidia/Cosmos3-Nano \
-      --host 0.0.0.0 --port 8000 \
-      --max_num_tokens 32768'
-
-echo "Cosmos3-Nano starting in container '$CONTAINER' — run the readiness cell next."
-```
-
-Readiness: the § 2 "Wait for the server to be ready" block, verbatim (container `cosmos3-reasoner-trtllm`,
-`http://127.0.0.1:8001/health`, 2 s × 1800; it also follows a host Edge process through `/tmp/cosmos3-edge-reasoner-trtllm.{log,pid}`).
-Requests: § 3 — the same OpenAI-client cells against `http://localhost:8001/v1` (the Variant 2 request block is this
-backend's README quickstart, verbatim); the video cells add `"mm_processor_kwargs": {"do_sample_frames": False}` to
-`extra_body` next to `media_io_kwargs`. Edge: the § 2 Edge cell (`"$COSMOS3_EDGE_TRTLLM_IMAGE"`, `trtllm-serve nvidia/Cosmos3-Edge`);
-Super: `--tensor_parallel_size 4` on `--gpus all`. Edge-FP8 (`nvidia/Cosmos3-Edge-FP8`): the § 2 "Cosmos3-Edge-FP8 inference with TensorRT-LLM" cell verbatim instead of the Edge cell (`release:1.4.0rc4`, `TRTLLM_MEDIA_ALLOWED_LOCAL_PATH`, `--max_num_tokens 131072`; its note says why: without them § 3 fails with HTTP 400; verified on one RTX PRO 6000 Blackwell, not on H100). Shut down: the § 4 block (`docker rm -f cosmos3-reasoner-trtllm`, plus the Edge PID-file cleanup).
+Use the § 2 readiness cell to load `TRTLLM_URL` and the § 3 OpenAI-client examples for requests.
+The video cells add `"mm_processor_kwargs": {"do_sample_frames": False}` to `extra_body`
+next to `media_io_kwargs`. Keep `COSMOS3_SERVER_DIR` across shell calls. Always run § 4
+after the request to verify removal of this run’s container, even on failure.
 
 ## Variant 5 — Transformers (in-process venv, no server)
 

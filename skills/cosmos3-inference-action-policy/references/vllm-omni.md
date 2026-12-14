@@ -13,11 +13,19 @@ Running `nvidia/Cosmos3-Nano-Policy-DROID` also requires an up-to-date NumPy ins
 
 This notebook demonstrates one-shot rollout generation through the asynchronous `/v1/videos` API for Cosmos3 Nano or Cosmos3-Edge using the checked-in LeRobot sample under `assets/droid_lerobot_example`. It returns a 17-frame rollout and a `[16, 8]` DROID joint-position action chunk.
 
-> **Skill note (not in the source):** this file is the cookbook notebook `run_policy_with_vllm_omni.ipynb` (retired into this skill from `.agents/skills/cookbooks/cosmos3/generator/action/run_policy_with_vllm_omni.ipynb`, cosmos-framework `main` bbd4a67) migrated 1:1: every markdown cell and every code cell in the notebook's order, code cells fenced (`python`; `%%bash` cells as `bash` with the magic line removed), outputs omitted (the committed notebook has none). The cells use the Action skill and separate Framework checkout configured in SKILL.md for inputs and runtime dependencies.
+> **Skill note (not in the source):** this file is the cookbook notebook `run_policy_with_vllm_omni.ipynb` (retired into this skill from `.agents/skills/cookbooks/cosmos3/generator/action/run_policy_with_vllm_omni.ipynb`, cosmos-framework `main` bbd4a67) adapted for per-run Docker ports and cleanup: every markdown cell and every code cell in the notebook's order, code cells fenced (`python`; `%%bash` cells as `bash` with the magic line removed), outputs omitted (the committed notebook has none). The cells use the Action skill and separate Framework checkout configured in SKILL.md for inputs and runtime dependencies.
 
 ## Start vLLM-Omni for One-Shot Policy Rollout
 
-Choose either the Cosmos3-Nano or Cosmos3-Edge DROID checkpoint and start it in a terminal from the cookbook root (`.agents/skills`). Before running it, set `COSMOS3_REPO` to the root of a local checkout of the **cosmos-framework** repository:
+Set `COSMOS3_GPU` to an assigned GPU UUID or index (default `0`) for one-GPU launches.
+The shared launcher waits up to 30 minutes for `/v1/models` to return a
+model ID on a Docker-assigned loopback port. Start the client from this shell
+so it inherits `COSMOS3_VLLM_BASE_URL`. In a separate shell restore the printed
+`COSMOS3_SERVER_DIR` and read `url` again. After the request, even on failure,
+run `python3 "$SKILL_DIR/../cosmos3-inference-generate-media/scripts/docker_server.py" stop`.
+This saves the last 1,000 log lines and checks removal of this run’s container.
+
+Choose either the Cosmos3-Nano or Cosmos3-Edge DROID checkpoint and start it from the calling skill directory with `SKILL_DIR` set as in `SKILL.md`. Before running it, set `COSMOS3_REPO` to the root of a local checkout of the **cosmos-framework** repository:
 
 ```bash
 export COSMOS3_REPO="$COSMOS_FRAMEWORK_ROOT"
@@ -25,20 +33,25 @@ export COSMOS3_REPO="$COSMOS_FRAMEWORK_ROOT"
 
 This must be the framework checkout that contains the `cosmos_framework/` Python package—not this `cosmos` cookbook repository, a model directory, or the `packages/cosmos3` model sources. The server container mounts this checkout at `/workspace/cosmos-framework`.
 
-Both commands expose the generic image/video generation APIs, including the asynchronous `/v1/videos` policy-rollout path used first in this notebook. They publish the container's port `8000` to host port `8001`, matching the default `http://localhost:8001` endpoint.
+Both commands expose the generic image/video generation APIs, including the asynchronous `/v1/videos` policy-rollout path used first in this notebook.
+
+> Skill note (not in the source): the `-e HF_TOKEN` and Hugging Face cache `-v` lines in the launch blocks below are skill additions, matching `../../cosmos3-inference-generate-media/references/vllm-omni.md`. Without them every new container downloads the checkpoint again, anonymously and rate-limited; every other line is the notebook's.
 
 ### Cosmos3-Nano-Policy-DROID
 
 ```bash
-docker rm -f cosmos3-vllm-omni-policy-notebook 2>/dev/null || true
-
-docker run -d --name cosmos3-vllm-omni-policy-notebook \
-  --runtime nvidia --gpus '"device=0"' \
+set -euo pipefail
+COSMOS3_SERVER_DIR=$(mktemp -d)
+export COSMOS3_SERVER_DIR
+python3 "$SKILL_DIR/../cosmos3-inference-generate-media/scripts/docker_server.py" vllm \
+  --runtime nvidia --gpus "device=${COSMOS3_GPU:-0}" \
   -e CUDA_DEVICE_ORDER=PCI_BUS_ID \
   -e PYTHONPATH=/workspace/cosmos-framework \
+  -e HF_TOKEN \
   -v "$COSMOS3_REPO:/workspace/cosmos-framework" \
-  -p 8001:8000 --ipc=host \
-  vllm/vllm-omni:cosmos3 \
+  -v "${HF_HOME:-$HOME/.cache/huggingface}:/root/.cache/huggingface" \
+  --ipc=host \
+  -- vllm/vllm-omni:cosmos3 \
   vllm serve nvidia/Cosmos3-Nano-Policy-DROID \
     --no-guardrails \
     --omni \
@@ -46,23 +59,25 @@ docker run -d --name cosmos3-vllm-omni-policy-notebook \
     --allowed-local-media-path / \
     --port 8000 \
     --init-timeout 1800
-
-# Wait until this returns model metadata before running the inference cells.
-curl http://localhost:8001/v1/models
+COSMOS3_VLLM_BASE_URL=$(cat "$COSMOS3_SERVER_DIR/url")
+export COSMOS3_VLLM_BASE_URL
 ```
 
 ### Cosmos3-Edge-Policy-DROID
 
 ```bash
-docker rm -f cosmos3-vllm-omni-policy-notebook 2>/dev/null || true
-
-docker run -d --name cosmos3-vllm-omni-policy-notebook \
-  --runtime nvidia --gpus '"device=0"' \
+set -euo pipefail
+COSMOS3_SERVER_DIR=$(mktemp -d)
+export COSMOS3_SERVER_DIR
+python3 "$SKILL_DIR/../cosmos3-inference-generate-media/scripts/docker_server.py" vllm \
+  --runtime nvidia --gpus "device=${COSMOS3_GPU:-0}" \
   -e CUDA_DEVICE_ORDER=PCI_BUS_ID \
   -e PYTHONPATH=/workspace/cosmos-framework \
+  -e HF_TOKEN \
   -v "$COSMOS3_REPO:/workspace/cosmos-framework" \
-  -p 8001:8000 --ipc=host \
-  vllm/vllm-omni:cosmos3 \
+  -v "${HF_HOME:-$HOME/.cache/huggingface}:/root/.cache/huggingface" \
+  --ipc=host \
+  -- vllm/vllm-omni:cosmos3 \
   vllm serve nvidia/Cosmos3-Edge-Policy-DROID \
     --no-guardrails \
     --omni \
@@ -70,9 +85,8 @@ docker run -d --name cosmos3-vllm-omni-policy-notebook \
     --allowed-local-media-path / \
     --port 8000 \
     --init-timeout 1800
-
-# Wait until this returns model metadata before running the inference cells.
-curl http://localhost:8001/v1/models
+COSMOS3_VLLM_BASE_URL=$(cat "$COSMOS3_SERVER_DIR/url")
+export COSMOS3_VLLM_BASE_URL
 ```
 
 The request cells below detect the active policy checkpoint. The Edge checkpoint receives the structured JSON prompt format it was trained on.
@@ -80,7 +94,7 @@ The request cells below detect the active policy checkpoint. The Edge checkpoint
 To inspect startup logs:
 
 ```bash
-docker logs -f cosmos3-vllm-omni-policy-notebook
+docker logs -f "$(cat "$COSMOS3_SERVER_DIR/cid")"
 ```
 
 ```python
@@ -96,7 +110,7 @@ COSMOS3_INPUT_DIR = COSMOS3_OUTPUT_ROOT / "inputs"
 COSMOS3_POLICY_OUTPUT_DIR = COSMOS3_OUTPUT_ROOT / "action_policy_droid"
 COSMOS3_ACTION_ROOT = COSMOS_ROOT / "cookbooks" / "cosmos3" / "generator" / "action"
 DROID_ASSET_ROOT = COSMOS3_ACTION_ROOT / "assets" / "droid_lerobot_example"
-VLLM_BASE_URL = os.environ.get("COSMOS3_VLLM_BASE_URL", "http://localhost:8001").rstrip("/")
+VLLM_BASE_URL = os.environ["COSMOS3_VLLM_BASE_URL"].rstrip("/")
 
 COSMOS3_INPUT_DIR.mkdir(parents=True, exist_ok=True)
 COSMOS3_POLICY_OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -212,7 +226,7 @@ def check_vllm_server(timeout_s: int = 600, interval_s: int = 10) -> str:
             time.sleep(interval_s)
     raise RuntimeError(
         f"vLLM server did not become ready at {VLLM_BASE_URL} within {timeout_s}s. "
-        "Check `docker logs -f cosmos3-vllm-omni-policy-notebook`."
+        "Check server.log under COSMOS3_SERVER_DIR after teardown."
     ) from last_error
 
 

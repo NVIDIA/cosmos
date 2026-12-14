@@ -150,6 +150,11 @@ curl -fsS "$NIM_URL/v1/metadata" | python3 -m json.tool
 Confirm that metadata identifies the intended runtime and primary endpoint.
 Generator uses `/v1/infer`, and Reasoner uses `/v1/chat/completions`.
 
+**Video verification.** Before a video request, check `uv run python -c "import av"`
+from this client directory. Use that same interpreter for the [output checks](references/skill-notes.md#3-output-checks-skillmd-verify-the-output).
+If using system FFmpeg instead, verify `ffmpeg -version` and `ffprobe -version`
+on the client first.
+
 Run an example that matches the active runtime and model. For a general-purpose
 Generator, start with an image request:
 

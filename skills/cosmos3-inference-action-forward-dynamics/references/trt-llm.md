@@ -11,6 +11,13 @@ trajectory conditions a 61-frame rollout. The `av` domain preset supplies the tr
 
 ## Start the TensorRT-LLM server
 
+For **Edge-FP8** use the one-GPU Docker block in
+[Generate Media § 2](../../cosmos3-inference-generate-media/references/trt-llm.md).
+It probes MPI and waits for `/health` on an assigned loopback port.
+Keep `COSMOS3_TRTLLM_BASE_URL` from the launcher or restore it from the run’s
+`url` file. Use the block’s `stop` command after the request, including on failure.
+The following native launch is for Nano.
+
 Follow the shared [TensorRT-LLM setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#tensorrt-llm-generator), then run this
 from the TensorRT-LLM checkout. This notebook is a client; keep the server in a separate terminal.
 
@@ -25,13 +32,20 @@ trtllm-serve nvidia/Cosmos3-Nano \
 
 **Edge and Edge-FP8** (skill note, not in the source; verified on `nvcr.io/nvidia/tensorrt-llm/release:1.4.0rc4`, one RTX PRO 6000 Blackwell): the same request runs against `nvidia/Cosmos3-Edge-FP8` with no client change. Start that server with the Docker block in `../../cosmos3-inference-generate-media/references/trt-llm.md` (Cosmos3-Edge-FP8 subsection: the `cosmos3-edge-fp8-1gpu.yaml` that turns torch.compile off, and `TRTLLM_DISABLE_COSMOS3_GUARDRAILS=1`), then run this notebook's cells unchanged. Result: HTTP 200 in about 6 s on a warm server, `video` (61, 480, 832, 3) uint8, `action` (60, 9) float32, `frame_rate` 10. For BF16, serve `nvidia/Cosmos3-Edge` instead (that subsection's Edge text needs no YAML override); it returned the same shapes, and its rollout differed from the FP8 one by 0.94 of 255 on average. The returned `action` tensor matches the input trajectory (largest difference 0.001), so inspect the rollout video for the model's output. Only the `av` domain was run, and the outputs were checked for shape and plausibility, not scored against ground truth.
 
-Install client-side decoding dependencies in this notebook kernel if needed:
+### Client dependencies
+
+For the headless client, run this in a writable workspace. The notebook imports
+`IPython.display` and uses PyTorch to decode the response. Run each client script with
+`env -u LD_LIBRARY_PATH .venv-client/bin/python` to keep server-side Torch libraries out
+of the client. Keep the server environment unchanged.
 
 ```bash
-pip install requests safetensors torch imageio imageio-ffmpeg pillow
+set -euo pipefail
+uv venv --no-config .venv-client --python 3.12 --seed --managed-python --allow-existing
+uv pip install --no-config --python .venv-client/bin/python \
+  requests safetensors torch imageio imageio-ffmpeg pillow ipython av==18.0.0
+env -u LD_LIBRARY_PATH .venv-client/bin/python -c 'import torch; from safetensors.torch import load'
 ```
-
-> **Skill note (not in the source):** add `ipython` to that line outside Jupyter — the helper cell below imports `IPython.display`.
 
 ```python
 from pathlib import Path
