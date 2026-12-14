@@ -178,7 +178,7 @@ Each input row supplies:
 - One non-empty plain-text prompt with `format_prompt_as_json=false`.
 - `model_mode: forward_dynamics` and `action_condition: true`.
 - `action_space: normalized_unified_v1` and `T` finite 59D action rows.
-- Scalar or per-row domain routing supported by the checkpoint.
+- A checkpoint-supported domain for the whole sequence (a string or a one-element list), or one domain per action row.
 - `action_chunk_size: T`, `num_frames: T+1` and the action-aligned `fps`.
 
 The published examples default to 900 actions and 901 frames at 30 FPS. This

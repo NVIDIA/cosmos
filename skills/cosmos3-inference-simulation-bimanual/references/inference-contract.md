@@ -82,10 +82,14 @@ The action file has this shape:
 After following the canonical data contract, replace the illustrative row with
 59 finite values per action row. Values are already mapped, masked, and
 normalized. Do not apply another normalization.
-`domain_names` contains one value for the sequence or one value per action row.
-When `domain_names` is omitted, the manifest's `domain_name` supplies the
-sequence-level fallback. Each supplied value must name a domain supported by
-the checkpoint. The mixed AgiBot examples route `agibotworld` and
+
+For four action rows, `"agibotworld"`, `["agibotworld"]`, and a list of four
+`"agibotworld"` strings all select the same domain for every row. See the
+[sidecar examples](input-contract.md#inference-action-sidecar) for mixed domains.
+Include `domain_names` in the sidecar for the native inference CLI even when
+the manifest sets `domain_name`. Run `tools/check_bimanual_mixed_inputs.py`
+before inference to check every row against its checkpoint domain and validity
+mask. The mixed AgiBot examples route `agibotworld` and
 `camera_pose` per row, supporting the Domain 2 conversion defined by the
 canonical data contract. Every `camera_pose` row must zero robot-only action
 slots 9 through 58.

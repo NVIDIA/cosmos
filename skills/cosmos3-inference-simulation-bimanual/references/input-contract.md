@@ -1,6 +1,6 @@
 # Input contract
 
-> **Skill note (not in the source):** this file is the input part of the Sim-Bimanual data contract, moved verbatim from the data contract reference of the Sim-Bimanual post-training skill (cosmos-framework `main` 45fecab): its sections "Geometry and action mapping" and "Timing and sampling", then the inference action sidecar that closed it, here under an added heading. No link target changed. The local training bundle part of that data contract is the [data contract](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-bimanual/references/data-contract.md) of the Sim-Bimanual post-training skill.
+> **Skill note** — The geometry and timing sections come from the Sim-Bimanual post-training data contract at Cosmos Framework commit `45fecab`. The inference sidecar section includes examples for native inference and SGLang. For local training bundles, see the [post-training data contract](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-bimanual/references/data-contract.md).
 
 ## Geometry and action mapping
 
@@ -128,7 +128,19 @@ For inference, the public action sidecar is:
 ```
 
 Replace the illustrative action row with exactly `T` rows of 59 finite,
-already-normalized values. `domain_names` contains either the manifest's robot
-domain once for the whole sequence or one name per action row. A per-row list
-may switch only between that robot domain and `camera_pose`. Every
-`camera_pose` row must zero action slots 9 through 58 as defined above.
+already-normalized values. For four action rows, native inference and the
+SGLang helper accept these forms of `domain_names` for an AgiBot rollout.
+
+| Form | JSON value | Domain IDs in row order |
+| --- | --- | --- |
+| String | `"agibotworld"` | 15, 15, 15, 15 |
+| One-element list | `["agibotworld"]` | 15, 15, 15, 15 |
+| One name per row | `["agibotworld", "camera_pose", "camera_pose", "agibotworld"]` | 15, 2, 2, 15 |
+
+Use a list of length 1 or `T`. An empty list is invalid. The native inference
+CLI requires an explicit `domain_names` field, so keep it in sidecars shared
+with SGLang. The SGLang helper and Framework preflight checker can also use
+the manifest's `domain_name` when the field is absent.
+
+A per-row list may switch between the manifest's robot domain and
+`camera_pose`. Every `camera_pose` row must zero action slots 9 through 58.
