@@ -18,8 +18,8 @@ The saved structured JSON is ready to use; no caption-service call is required.
 ## 2. Generate four videos
 
 Complete [checkpoint selection](../SKILL.md#1-select-the-matched-inference-checkpoint)
-in the same shell to download the HF model resources and define the argument
-arrays below. Run with the Framework environment active inside a GPU allocation:
+in the same shell to download the HF model and define `SIM_TRANSFER_CHECKPOINT_ARGS`.
+Run with the Framework environment active inside a GPU allocation.
 
 ```bash
 cd "$FRAMEWORK_DIR"
@@ -31,7 +31,6 @@ for modality in edge blur depth seg; do
     -i "$SIM_TRANSFER_OUTPUT/requests/$modality.json" \
     -o "$SIM_TRANSFER_OUTPUT/generated/$modality" \
     "${SIM_TRANSFER_CHECKPOINT_ARGS[@]}" \
-    --experiment-overrides "${SIM_TRANSFER_RESOURCE_OVERRIDES[@]}" \
     --defaults-file "$SIM_TRANSFER_SKILL/assets/sample_args.json" \
     --autoregressive=True \
     --cp-size 1 --cfgp-size 1 --dp-shard-size 1 --dp-replicate-size 1 \

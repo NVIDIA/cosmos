@@ -8,7 +8,7 @@
   "action_space": "normalized_unified_v1",
   "normalization": {
     "method": "global_asinh",
-    "statistics_path": "cosmos_framework/data/generator/action/normalizers/global_asinh_v1_backward_anchored_gripper_metric.json",
+    "statistics_path": "cosmos_framework/datasets/generator/action/normalizers/global_asinh_v1_backward_anchored_gripper_metric.json",
     "statistics_sha256": "ae695e2c643a5626b3c3564f00705aa3a83ab0da7640549c7340db71172594b0",
     "metric_gripper_reference_width_m": 0.082
   },
