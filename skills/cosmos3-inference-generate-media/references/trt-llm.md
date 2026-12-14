@@ -208,6 +208,8 @@ def build_trtllm_video_body(payload: dict) -> dict:
 
 
 def build_trtllm_image_body(payload: dict) -> dict:
+    if not isinstance(payload["prompt"], str):
+        raise TypeError("Use compact_json_file(prompt_path) for the text-to-image prompt")
     height, width = payload_dimensions(payload)
     body = {
         "prompt": payload["prompt"],
@@ -836,3 +838,35 @@ defaults the negative prompt to Cosmos3's video negative prompt" — with `forma
 Edge t2i runs at its native 640x640, guidance 4.0, 50 steps (`EDGE_T2I_SAMPLING`);
 Nano/Super use `FIXED_SAMPLING` (1280x720, 35 steps, guidance 6.0); `max_sequence_length`
 4096.
+
+#### Image requests from Bash
+
+The [image helper](../scripts/trtllm_image.py) wraps the compact prompt string in
+the outer JSON body. A shell heredoc that inserts the raw JSON object as `prompt`
+will receive HTTP 422. Keep the request file intact. The model choice controls
+sampling and must match the running server. Set `model` to `edge`, `edge-fp8` or `nano`.
+For a custom structured prompt, append `--prompt /path/to/prompt.json` to the
+request command.
+
+After the server passes the readiness check, run the smoke request in a writable
+directory with the URL exported by the launcher. Omit `--no-guardrails` to use
+the notebook's default. The decoder checks base64 and the PNG signature before
+writing the file, as in `post_image`. Verify the output dimensions separately.
+
+```bash
+set -euo pipefail
+model=edge-fp8
+helper="$SKILL_DIR/scripts/trtllm_image.py"
+base=${COSMOS3_TRTLLM_BASE_URL:-http://localhost:8000}
+if [[ $model == nano ]]; then
+  base=${COSMOS3_TRTLLM_NANO_BASE_URL:-$base}
+else
+  base=${COSMOS3_TRTLLM_EDGE_BASE_URL:-$base}
+fi
+base=${base%/}
+python3 "$helper" request "$model" --no-guardrails > request.json
+curl --fail-with-body -sS "${base%/v1}/v1/images/generations" \
+  -H "Authorization: Bearer ${COSMOS3_TRTLLM_API_KEY:-tensorrt_llm}" \
+  -H 'Content-Type: application/json' --data-binary @request.json -o response.json
+python3 "$helper" decode response.json image.png
+```

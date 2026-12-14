@@ -428,8 +428,16 @@ VisualGen change". Then `pip install cosmos_guardrail==0.3.2` (headless hosts: s
 
 The notebook's launch, verbatim:
 
+Run this in the **server environment** after activating its venv and before loading the model.
+Set `SKILL_DIR` to the absolute path of this Transfer skill. The server encodes the response as
+H.264 in an MP4 container. A healthy endpoint can still return HTTP 400 when its FFmpeg is
+missing. The preflight installs missing FFmpeg tools on Debian or Ubuntu and encodes one frame
+to verify the server can produce MP4. Repeat it inside the serving container if using Docker.
+
 ```bash
 export TRTLLM_ROOT="${TRTLLM_ROOT:-$PWD}"
+: "${SKILL_DIR:?set the absolute path to the Transfer skill}"
+bash "$SKILL_DIR/../cosmos3-inference-simulation-auto/scripts/install-ffmpeg.sh" --check-h264 || exit $?
 
 # Nano: one GPU
 trtllm-serve nvidia/Cosmos3-Nano \

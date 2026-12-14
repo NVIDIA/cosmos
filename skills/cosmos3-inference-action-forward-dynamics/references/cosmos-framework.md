@@ -260,6 +260,12 @@ print("checkpoint path:", os.environ["COSMOS3_CHECKPOINT_PATH"])
 
 ## 3. Clone or Reuse Cosmos Framework
 
+For single-GPU AV runs, [the launcher](../../run-framework.sh) performs §§ 3–4. Run the following once, then continue at § 5. If you change shells, restore the paths from § 2 and pass the absolute input and output paths from § 6 directly. The remaining manual setup cells also support the non-AV recipes.
+
+```bash
+bash "$SKILL_DIR/../run-framework.sh" setup "$COSMOS3_REPO"
+```
+
 This cell clones the runtime into `$COSMOS3_REPO` if it is missing. The default clone URL uses HTTPS so users do not need to configure an SSH key unless their access requires it.
 
 Set `SKILL_DIR` as in [the skill](../SKILL.md). In the sandbox, use `COSMOS_FRAMEWORK_ROOT=/app/worktrees/repo`.
@@ -680,11 +686,8 @@ Runs `Cosmos3-Nano` on every line of the AV spec. Each run writes its video to:
 ```bash
 set -euo pipefail
 
-cd "$COSMOS3_REPO"
-echo "checkpoint path: $COSMOS3_CHECKPOINT_PATH"
-CUDA_VISIBLE_DEVICES="$CUDA_VISIBLE_DEVICES" \
-MASTER_ADDR="$COSMOS3_MASTER_ADDR" MASTER_PORT="$COSMOS3_NANO_TEXT_MASTER_PORT" RANK=0 WORLD_SIZE=1 LOCAL_RANK=0 \
-.venv/bin/python -m cosmos_framework.scripts.inference \
+# The launcher repeats preflight in this process and keeps the selected Hub cache through inference.
+bash "$SKILL_DIR/../run-framework.sh" av "$COSMOS3_REPO" \
   --parallelism-preset=latency \
   -i "$COSMOS3_AV_FD_INPUT" \
   -o "$COSMOS3_AV_FD_OUTPUT" \

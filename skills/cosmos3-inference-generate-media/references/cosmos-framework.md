@@ -2,6 +2,18 @@
 
 Scope: the native PyTorch backend — the README quickstart, the notebook's environment variables, framework checkout, `uv` install and GPU check, and the per-use-case `torchrun -m cosmos_framework.scripts.inference` runs for Cosmos3-Nano, Nano FP8, Cosmos3-Super, the Super 4-Step students and Cosmos3-Edge; the payload helpers, asset sets and sampling tables this notebook shares with the other backends are referenced from payloads.md.
 
+## Single-GPU Edge and Nano text-to-image
+
+Use [Variant 2](../SKILL.md) to build a full payload JSON. Run the [launcher](../../run-framework.sh) in `image` mode for these requests. It performs §§ 3–4 and invokes the checkout’s `torchrun --nproc-per-node=1 -m cosmos_framework.scripts.inference` with the provided flags. It checks the requested checkpoint on every launch. The installer runs once per checkout, venv, uv version and CUDA dependency group.
+
+For a separate § 5 GPU check before launch, this optional command prepares the environment and checks both Hub models. Use the same absolute checkout, venv and cache settings in each shell.
+
+```bash
+LD_LIBRARY_PATH= bash "$SKILL_DIR/../run-framework.sh" setup "$COSMOS_FRAMEWORK_ROOT" Cosmos3-Edge Cosmos3-Nano
+```
+
+To capture a log, set `set -o pipefail` and pipe the entire `image` command to `tee`. Piping a sourced preflight alone discards its private `HF_HUB_CACHE` before inference. For other recipes, including multi-GPU runs, use the notebook instructions below.
+
 ## Quickstart (cookbook README)
 
 ### Quickstart
@@ -143,6 +155,8 @@ os.environ.setdefault("COSMOS3_IMAGE_MASTER_PORT", free_local_port())
 
 ## 3. Clone or Reuse Cosmos Framework
 
+For one-GPU Edge or Nano text-to-image, skip §§ 3–4 and use the launcher above.
+
 Set `SKILL_DIR` as in [the skill](../SKILL.md). In the sandbox, use `COSMOS_FRAMEWORK_ROOT=/app/worktrees/repo`.
 Run this step and the install cell in one Bash shell. The [helper](../../framework-env.sh)
 checks the physical path depth and refuses to change an existing checkout at another revision.
@@ -178,7 +192,7 @@ fi
 LD_LIBRARY_PATH= source "$SKILL_DIR/../framework-env.sh" preflight Cosmos3-Edge Cosmos3-Nano
 ```
 
-Skill note (not in the notebook): `command -v uv` is not enough — the uv version must equal `tool.uv.required-version` of the checkout (`==0.11.29` in its `pyproject.toml`), which uv applies from any cwd under the checkout; any other uv aborts `uv sync` with exit 2 (`error: Required uv version ==0.11.29 does not match the running version …`). `uv self update 0.11.29` only works for a standalone-installer uv (it refuses for pip/apt/vendored uv: `Self-update is only available for uv binaries installed via the standalone installation scripts`). SKILL.md Variant 2 has the preflight: install the pinned uv side-by-side (`curl -LsSf "https://astral.sh/uv/0.11.29/install.sh" | env UV_INSTALL_DIR="$HOME/.local/uv-0.11.29" INSTALLER_NO_MODIFY_PATH=1 sh`, then put that directory first on `PATH`), or leave the `uv` on PATH alone and run `GIT_LFS_SKIP_SMUDGE=1 uvx --from 'uv==0.11.29' uv sync --all-extras --group="$COSMOS3_UV_GROUP"` from the checkout.
+Skill note (not in the notebook): `command -v uv` is not enough — the uv version must equal `tool.uv.required-version` of the checkout (`==0.11.29` in its `pyproject.toml`), which uv applies from any cwd under the checkout; any other uv aborts `uv sync` with exit 2 (`error: Required uv version ==0.11.29 does not match the running version …`). `uv self update 0.11.29` only works for a standalone-installer uv (it refuses for pip/apt/vendored uv: `Self-update is only available for uv binaries installed via the standalone installation scripts`). For a manual installation, install the pinned uv side-by-side (`curl -LsSf "https://astral.sh/uv/0.11.29/install.sh" | env UV_INSTALL_DIR="$HOME/.local/uv-0.11.29" INSTALLER_NO_MODIFY_PATH=1 sh`, then put that directory first on `PATH`), or leave the `uv` on PATH alone and run `GIT_LFS_SKIP_SMUDGE=1 uvx --from 'uv==0.11.29' uv sync --all-extras --group="$COSMOS3_UV_GROUP"` from the checkout.
 
 ## 5. Verify GPU and Python Environment
 

@@ -22,7 +22,7 @@ From the directory containing this `SKILL.md`, run `export SKILL_DIR="$(pwd -P)"
 
 For native Framework inference, use `COSMOS_FRAMEWORK_ROOT=/app/worktrees/repo` in the evaluation sandbox. Elsewhere choose an absolute path at least three directories deep after symlink resolution. The validated Framework revision indexes `parents[7]` when importing LiDAR support.
 
-Keep the native setup and inference in one Bash shell. The [Framework helper](../framework-env.sh) checks out the validated revision, enters its root and tests the inference import with the installed Python after `uv sync`. If Framework would reject symlinked model blobs, the preflight selects a private `HF_HUB_CACHE`. Keep that export for inference and allow space for a fresh download.
+Use [the single-GPU launcher](../run-framework.sh) for native Edge or Nano text-to-image requests. It checks the pinned checkout, syncs dependencies if needed and runs cache preflight in the process that launches inference. If logging with `tee`, pipe the entire launcher command with `set -o pipefail`. A separately piped `source` loses shell exports.
 
 Before the first command of any variant — including a single-image smoke:
 
@@ -143,7 +143,7 @@ Requires a framework checkout set up per [`cosmos3-setup/`](https://github.com/N
 0.11.29). The inference input
 is a full payload JSON — the prompt assets are NOT payloads by themselves; wrap
 them as the notebook's `create_payload` does: absolute asset paths (`asset_path()`),
-written under `<OUT>/pytorch/payloads/<use_case>/` (§ 4.1–4.2) before `cd "$COSMOS3_REPO"`:
+written under `<OUT>/pytorch/payloads/<use_case>/` (§ 4.1–4.2). Set `OUT` to the same absolute directory for payload creation and inference. For Nano, use `"name": "t2i"` and `"resolution": "720"` in the payload and set `COSMOS3_CHECKPOINT_PATH=Cosmos3-Nano` when launching.
 
 ```python
 import json, os
@@ -163,33 +163,20 @@ payload_path.parent.mkdir(parents=True, exist_ok=True)
 payload_path.write_text(json.dumps(payload, indent=2) + "\n")
 ```
 
+For these one-GPU image cases, the launcher runs `uv 0.11.29` with `sync --locked --all-extras` and the driver’s dependency group (`cu130-train` by default, `COSMOS3_UV_GROUP=cu128-train` for CUDA 12.8). It uses `UV_PROJECT_ENVIRONMENT` or the checkout’s `.venv`, clears `LD_LIBRARY_PATH` for preflight and torchrun, and sets `--nproc-per-node=1`. Keep the same environment overrides and Hugging Face login across calls. Allow space for a private download if the shared cache contains incompatible blobs.
+
 ```bash
-# Environment, as in the notebook's "Configure Paths and Environment" cell: run from the
-# skill directory first. The helper enters the checkout. The dependency group follows the driver's CUDA version
-# (cu130-train for CUDA 13, cu128-train for CUDA 12.8); UV_PROJECT_ENVIRONMENT is
-# respected when set, otherwise the checkout's .venv is used.
 set -euo pipefail
-export OUT="${OUT:-$SKILL_DIR/outputs}"
-export COSMOS3_REPO="${COSMOS3_REPO:-${COSMOS_FRAMEWORK_ROOT:?set the absolute Framework checkout path}}"
-export COSMOS3_UV_ENV="${UV_PROJECT_ENVIRONMENT:-$COSMOS3_REPO/.venv}"
-source "$SKILL_DIR/../framework-env.sh" checkout || exit 1
-export COSMOS3_UV_GROUP="${COSMOS3_UV_GROUP:-cu130-train}"
-# The framework pins [tool.uv] required-version (==0.11.29 today); any other uv aborts `uv sync`.
-# `uv self update` only works for a standalone-installer uv, so install the pinned version side-by-side.
-REQ_UV="$(sed -n 's/^required-version = "==\(.*\)"/\1/p' pyproject.toml)"; REQ_UV="${REQ_UV:-0.11.29}"
-if [ "$(uv --version 2>/dev/null | awk '{print $2}')" != "$REQ_UV" ]; then
-  curl -LsSf "https://astral.sh/uv/$REQ_UV/install.sh" | env UV_INSTALL_DIR="$HOME/.local/uv-$REQ_UV" INSTALLER_NO_MODIFY_PATH=1 sh
-  export PATH="$HOME/.local/uv-$REQ_UV:$PATH"
-  # this PATH change is for `uv sync` in the checkout only — do not reuse this uv for Variants 1/5/6
-fi
-GIT_LFS_SKIP_SMUDGE=1 uv sync --all-extras --group="$COSMOS3_UV_GROUP"
-[ -x "$COSMOS3_UV_ENV/bin/python" ] || { echo "uv sync completed, but $COSMOS3_UV_ENV/bin/python is missing; check UV_PROJECT_ENVIRONMENT"; exit 1; }
-LD_LIBRARY_PATH= source "$SKILL_DIR/../framework-env.sh" preflight Cosmos3-Edge Cosmos3-Nano || exit 1
-LD_LIBRARY_PATH= "$COSMOS3_UV_ENV/bin/torchrun" --nproc-per-node=1 \
-  -m cosmos_framework.scripts.inference --parallelism-preset=throughput \
-  --no-guardrails --checkpoint-path "Cosmos3-Edge" --seed=0 \
-  -i "$OUT/pytorch/payloads/t2i_edge/t2i_edge.json" -o "$OUT/pytorch/t2i_edge"
+OUT="${OUT:-$SKILL_DIR/outputs}"
+checkpoint="${COSMOS3_CHECKPOINT_PATH:-Cosmos3-Edge}"
+name=t2i_edge
+if [[ $checkpoint == Cosmos3-Nano ]]; then name=t2i; fi
+bash "$SKILL_DIR/../run-framework.sh" image "$COSMOS_FRAMEWORK_ROOT" \
+  --parallelism-preset=throughput --no-guardrails --checkpoint-path "$checkpoint" --seed=0 \
+  -i "$OUT/pytorch/payloads/$name/$name.json" -o "$OUT/pytorch/$name"
 ```
+
+The launcher also accepts a local checkpoint directory and arbitrary payload and output paths. Pass those directly as `--checkpoint-path`, `-i` and `-o` in the last command. The original notebook workflow for other tasks and multi-GPU launches is in the reference.
 
 Notes: `references/cosmos-framework.md` § 8.1 (install-free `uv sync`), § 8.2 (`--checkpoint-path` names, where `view_run` finds
 the output, Edge / Super / 4-Step run settings).
@@ -326,19 +313,21 @@ before the Edge or Nano line of § 7.7. Route B already provides `CUDA_HOME` and
 10 s). Image-route facts (rc26 diagnosis, `output_type`, sampling per model): `references/trt-llm.md` § 7.9.
 Requests carry `Authorization: Bearer $COSMOS3_TRTLLM_API_KEY` (default
 `tensorrt_llm`); the base URL is `COSMOS3_TRTLLM_BASE_URL` (`http://localhost:8000`).
-Nano/Super t2i: the same body as below with `"size": "1280x720", "num_inference_steps": 35, "guidance_scale": 6.0`
-(`FIXED_SAMPLING`, payloads.md § 6.1; `num_frames` / `fps` stay omitted) — verified 1280x720
-PNG in 6.3 s (eval run). The notebook's `build_trtllm_image_body` for `t2i_edge`, with `use_guardrails` set
-to `false` (`TRTLLM_EXTRA_PARAMS` sends `true`; § 1 names the per-request switch):
+For Edge, Edge-FP8 and Nano text-to-image, use the [request builder](scripts/trtllm_image.py)
+with the model served by the endpoint. The smoke example uses the bundled
+`assets/prompts/text2image/robot_draping.json` and the per-request guardrail setting
+from § 1. The default without `--no-guardrails` is the notebook's `use_guardrails=true`.
 
-```json
-{"prompt": "<compact JSON of assets/prompts/text2image/robot_draping.json>",
- "size": "640x640", "format": "png", "response_format": "b64_json",
- "max_sequence_length": 4096, "seed": 0, "num_inference_steps": 50, "guidance_scale": 4.0,
- "extra_params": {"use_resolution_template": false, "use_duration_template": false,
-                  "use_system_prompt": false, "use_guardrails": false, "enable_audio": false,
-                  "output_type": "image"}}
+```bash
+python3 "$SKILL_DIR/scripts/trtllm_image.py" request edge-fp8 --no-guardrails > request.json
 ```
+
+Choose `edge` or `edge-fp8` for 640×640, 50 steps and guidance 4.0, or `nano` for
+1280×720, 35 steps and guidance 6.0. Send the file directly using `--data-binary @request.json`.
+The API requires `prompt` to be a **string** containing compact JSON. Interpolating
+the asset as an object causes HTTP 422. See [the shell example](references/trt-llm.md#image-requests-from-bash)
+for submission and PNG checks. Super uses the notebook's `build_trtllm_image_body`
+with the same sampling as Nano.
 
 ## Variant 6 — distilled TensorRT-LLM (4-step Super students)
 

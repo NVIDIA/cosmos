@@ -120,6 +120,20 @@ class SetupTest(unittest.TestCase):
         self.assertNotIn("--prerelease=allow", log)
         self.assertIn("python -I -c import tensorrt_llm", log)
 
+    def test_transfer_checks_server_encoder_before_launch(self):
+        transfer = SKILLS / "cosmos3-inference-transfer"
+        self.command("ffmpeg", 'if [[ $1 != -version ]]; then echo "$*" >> "$LOG"; exit 23; fi')
+        self.command("ffprobe", "exit 0")
+        self.command("trtllm-serve", 'echo launched >> "$LOG"')
+        for doc in ("SKILL.md", "references/trt-llm.md"):
+            block = bash_cell(transfer / doc, "--check-h264")
+            result = self.run_setup("-c", block, SKILL_DIR=str(transfer))
+            self.assertEqual(result.returncode, 23, result.stderr)
+            calls = self.log.read_text()
+            self.assertIn("-c:v libx264", calls)
+            self.assertIn("-f mp4", calls)
+            self.assertNotIn("launched", calls)
+
     def test_wsm_checks_both_tools_without_sudo_as_root(self):
         self.command("apt-get", 'echo "$*" >> "$LOG"')
         self.command("ffmpeg", "echo libx264")

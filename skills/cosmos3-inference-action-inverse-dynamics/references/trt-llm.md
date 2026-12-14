@@ -31,18 +31,24 @@ trtllm-serve nvidia/Cosmos3-Nano \
 
 ### Client dependencies
 
-For the headless client, run this in a writable workspace. The notebook imports
-`IPython.display` and uses PyTorch to decode the response. Run each client script with
-`env -u LD_LIBRARY_PATH .venv-client/bin/python` to keep server-side Torch libraries out
-of the client. Keep the server environment unchanged.
+From this skill’s directory, run the [client launcher](../../cosmos3-inference-action/scripts/trtllm-client.sh)
+without a client file **before** starting the server. Use a writable workspace outside the source checkout.
+The launcher uses `uv` to prepare a dedicated `.venv-client` and checks the notebook imports including
+`imageio.v3`, `imageio-ffmpeg`, PyTorch, safetensors and IPython. Keep the server venv separate.
 
 ```bash
-set -euo pipefail
-uv venv --no-config .venv-client --python 3.12 --seed --managed-python --allow-existing
-uv pip install --no-config --python .venv-client/bin/python \
-  requests safetensors torch imageio imageio-ffmpeg pillow ipython av==18.0.0
-env -u LD_LIBRARY_PATH .venv-client/bin/python -c 'import torch; from safetensors.torch import load'
+# Change both absolute paths outside the sandbox.
+client="$(cd ../cosmos3-inference-action/scripts && pwd -P)/trtllm-client.sh"
+work=/app/worktrees/action-client
+artifacts=/app/artifacts
+bash "$client" "$work" "$artifacts" &&
+    printf 'bash %q %q %q %q\n' "$client" "$work" "$artifacts" "$work/client.py"
 ```
+
+Save the configuration, helper, Prepare, Run and Inspect cells below together as `$work/client.py`.
+Start the server separately and record its launch time. After the first successful health check,
+run the **printed absolute command once**, even in a fresh shell. Set any custom server URL in that
+invocation. The launcher locates the Action assets and sets the output path to `$artifacts/outputs`.
 
 ```python
 from pathlib import Path
@@ -128,6 +134,7 @@ def submit_action(prompt: str, reference_path: Path, extra_params: dict, output_
     if TRTLLM_API_KEY:
         headers["Authorization"] = f"Bearer {TRTLLM_API_KEY}"
     with reference_path.open("rb") as reference_file:
+        started = time.perf_counter()  # Skill note: time only the synchronous request.
         response = requests.post(
             video_api_url(),
             data=form,
@@ -135,6 +142,7 @@ def submit_action(prompt: str, reference_path: Path, extra_params: dict, output_
             headers=headers,
             timeout=3600,
         )
+        print("POST latency (s):", time.perf_counter() - started)
     if not response.ok:
         raise RuntimeError(f"TensorRT-LLM request failed ({response.status_code}): {response.text}")
     content_type = response.headers.get("content-type", "")
@@ -203,6 +211,25 @@ id_action = id_payload["action"].detach().cpu().numpy()
 print("predicted action shape:", id_action.shape)
 print("first five predicted action rows:")
 print(id_action[:5])
+```
+
+### Record the run
+
+Stop the server even if the request fails. Verify both saved files, including `video`, `action` and
+`frame_rate` in the response and the decoded MP4. Write `result_summary.md` directly in the artifact
+root (`/app/artifacts/result_summary.md` in the evaluation sandbox), alongside `outputs/`.
+Copy the actual expanded serve command with its checkpoint, config, port and guardrail setting
+from the launch record. Shell variables such as `TRTLLM_ROOT` are unavailable as Python names.
+Include the elapsed seconds from launch to the first successful `/health`, the printed POST latency,
+input paths, observed video and action shapes and dtypes, frame rate, MP4 codec, size and frame count,
+wall time, observed GPU memory, output paths and server shutdown status. Omit credentials.
+
+Read the saved summary back and check each fact against the run. If writing it failed, recover the
+measurements from the transcript and saved payload without repeating the request.
+
+```bash
+artifacts=/app/artifacts  # use the same absolute artifact directory as the launcher
+test -s "$artifacts/result_summary.md" && cat "$artifacts/result_summary.md"
 ```
 
 ## Skill notes (not in the source) — install routes (from SKILL.md Variant 5)
@@ -286,6 +313,6 @@ for the source-build attempts.
   `libnvidia-encode-<branch>` from the NVIDIA CUDA apt repository, or copy the two libraries into a directory `ldconfig`
   scans, then run `ldconfig`) and restart the server. Missing: `POST /v1/videos/sync` answers HTTP 500 `Failed to load NVENC
   library` (eval 2026-11-08, two cells); libraries of another driver version: HTTP 400 `cuvidGetDecoderCaps returned error 100`.
-- The client cells import `IPython.display`; the SKILL.md client line adds `ipython` (and `av` for the MP4 check of "Verify
+- The client cells import `IPython.display`; the shared client launcher adds `ipython` (and `av` for the MP4 check of "Verify
   the output") to the notebook's list and creates the client venv with `uv venv --no-config`, so the framework checkout's
   `uv` pin does not apply to it.

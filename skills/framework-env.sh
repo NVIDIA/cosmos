@@ -60,15 +60,26 @@ from pathlib import Path
 
 home = Path(os.environ.get("HF_HOME", Path(os.environ.get("XDG_CACHE_HOME", "~/.cache")) / "huggingface"))
 hub = os.environ.get("HF_HUB_CACHE") or os.environ.get("HUGGINGFACE_HUB_CACHE") or str(home / "hub")
+hub = Path(os.path.expandvars(hub)).expanduser()
 for model in sys.argv[1:]:
     if not model.startswith("Cosmos3-") or "/" in model:
         continue
-    store = Path(os.path.expandvars(hub)).expanduser() / ("models--nvidia--" + model)
+    store = hub / ("models--nvidia--" + model)
     blobs = store / "blobs"
     if (store.is_symlink() or blobs.is_symlink() or
             (blobs.is_dir() and any(p.is_symlink() or not p.is_file() or p.name.endswith(".incomplete")
                                     for p in blobs.iterdir()))):
-        print(tempfile.mkdtemp(prefix=".framework-hub-", dir=Path.cwd()))
+        if os.environ.get("COSMOS_FRAMEWORK_REUSE_PRIVATE_HUB") == "1":
+            # Reuse the cache across shells in this checkout. Keep its lifetime
+            # tied to the workspace, leaving the shared Hub and login untouched.
+            private = Path.cwd() / f".cosmos-framework-hub-{os.geteuid()}"
+            private.mkdir(mode=0o700, exist_ok=True)
+            stat = private.lstat()
+            if private.is_symlink() or stat.st_uid != os.geteuid() or stat.st_mode & 0o077:
+                sys.exit("Expected an owner-only private Framework Hub cache")
+            print(private.resolve())
+        else:
+            print(tempfile.mkdtemp(prefix=".framework-hub-", dir=Path.cwd()))
         break
 PY
         ) || return 1
