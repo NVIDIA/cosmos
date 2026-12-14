@@ -292,5 +292,29 @@ class PluginTool(Tool):
         "disable": Action(Named, StateResult, disable, "Disable a plugin's commands"),
     }
 
+    async def check(self, ctx: Context, settings: Empty) -> dict[str, Any]:
+        """Ready when the selected catalog loads; report its source and plugin names."""
+        try:
+            view = catalog.read(ctx.runtime)
+        except ToolkitError as exc:
+            blocker = {
+                "code": exc.code,
+                "message": str(exc),
+                "next_action": "Check the catalog source and the network, or select a catalog "
+                "with --catalog, COSMOS_CATALOG or catalog in config.yaml",
+            }
+            result: dict[str, Any] = {"capabilities": {}, "blockers": [blocker]}
+            # Not for a refused source, which can carry credentials, or an unreadable config.yaml.
+            if exc.code != "configuration":
+                result["catalog"] = catalog.selected(ctx.runtime)
+            return result
+        return {
+            "capabilities": {},
+            "blockers": [],
+            "catalog": view.source,
+            "cached_at": view.cached_at,
+            "plugins": [entry.name for entry in view.catalog.plugins],
+        }
+
 
 PLUGIN_TOOL = PluginTool()

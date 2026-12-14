@@ -420,6 +420,14 @@ a transport failure can use the saved copy, reported as `cached_at`. HTTP errors
 and invalid indexes are errors rather than silently using an old index. Cache
 entries are specific to the source URL; redirects are checked before following.
 
+`cosmos plugin --check` loads the selected catalog the same way and reports its source as
+`catalog`, with `cached_at` and the plugin names. It is not ready when the catalog cannot be
+loaded, for example before the published copy exists; the blocker gives the error, and
+`catalog` names the source that failed to load. A source refused as neither a path nor an
+HTTPS URL is not repeated, since it can carry credentials. Each plugin action's `--check`
+makes the same check, including the actions that read no catalog, such as `list`, and
+`update`, which reads `--catalog` or else the catalog its plugin was installed from.
+
 For remote installation, the catalog names a Git repository and revision. The
 installer fetches that revision, resolves it to an immutable commit, and checks
 the plugin's manifest digest and metadata against the catalog. It then installs
