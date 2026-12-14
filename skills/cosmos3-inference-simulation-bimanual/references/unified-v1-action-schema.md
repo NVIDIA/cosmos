@@ -150,7 +150,7 @@ the 0.082 m reference.
 The fixed statistics are checked in at:
 
 ```text
-cosmos_framework/data/generator/action/normalizers/global_asinh_v1_backward_anchored_gripper_metric.json
+cosmos_framework/datasets/generator/action/normalizers/global_asinh_v1_backward_anchored_gripper_metric.json
 ```
 
 Its required SHA-256 is
