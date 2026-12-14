@@ -27,10 +27,13 @@ and preprocessing. Fully decode both files before scoring.
 
 ### Score generated videos
 
-Set `PREDICTIONS_DIR` to the inference output directory, `GT_DIR` to the
-aligned target directory, and `EVAL_OUTPUT` to a new directory. For prediction
-layout `<group>/<key>/<output_index>/vision.mp4`, place the target at
-`$GT_DIR/<key>.mp4`.
+Set `PREDICTIONS_DIR` to the directory passed to inference with `-o`, `GT_DIR`
+to the aligned target directory, and `EVAL_OUTPUT` to a new directory.
+For example, if the native run writes `$PREDICTIONS_DIR/selected/sample/vision.mp4`,
+place the aligned RGB target at `$GT_DIR/sample.mp4`. Keep the generated files
+and `sample_args.json` in place. The scorer also accepts numbered outputs such
+as `selected/sample/0/vision.mp4` and `selected/sample/1/vision.mp4` and scores
+each separately against the same target.
 
 ```bash
 : "${PREDICTIONS_DIR:?set the generated inference output directory}"

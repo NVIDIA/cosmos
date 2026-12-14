@@ -28,3 +28,12 @@ canvas.
 For comparisons, use model-native RGB and hold source intervals, modality,
 caption, seed, preprocessing, sampler and history settings fixed. Keep the
 selected checkpoint and native request metadata with each result.
+
+## Score a native output
+
+For the example2 depth walkthrough, pass `$SIM_TRANSFER_OUTPUT/generated/depth`
+as `--predictions-dir` to the [Framework vision scorer](https://github.com/NVIDIA/cosmos-framework/blob/main/docs/evaluation.md#scoring-pre-generated-videos).
+It pairs `example2_depth/vision.mp4` with `<gt-dir>/example2_depth.mp4` directly.
+Prepare the target from time-aligned RGB using the same crop and resolution
+as the prediction (832 × 480, 121 frames at 30 FPS). Numbered outputs such as
+`example2_depth/0/vision.mp4` use the same target and keep separate scores.
