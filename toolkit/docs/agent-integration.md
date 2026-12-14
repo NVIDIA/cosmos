@@ -92,8 +92,10 @@ Readiness returns `tool`, `ready`, `versions`, `capabilities` and `blockers`.
 Each blocker identifies a code, message and next action. The plugin's `check`
 implementation owns endpoint, model, media and dependency checks; core does not
 invent these from arbitrary settings. Capability values and their provenance
-belong in the hook result; core reports no guessed model limits. Help, check and
-probe write no jobs or call traces. Check must not send inference; probe may.
+belong in the hook result; core reports no guessed model limits. A tool with
+several actions is not ready, and runs no probe, when `capabilities[action]` is
+false for every action its check covers. Help, check and probe write no jobs or
+call traces. Check must not send inference; probe may.
 
 The built-in `vlm` and `generate` checks report the status of the configured functions, with
 no discovery: they read the endpoint's `/v1/models` and nothing else. For each function they

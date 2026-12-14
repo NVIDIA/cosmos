@@ -315,6 +315,8 @@ def test_generate_check_with_one_binding_for_every_action(invoke, monkeypatch):
     monkeypatch.setenv("COSMOS_GENERATE_ENDPOINT", "http://h:8001")
     code, result = check(invoke, "generate", "--check")
     assert code == 3 and set(result["capabilities"].values()) == {False}
+    # Only the binding's own blocker: the check does not add that no action can run.
+    assert len(result["blockers"]) == 1
 
 
 def test_check_applies_the_backend_rule_of_the_call(invoke, monkeypatch, tmp_path):
@@ -385,6 +387,8 @@ def test_generate_check_reports_configured_actions(invoke, monkeypatch, runtime)
     cosmos3_edit = video | {"backend": "openai.images.edits"}
     runtime.save(Config(settings={"generate": {"actions": {"image-edit": cosmos3_edit}}}))
     code, result = check(invoke, "generate", "--check")
+    messages = [b["message"] for b in result["blockers"]]
+    assert messages == ["No generate action can run with the model or backend its settings name"]
     assert (code, result["capabilities"]) == (3, {"image-edit": False})
     # Checking that action alone says it cannot run, as the call would.
     code, result = check(invoke, "generate", "image-edit", "--check")
@@ -404,6 +408,7 @@ def test_generate_check_reports_configured_actions(invoke, monkeypatch, runtime)
     code, result = check(invoke, "generate", "--check")
     # Only image-edit is configured, and Cosmos3 does not edit images.
     assert (code, list(result["functions"])) == (3, ["image-edit"])
+    assert result["capabilities"] == {"image-edit": False}
     # An endpoint set for the whole tool counts even when it is not a valid one.
     runtime.save(Config(settings={"generate": {"endpoint": ""} | own}))
     code, result = check(invoke, "generate", "--check")
@@ -449,6 +454,31 @@ def test_a_plugin_check_keeps_its_own_capability_values(runtime):
 
     result = asyncio.run(readiness.check(runtime, Export(), action="export"))
     assert (result["ready"], result["capabilities"]) == (True, {"export": None})
+
+
+def test_a_tool_check_runs_no_probe_when_no_action_can_run(runtime):
+    probes = []
+
+    async def run(ctx, inputs, settings):
+        raise NotImplementedError
+
+    class Pair(Tool):
+        name = "pair"
+        summary = "Pair"
+        actions = {
+            "one": Action(Empty, Empty, run, "One"),
+            "two": Action(Empty, Empty, run, "Two"),
+        }
+
+        async def check(self, ctx, settings):
+            return {"capabilities": {"one": False, "two": False}, "blockers": []}
+
+        async def probe(self, ctx, settings):
+            probes.append(settings)
+            return {}
+
+    result = asyncio.run(readiness.check(runtime, Pair(), probe=True))
+    assert (result["ready"], probes) == (False, [])
 
 
 def test_cosmos3_image_edit_refused_before_sending(invoke, monkeypatch, tmp_path):
