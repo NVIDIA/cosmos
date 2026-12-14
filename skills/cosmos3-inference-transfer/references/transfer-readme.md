@@ -2,7 +2,7 @@
 
 > **Skill note (not in the source):** this file is the cookbook README `README.md` (retired into this skill from `.agents/skills/cookbooks/cosmos3/generator/transfer/README.md`, cosmos-framework `main` bbd4a67) adapted for execution from the installed skill. Local asset paths and links point to their current owners.
 
-For Nano/Super static FP8 checkpoints, see the [quantization cookbook](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-quantization/SKILL.md)
+For Nano/Super static FP8 checkpoints, see the [quantization cookbook](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-quantization/SKILL.md)
 and the **Quantized Checkpoints** section in the vLLM-Omni notebooks.
 
 Cosmos3 video **transfer** examples — **Nano** (single GPU) and **Super** (multi-GPU, 32B) — on
@@ -24,7 +24,7 @@ accept multiple unweighted controls. Diffusers also accepts multiple
 precomputed controls without per-hint weights.
 
 Environment setup is centralized in the shared
-[Cosmos3 cookbooks environment setup](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md) guide.
+[Cosmos3 cookbooks environment setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md) guide.
 
 ## Transfer Definition
 
@@ -60,7 +60,7 @@ entirely by `--checkpoint-path`.
 
 ### Quickstart — Single-control transfer
 
-Set up the environment: [Cosmos Framework setup](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md#cosmos-framework).
+Set up the environment: [Cosmos Framework setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#cosmos-framework).
 Run the commands below inside the **cosmos container** (e.g. `pytorch:25.09-py3`) — the same
 environment used to install the venv and run the notebook. The commands mirror the notebook
 exactly: `cd` into the framework repo first, then invoke the venv's Python or torchrun
@@ -143,7 +143,7 @@ Outputs land under `outputs/notebooks/<model>/transfer_<control>/vision.mp4`.
 
 ### Quickstart
 
-Set up the environment: [Diffusers setup](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md#diffusers). Transfer is
+Set up the environment: [Diffusers setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#diffusers). Transfer is
 reachable only through the modular pipeline, which takes precomputed control videos as
 `control_videos={hint: frames}`:
 
@@ -200,7 +200,7 @@ reuses the previews from [`preview_helpers.py`](../scripts/preview_helpers.py), 
 ### Quickstart
 
 Set up and launch Nano or Super as described in the shared
-[TensorRT-LLM setup](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md#tensorrt-llm-generator). TensorRT-LLM
+[TensorRT-LLM setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#tensorrt-llm-generator). TensorRT-LLM
 accepts a raw source video as multipart `video_reference` when edge or blur will
 be computed on the server. The checked-in assets are already precomputed
 controls, so this example base64-encodes the control inside its hint and does
@@ -291,7 +291,7 @@ vLLM-Omni accepts multiple control hints in one request, but does not support
 the per-hint `weight` field available in Cosmos Framework.
 
 Set up the environment and start the server:
-[vLLM-Omni setup](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md#vllm-omni). Transfer controls are available from
+[vLLM-Omni setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#vllm-omni). Transfer controls are available from
 vLLM-Omni `main` and the released `vllm/vllm-omni:cosmos3` container. Check the current
 [Cosmos3-Nano recipe](https://github.com/vllm-project/vllm-omni/blob/main/recipes/cosmos3/Cosmos3-Nano.md)
 before selecting an image. For Docker, run the command from the cookbook root (`.agents/skills`) so

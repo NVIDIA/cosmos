@@ -18,8 +18,8 @@ The default is seven-camera RGB + LiDAR, **297 frames at 30 FPS, 720p**, with fi
 
 ## 1. Environment
 
-Install Framework using [setup](https://github.com/NVIDIA/cosmos-framework/blob/main/docs/setup.md) and the
-[Sim-Auto inference guide](https://github.com/NVIDIA/cosmos-framework/blob/main/docs/inference_sim_auto.md).
+Install Framework using [setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/docs/setup.md) and the
+[Sim-Auto inference guide](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/docs/inference_sim_auto.md).
 Select that environment as the Jupyter kernel (or set `COSMOS_AUTO_PYTHON` to its Python).
 The kernel needs `huggingface_hub`, `numpy`, `safetensors`, `IPython`, and `matplotlib`;
 install FFmpeg/FFprobe on PATH. Use Linux and sufficient NVIDIA GPU memory.

@@ -4,7 +4,7 @@ description: >
   Run inference with the released Cosmos3-Nano-Sim-Transfer checkpoint: one spatial control video (edge, blur, depth
   or segmentation) plus a caption in, a 480p RGB video out, on Cosmos Framework (cosmos_framework.scripts.inference,
   eager or with torch.compile and CUDA Graphs), a vLLM-Omni server or an SGLang server. Covers Hugging Face example2
-  and the 600-frame example1 long rollout. Use when the user asks "run Sim-Transfer inference", "generate a video from
+  and the 597-frame example1 long rollout. Use when the user asks "run Sim-Transfer inference", "generate a video from
   a depth, edge, blur or segmentation control with Cosmos3-Nano-Sim-Transfer", "run the Sim-Transfer long rollout",
   "serve Sim-Transfer with vLLM-Omni or SGLang" or "make Sim-Transfer inference faster". Not for training,
   distillation or inference from a checkpoint you trained (use cosmos3-post-train-simulation-transfer), not for
@@ -35,16 +35,16 @@ of recipe terms are in [`references/overview.md`](references/overview.md).
 
 ## Paths
 
-From the directory containing this `SKILL.md`, export the skill path before switching working directories. Native inference also needs a separate [Cosmos Framework checkout](https://github.com/NVIDIA/cosmos-framework). In the evaluation sandbox the skill is under `/app/cosmos/skills/`; use `/app/repo` for the Framework runtime.
+From the directory containing this `SKILL.md`, export the skill path before switching working directories. Native inference also needs a separate [Cosmos Framework checkout](https://github.com/NVIDIA/cosmos-framework). For native Framework inference, use `COSMOS_FRAMEWORK_ROOT=/app/worktrees/repo` in the evaluation sandbox. Elsewhere choose an absolute path at least three directories deep after symlink resolution. The validated Framework revision indexes `parents[7]` when importing LiDAR support.
 
 ```bash
 export SKILL_DIR="$(pwd -P)"
 export SIM_TRANSFER_SKILL="$SKILL_DIR"
-export FRAMEWORK_DIR="${COSMOS_FRAMEWORK_ROOT:-${FRAMEWORK_DIR:-$HOME/cosmos-framework}}"
+export FRAMEWORK_DIR="${COSMOS_FRAMEWORK_ROOT:-${FRAMEWORK_DIR:-$HOME/worktrees/cosmos-framework}}"
 export COSMOS_FRAMEWORK_ROOT="$FRAMEWORK_DIR"
 ```
 
-If the native runtime is missing, clone it with `git clone https://github.com/NVIDIA/cosmos-framework.git "$FRAMEWORK_DIR"`.
+Keep the native setup and inference in one Bash shell. The [Framework helper](../framework-env.sh) checks out the validated revision, enters its root and tests the inference import with the installed Python after `uv sync`.
 
 - Native inference uses the skill's `assets/sample_args.json` defaults and `scripts/prepare_hf_sample.py` to prepare inputs. It writes requests under `$SIM_TRANSFER_OUTPUT/requests` and results under `$SIM_TRANSFER_OUTPUT/generated` (`SIM_TRANSFER_LONG_OUTPUT` for example1).
 - Served inference uses [vLLM-Omni](references/vllm-omni.md) or [SGLang](references/sglang.md). Both download example2 into a writable output directory. Set `COSMOS3_OUTPUT_DIR` (vLLM-Omni) or `TRANSFER_OUTPUT_DIR` (SGLang) to an absolute path shared by the client and the server. Each server command below mounts that directory at its host path for the request's control videos.
@@ -63,7 +63,7 @@ NVIDIA GPU from Ampere or later and a compatible driver." The sources give no GP
 
 ## Prerequisites
 
-Framework checkout and environment: [cosmos3-setup/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-setup/SKILL.md). Sim-Transfer adds the following; the served variants
+Framework checkout and environment: [cosmos3-setup/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-setup/SKILL.md). Sim-Transfer adds the following; the served variants
 state their own prerequisites in their sections.
 
 - [Sim-Transfer setup](references/setup.md): defines `FRAMEWORK_DIR` and `SIM_TRANSFER_SKILL`, installs the matched
@@ -123,7 +123,9 @@ contains its selected weights and needs no EMA flag. Its `config.json` already
 selects BF16 K/V cache storage (`kv_cache_dtype: null`) and one latent per
 autoregressive step (`teacher_forcing_frames_per_chunk: 1`).
 
-> **Skill note (not in the source):** the Stage 3 DCP route that followed here in the source (a checkpoint from your own training run) is the section [Run inference from your trained checkpoint](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-transfer/SKILL.md#run-inference-from-your-trained-checkpoint) of the Sim-Transfer post-training skill. Its block reads variables of the training shell and replaces only the checkpoint argument array above.
+> **Skill note (not in the source):** the source also downloaded the Nano text tokenizer (`nvidia/Cosmos3-Nano` revision `e59a53c2…`, `text_tokenizer/`) and the Wan2.2 VAE (`Wan-AI/Wan2.2-TI2V-5B` revision `921dbaf3…`, `Wan2.2_VAE.pth`) and passed them with `--experiment-overrides` (`SIM_TRANSFER_RESOURCE_OVERRIDES`). Cosmos Framework at the revision this skill pins rejects those overrides ("The supplied model configuration differs from the selected checkpoint. Only resolution and precision may differ") and loads the tokenizer and VAE from the release directory itself, so this skill drops both downloads and the overrides from every command.
+
+> **Skill note (not in the source):** the Stage 3 DCP route that followed here in the source (a checkpoint from your own training run) is the section [Run inference from your trained checkpoint](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-transfer/SKILL.md#run-inference-from-your-trained-checkpoint) of the Sim-Transfer post-training skill. Its block reads variables of the training shell and replaces only the checkpoint argument array above.
 
 The post-training link above is for background only. **Use the [local Stage 3
 checkpoint setup](references/trained-checkpoint.md) for inference.** It defines
@@ -163,7 +165,8 @@ caption your own RGB clips, follow [caption preparation](references/caption-guid
 
 ```bash
 # Skill note (not in the source): the defaults file is now in the assets folder of this skill. The source passed --defaults-file "$SIM_TRANSFER_SKILL/inference/assets/sample_args.json".
-python -m cosmos_framework.scripts.inference \
+cd "$FRAMEWORK_DIR" || exit 1
+.venv/bin/python -m cosmos_framework.scripts.inference \
   -i "$SIM_TRANSFER_OUTPUT/requests/depth.json" \
   -o "$SIM_TRANSFER_OUTPUT/generated/depth" \
   "${SIM_TRANSFER_CHECKPOINT_ARGS[@]}" \
@@ -250,7 +253,7 @@ only for long-rollout inference with depth or segmentation. Its controls contain
 The preparation step extracts the `prompt` string from its upsampled JSON
 envelope and writes two requests. It creates no training-input row.
 
-Use the checkpoint and resource arrays above. Keep a separate destination so
+Use the checkpoint array above. Keep a separate destination so
 the example2 workflow remains available:
 
 ```bash
@@ -277,11 +280,12 @@ for modality in depth seg; do
 done
 ```
 
-The requests use a 601-frame processing window with `max_frames: 600`. The
-causal wrapper repeats the final control frame once for the VAE's `4n+1`
-encoder input, then limits generated frames, control panels and streamed chunks
-to the original 600-frame length. The output is 600 frames at 30 FPS and
+The requests set `num_frames`, `num_video_frames_per_chunk` and `max_frames`
+to 597, the longest `4n+1` frame count within the 600-frame controls, so the
+last three source frames are not used. The output is 597 frames at 30 FPS and
 640 × 640, with a 30-latent history window and three sink entries.
+
+> **Skill note (not in the source):** the source used a 601-frame processing window with `max_frames: 600`; its causal wrapper repeated the final control frame once for the VAE's `4n+1` encoder input and kept all 600 frames. Cosmos Framework at the revision this skill pins requires the decoded frame count itself to be `4n+1` and stops on 600 frames with "num_frames must round-trip through the video tokenizer's frame geometry" before generating, so this skill's preparation script writes 597.
 
 ## vLLM-Omni
 
@@ -394,7 +398,7 @@ Sim-Transfer checks the sources give:
   boundaries for edge, layout and motion for blur, depth structure for depth, and region layout for segmentation."
   "Check temporal consistency and framing across the rollout."
 - Expected native RGB, [`references/output.md`](references/output.md): `example2` "832 × 480, 121 frames at 30 FPS",
-  `example1` long rollout "640 × 640, all 600 frames at 30 FPS"; "a successful generation has `status: success`".
+  `example1` long rollout "640 × 640, 597 frames at 30 FPS"; "a successful generation has `status: success`".
 - vLLM-Omni, section 6 of `references/vllm-omni.md`: "Decode each generated video completely and check its frame
   count, FPS, and canvas."
 - SGLang, `references/sglang.md`: "Each request uses **121 frames, 832 × 480, 30 FPS, and seed 2025**." Check each
@@ -406,13 +410,13 @@ Start with [`references/troubleshooting.md`](references/troubleshooting.md): the
 runtime, media and data, inference), the failure table and what to include in a support request.
 [`references/environment.md`](references/environment.md) has the environment diagnostics and their failure table. For
 CUDA, import, container and server failures that are not specific to this model, use
-[cosmos3-env-troubleshoot/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-env-troubleshoot/SKILL.md). Training-state symptoms are in the
-[troubleshooting reference of the Sim-Transfer post-training skill](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-transfer/references/troubleshooting.md#training-state).
+[cosmos3-env-troubleshoot/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-env-troubleshoot/SKILL.md). Training-state symptoms are in the
+[troubleshooting reference of the Sim-Transfer post-training skill](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-transfer/references/troubleshooting.md#training-state).
 
 ## Adapt the model
 
 To train or distill your own Sim-Transfer checkpoint and run inference from it, use the
-[Sim-Transfer post-training skill](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-transfer/SKILL.md).
+[Sim-Transfer post-training skill](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-transfer/SKILL.md).
 
 ## Reference files
 
@@ -441,7 +445,7 @@ The reference list of the source skill, carried over:
 
 - [Framework environment setup](references/setup.md)
 - [Hugging Face examples](references/hf-sample.md)
-- [Training method and checkpoint stages](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-transfer/references/canonical-recipe.md)
+- [Training method and checkpoint stages](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-transfer/references/canonical-recipe.md)
 - [Prompt guide](references/prompt-guide.md)
 - [Caption preparation and review](references/caption-guide.md)
 - [Output files](references/output.md)
@@ -455,8 +459,8 @@ The reference list of the source skill, carried over:
 | [../cosmos3-inference-simulation/SKILL.md](../cosmos3-inference-simulation/SKILL.md)           | Entry skill of the Simulation row: model chooser, shared prerequisites, validation checklist         |
 | [../cosmos3-inference-simulation-auto/SKILL.md](../cosmos3-inference-simulation-auto/SKILL.md)      | Transfer-Auto and Sim-Auto inference                                                                 |
 | [../cosmos3-inference-simulation-bimanual/SKILL.md](../cosmos3-inference-simulation-bimanual/SKILL.md)  | Sim-Bimanual inference                                                                               |
-| [cosmos3-post-train-simulation-transfer/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-transfer/SKILL.md) | The Sim-Transfer post-training skill: training, distillation, inference from your trained checkpoint |
-| [cosmos3-setup/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-setup/SKILL.md)                          | Framework checkout and environment                                                                   |
-| [cosmos3-env-troubleshoot/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-env-troubleshoot/SKILL.md)               | CUDA, import, container and server failures                                                          |
-| [cosmos3-inference/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-inference/SKILL.md)                      | Framework-native inference reference (arguments of `cosmos_framework.scripts.inference`)             |
+| [cosmos3-post-train-simulation-transfer/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-transfer/SKILL.md) | The Sim-Transfer post-training skill: training, distillation, inference from your trained checkpoint |
+| [cosmos3-setup/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-setup/SKILL.md)                          | Framework checkout and environment                                                                   |
+| [cosmos3-env-troubleshoot/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-env-troubleshoot/SKILL.md)               | CUDA, import, container and server failures                                                          |
+| [cosmos3-inference/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-inference/SKILL.md)                      | Framework-native inference reference (arguments of `cosmos_framework.scripts.inference`)             |
 | [../cosmos3-inference-transfer/SKILL.md](../cosmos3-inference-transfer/SKILL.md)             | Control-to-video transfer with Cosmos3-Nano or Cosmos3-Super                                         |

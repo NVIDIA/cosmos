@@ -260,23 +260,22 @@ print("checkpoint path:", os.environ["COSMOS3_CHECKPOINT_PATH"])
 
 ## 3. Clone or Reuse Cosmos Framework
 
+For single-GPU AV runs, [the launcher](../../run-framework.sh) performs §§ 3–4. Run the following once, then continue at § 5. If you change shells, restore the paths from § 2 and pass the absolute input and output paths from § 6 directly. The remaining manual setup cells also support the non-AV recipes.
+
+```bash
+bash "$SKILL_DIR/../run-framework.sh" setup "$COSMOS3_REPO"
+```
+
 This cell clones the runtime into `$COSMOS3_REPO` if it is missing. The default clone URL uses HTTPS so users do not need to configure an SSH key unless their access requires it.
+
+Set `SKILL_DIR` as in [the skill](../SKILL.md). In the sandbox, use `COSMOS_FRAMEWORK_ROOT=/app/worktrees/repo`.
+Run this step and the install cell in one Bash shell. The [helper](../../framework-env.sh)
+checks the physical path depth and refuses to change an existing checkout at another revision.
+Keep any private `HF_HUB_CACHE` selected by the import preflight for inference.
 
 ```bash
 set -euo pipefail
-
-mkdir -p "$(dirname "$COSMOS3_REPO")"
-
-if [ -d "$COSMOS3_REPO/.git" ]; then
-  echo "Using existing framework checkout: $COSMOS3_REPO"
-else
-  echo "Cloning $COSMOS3_GIT_URL into $COSMOS3_REPO"
-  git clone "$COSMOS3_GIT_URL" "$COSMOS3_REPO"
-fi
-
-cd "$COSMOS3_REPO"
-git status --short --branch
-git remote -v
+source "$SKILL_DIR/../framework-env.sh" checkout
 ```
 
 ## 4. Install Cosmos Framework Dependencies
@@ -314,6 +313,7 @@ fi
 export GIT_LFS_SKIP_SMUDGE=1
 cd "$COSMOS3_REPO"
 uv sync --all-extras --group="$COSMOS3_UV_GROUP"
+source "$SKILL_DIR/../framework-env.sh" preflight "${COSMOS3_CHECKPOINT_PATH:-Cosmos3-Nano}"
 ```
 
 ## 5. Verify GPU and Python Environment
@@ -363,8 +363,8 @@ if str(COSMOS3_REPO) not in sys.path:
     sys.path.insert(0, str(COSMOS3_REPO))
 
 from cosmos_framework.data.generator.action.action_normalization import denormalize_action
-from cosmos_framework.data.generator.action.utils.pose_utils import pose_abs_to_rel, pose_rel_to_abs
-from cosmos_framework.tools.visualize.video import save_img_or_video
+from cosmos_framework.datasets.generator.action.utils.pose_utils import pose_abs_to_rel, pose_rel_to_abs
+from cosmos_framework.inference.postprocessing.media import save_img_or_video
 
 # frustum: apex + image-rectangle corners (camera +Z forward), and their edges
 _FRUSTUM = np.array([[0, 0, 0], [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]], float)
@@ -518,7 +518,7 @@ The action input is prepared in a JSON file, which can be converted from camera 
 ```python
 if str(COSMOS3_REPO) not in sys.path:
     sys.path.insert(0, str(COSMOS3_REPO))
-from cosmos_framework.data.generator.action.utils.pose_utils import pose_abs_to_rel
+from cosmos_framework.datasets.generator.action.utils.pose_utils import pose_abs_to_rel
 
 poses_abs = np.array([...]) # [T, 4, 4], camera-to-world transformation in opencv convention, unit in meter
 poses_rel = pose_abs_to_rel(
@@ -589,7 +589,7 @@ from mpl_toolkits.mplot3d.art3d import Line3DCollection
 # path before importing `cosmos_framework`.
 if str(COSMOS3_REPO) not in sys.path:
     sys.path.insert(0, str(COSMOS3_REPO))
-from cosmos_framework.data.generator.action.utils.pose_utils import pose_rel_to_abs
+from cosmos_framework.datasets.generator.action.utils.pose_utils import pose_rel_to_abs
 
 # frustum: apex + image-rectangle corners (camera +Z forward), and their edges
 _FRUSTUM = np.array([[0, 0, 0], [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]], float)
@@ -686,11 +686,8 @@ Runs `Cosmos3-Nano` on every line of the AV spec. Each run writes its video to:
 ```bash
 set -euo pipefail
 
-cd "$COSMOS3_REPO"
-echo "checkpoint path: $COSMOS3_CHECKPOINT_PATH"
-CUDA_VISIBLE_DEVICES="$CUDA_VISIBLE_DEVICES" \
-MASTER_ADDR="$COSMOS3_MASTER_ADDR" MASTER_PORT="$COSMOS3_NANO_TEXT_MASTER_PORT" RANK=0 WORLD_SIZE=1 LOCAL_RANK=0 \
-.venv/bin/python -m cosmos_framework.scripts.inference \
+# The launcher repeats preflight in this process and keeps the selected Hub cache through inference.
+bash "$SKILL_DIR/../run-framework.sh" av "$COSMOS3_REPO" \
   --parallelism-preset=latency \
   -i "$COSMOS3_AV_FD_INPUT" \
   -o "$COSMOS3_AV_FD_OUTPUT" \
@@ -727,7 +724,7 @@ The action input is prepared in a JSON file, which can be converted from camera 
 ```python
 if str(COSMOS3_REPO) not in sys.path:
     sys.path.insert(0, str(COSMOS3_REPO))
-from cosmos_framework.data.generator.action.utils.pose_utils import pose_abs_to_rel
+from cosmos_framework.datasets.generator.action.utils.pose_utils import pose_abs_to_rel
 
 poses_abs = np.array([...]) # [T, 4, 4], camera-to-world transformation in opencv convention, unit in meter
 poses_rel = pose_abs_to_rel(

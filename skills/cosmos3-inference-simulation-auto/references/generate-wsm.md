@@ -192,7 +192,7 @@ is not the expected sidecar format. The example exporter uses one outer chunk co
 first window (end frame exclusive), with timestamped text inside. It writes interval-specific
 copies under `OUTPUT_ROOT/captions`; keep the originals in `CAPTION_ROOT` separately.
 For training, captions must describe your actual recorded RGB targets; see the
-[training caption policy](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-auto/references/data-contract.md#training-captions).
+[training caption policy](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-auto/references/data-contract.md#training-captions).
 
 ```python
 sampling = {

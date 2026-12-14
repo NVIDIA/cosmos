@@ -146,7 +146,7 @@ the joint inference command from the notebook:
 ```python
 from pathlib import Path
 from cosmos_framework.inference.lidar_transfer import load_lidar_transfer_control
-from cosmos_framework.model.generator.tokenizers.lidar.range_projection import V1_TRANSFER_RANGE_PROJECTION
+from cosmos_framework.data.tokenizer.lidar.range_projection import V1_TRANSFER_RANGE_PROJECTION
 frames, _ = load_lidar_transfer_control(
     Path("outputs/lidar/controls/synthetic_drive/lidar_control.safetensors"),
     max_frames=67, range_projection=V1_TRANSFER_RANGE_PROJECTION,

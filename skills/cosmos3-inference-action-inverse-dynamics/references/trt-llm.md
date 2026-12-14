@@ -10,7 +10,14 @@ Recover an autonomous-driving action trajectory from the checked-in observation 
 
 ## Start the TensorRT-LLM server
 
-Follow the shared [TensorRT-LLM setup](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md#tensorrt-llm-generator), then run this
+For **Edge-FP8** use the one-GPU Docker block in
+[Generate Media § 2](../../cosmos3-inference-generate-media/references/trt-llm.md).
+It probes MPI and waits for `/health` on an assigned loopback port.
+Keep `COSMOS3_TRTLLM_BASE_URL` from the launcher or restore it from the run’s
+`url` file. Use the block’s `stop` command after the request, including on failure.
+The following native launch is for Nano.
+
+Follow the shared [TensorRT-LLM setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#tensorrt-llm-generator), then run this
 from the TensorRT-LLM checkout. This notebook is a client; keep the server in a separate terminal.
 
 ```bash
@@ -22,11 +29,26 @@ trtllm-serve nvidia/Cosmos3-Nano \
 
 > **Edge and Edge-FP8** (skill note, not in the source; verified on `nvcr.io/nvidia/tensorrt-llm/release:1.4.0rc4`, one RTX PRO 6000 Blackwell): the same request runs against `nvidia/Cosmos3-Edge-FP8` with no client change. Start that server with the Docker block in `../../cosmos3-inference-generate-media/references/trt-llm.md` (Cosmos3-Edge-FP8 subsection: the `cosmos3-edge-fp8-1gpu.yaml` that turns torch.compile off, and `TRTLLM_DISABLE_COSMOS3_GUARDRAILS=1`), then run this notebook's cells unchanged. Result: HTTP 200 in about 5 s on a warm server, with `video` (61, 480, 832, 3) uint8 and `action` (60, 9) float32. For BF16, serve `nvidia/Cosmos3-Edge` instead (that subsection's Edge text needs no YAML override); it returned the same shapes, and its predicted `action` differed from the FP8 one by 0.0007 on average. Only the `av` domain and the bundled clip were run, and the predicted trajectory was checked for shape and finite values, not scored against ground truth.
 
-Install client-side decoding dependencies in this notebook kernel if needed:
+### Client dependencies
+
+From this skill’s directory, run the [client launcher](../../cosmos3-inference-action/scripts/trtllm-client.sh)
+without a client file **before** starting the server. Use a writable workspace outside the source checkout.
+The launcher uses `uv` to prepare a dedicated `.venv-client` and checks the notebook imports including
+`imageio.v3`, `imageio-ffmpeg`, PyTorch, safetensors and IPython. Keep the server venv separate.
 
 ```bash
-pip install requests safetensors torch imageio imageio-ffmpeg pillow
+# Change both absolute paths outside the sandbox.
+client="$(cd ../cosmos3-inference-action/scripts && pwd -P)/trtllm-client.sh"
+work=/app/worktrees/action-client
+artifacts=/app/artifacts
+bash "$client" "$work" "$artifacts" &&
+    printf 'bash %q %q %q %q\n' "$client" "$work" "$artifacts" "$work/client.py"
 ```
+
+Save the configuration, helper, Prepare, Run and Inspect cells below together as `$work/client.py`.
+Start the server separately and record its launch time. After the first successful health check,
+run the **printed absolute command once**, even in a fresh shell. Set any custom server URL in that
+invocation. The launcher locates the Action assets and sets the output path to `$artifacts/outputs`.
 
 ```python
 from pathlib import Path
@@ -112,6 +134,7 @@ def submit_action(prompt: str, reference_path: Path, extra_params: dict, output_
     if TRTLLM_API_KEY:
         headers["Authorization"] = f"Bearer {TRTLLM_API_KEY}"
     with reference_path.open("rb") as reference_file:
+        started = time.perf_counter()  # Skill note: time only the synchronous request.
         response = requests.post(
             video_api_url(),
             data=form,
@@ -119,6 +142,7 @@ def submit_action(prompt: str, reference_path: Path, extra_params: dict, output_
             headers=headers,
             timeout=3600,
         )
+        print("POST latency (s):", time.perf_counter() - started)
     if not response.ok:
         raise RuntimeError(f"TensorRT-LLM request failed ({response.status_code}): {response.text}")
     content_type = response.headers.get("content-type", "")
@@ -189,11 +213,30 @@ print("first five predicted action rows:")
 print(id_action[:5])
 ```
 
+### Record the run
+
+Stop the server even if the request fails. Verify both saved files, including `video`, `action` and
+`frame_rate` in the response and the decoded MP4. Write `result_summary.md` directly in the artifact
+root (`/app/artifacts/result_summary.md` in the evaluation sandbox), alongside `outputs/`.
+Copy the actual expanded serve command with its checkpoint, config, port and guardrail setting
+from the launch record. Shell variables such as `TRTLLM_ROOT` are unavailable as Python names.
+Include the elapsed seconds from launch to the first successful `/health`, the printed POST latency,
+input paths, observed video and action shapes and dtypes, frame rate, MP4 codec, size and frame count,
+wall time, observed GPU memory, output paths and server shutdown status. Omit credentials.
+
+Read the saved summary back and check each fact against the run. If writing it failed, recover the
+measurements from the transcript and saved payload without repeating the request.
+
+```bash
+artifacts=/app/artifacts  # use the same absolute artifact directory as the launcher
+test -s "$artifacts/result_summary.md" && cat "$artifacts/result_summary.md"
+```
+
 ## Skill notes (not in the source) — install routes (from SKILL.md Variant 5)
 
 ### 1. "Follow the shared TensorRT-LLM setup": the setup guide's source build, quoted
 
-The setup guide ([cookbooks/cosmos3/README.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md), "TensorRT-LLM Generator" — in the framework checkout:
+The setup guide ([cookbooks/cosmos3/README.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md), "TensorRT-LLM Generator" — in the framework checkout:
 `.agents/skills/cookbooks/cosmos3/README.md`): "Install TensorRT-LLM following its upstream documentation. To build
 TensorRT-LLM from source, follow NVIDIA's Build from Source guide. This is the right path when you need a checkout that
 contains a recent Cosmos3 VisualGen change before it is available in your installed package or release image."
@@ -270,6 +313,6 @@ for the source-build attempts.
   `libnvidia-encode-<branch>` from the NVIDIA CUDA apt repository, or copy the two libraries into a directory `ldconfig`
   scans, then run `ldconfig`) and restart the server. Missing: `POST /v1/videos/sync` answers HTTP 500 `Failed to load NVENC
   library` (eval 2026-11-08, two cells); libraries of another driver version: HTTP 400 `cuvidGetDecoderCaps returned error 100`.
-- The client cells import `IPython.display`; the SKILL.md client line adds `ipython` (and `av` for the MP4 check of "Verify
+- The client cells import `IPython.display`; the shared client launcher adds `ipython` (and `av` for the MP4 check of "Verify
   the output") to the notebook's list and creates the client venv with `uv venv --no-config`, so the framework checkout's
   `uv` pin does not apply to it.

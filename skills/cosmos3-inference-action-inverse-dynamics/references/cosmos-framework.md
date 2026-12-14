@@ -46,6 +46,9 @@ export HF_TOKEN=<your_token>
 
 ## 2. Configure Paths
 
+For the AV eval, export `COSMOS3_OUTPUT_ROOT=/app/artifacts/outputs` **before** configuring paths. Keep the notebook’s `action_inverse_dynamics_av_custom/av_inverse_0/` subdirectories. After generation run `python3 "$SKILL_DIR/scripts/verify_av.py" framework /app/artifacts/outputs` to verify the staged `sample_outputs.json` and its finite 60 × 9 trajectory.
+
+
 First export the skill and Framework paths from SKILL.md. The Framework runtime can live anywhere.
 
 You can override the important knobs before running the next cell:
@@ -262,23 +265,22 @@ print("checkpoint path:", os.environ["COSMOS3_CHECKPOINT_PATH"])
 
 ## 3. Clone or Reuse Cosmos Framework
 
+For single-GPU AV runs, [the launcher](../../run-framework.sh) performs §§ 3–4. Run the following once, then continue at § 5. If you change shells, restore the paths from § 2 and pass the absolute input and output paths from § 6 directly. The remaining manual setup cells also support the non-AV recipes.
+
+```bash
+bash "$SKILL_DIR/../run-framework.sh" setup "$COSMOS3_REPO"
+```
+
 This cell clones the runtime into `$COSMOS3_REPO` if it is missing. The default clone URL uses HTTPS so users do not need to configure an SSH key unless their access requires it.
+
+Set `SKILL_DIR` as in [the skill](../SKILL.md). In the sandbox, use `COSMOS_FRAMEWORK_ROOT=/app/worktrees/repo`.
+Run this step and the install cell in one Bash shell. The [helper](../../framework-env.sh)
+checks the physical path depth and refuses to change an existing checkout at another revision.
+Keep any private `HF_HUB_CACHE` selected by the import preflight for inference.
 
 ```bash
 set -euo pipefail
-
-mkdir -p "$(dirname "$COSMOS3_REPO")"
-
-if [ -d "$COSMOS3_REPO/.git" ]; then
-  echo "Using existing framework checkout: $COSMOS3_REPO"
-else
-  echo "Cloning $COSMOS3_GIT_URL into $COSMOS3_REPO"
-  git clone "$COSMOS3_GIT_URL" "$COSMOS3_REPO"
-fi
-
-cd "$COSMOS3_REPO"
-git status --short --branch
-git remote -v
+source "$SKILL_DIR/../framework-env.sh" checkout
 ```
 
 ## 4. Install Cosmos Framework Dependencies
@@ -305,14 +307,16 @@ Expected behavior:
 ```bash
 set -euo pipefail
 
-if ! command -v uv >/dev/null 2>&1; then
-  echo "uv is not installed. Install it first: https://docs.astral.sh/uv/getting-started/installation/"
-  exit 1
-fi
+uv --version 2>/dev/null | grep -q '^uv 0\.11\.29' || {
+  curl -LsSf https://astral.sh/uv/0.11.29/install.sh | env UV_INSTALL_DIR="$HOME/.local/bin" sh
+  export PATH="$HOME/.local/bin:$PATH"
+  hash -r
+}
 
 export GIT_LFS_SKIP_SMUDGE=1
 cd "$COSMOS3_REPO"
 uv sync --all-extras --group="$COSMOS3_UV_GROUP"
+source "$SKILL_DIR/../framework-env.sh" preflight "${COSMOS3_CHECKPOINT_PATH:-Cosmos3-Nano}"
 ```
 
 ## 5. Verify GPU and Python Environment
@@ -360,8 +364,8 @@ if str(COSMOS3_REPO) not in sys.path:
     sys.path.insert(0, str(COSMOS3_REPO))
 
 from cosmos_framework.data.generator.action.action_normalization import denormalize_action
-from cosmos_framework.data.generator.action.utils.pose_utils import pose_rel_to_abs
-from cosmos_framework.tools.visualize.video import save_img_or_video
+from cosmos_framework.datasets.generator.action.utils.pose_utils import pose_rel_to_abs
+from cosmos_framework.inference.postprocessing.media import save_img_or_video
 
 # frustum: apex + image-rectangle corners (camera +Z forward), and their edges
 _FRUSTUM = np.array([[0, 0, 0], [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]], float)
@@ -500,7 +504,7 @@ Inverse-dynamics inference is driven by a JSONL spec, one line per run. Unlike f
 This cell builds that spec from local AV videos, writing it under:
 
 ```text
-$COSMOS3_REPO/outputs/cookbooks/cosmos3/generator/action/inputs/action_inverse_dynamics_av_custom.jsonl
+$COSMOS3_OUTPUT_ROOT/inputs/action_inverse_dynamics_av_custom.jsonl
 ```
 
 It does not modify the shipped framework examples. The `vision_path` is written as an absolute path, because the loader resolves relative paths against the spec file's own directory.
@@ -508,11 +512,8 @@ It does not modify the shipped framework examples. The `vision_path` is written 
 ```python
 # `resolve_input` and the COSMOS3_* paths come from the configuration cell.
 
-# Local inputs, relative to the cookbook root.
-input_videos = {
-    "av_inverse_0": "cookbooks/cosmos3/generator/action/assets/videos/av_0.mp4",
-    "av_inverse_1": "cookbooks/cosmos3/generator/action/assets/videos/av_1.mp4",
-}
+# Use only the bundled clip for the AV eval. Add other videos only for separate runs.
+input_videos = {"av_inverse_0": "assets/videos/av_0.mp4"}
 
 records = [
     {
@@ -564,7 +565,7 @@ for record in records:
 Runs `Cosmos3-Nano` on every line of the spec. Inverse dynamics predicts an action rather than a video, so each run writes its result to:
 
 ```text
-<output>/<name>/sample_outputs.json
+$COSMOS3_OUTPUT_ROOT/action_inverse_dynamics_av_custom/<name>/sample_outputs.json
 ```
 
 The predicted action trajectory is stored under `outputs[0].content["action"]`.
@@ -572,10 +573,8 @@ The predicted action trajectory is stored under `outputs[0].content["action"]`.
 ```bash
 set -euo pipefail
 
-cd "$COSMOS3_REPO"
-CUDA_VISIBLE_DEVICES="$CUDA_VISIBLE_DEVICES" \
-MASTER_ADDR="$COSMOS3_MASTER_ADDR" MASTER_PORT="$COSMOS3_NANO_TEXT_MASTER_PORT" RANK=0 WORLD_SIZE=1 LOCAL_RANK=0 \
-.venv/bin/python -m cosmos_framework.scripts.inference \
+# The launcher repeats preflight in this process and keeps the selected Hub cache through inference.
+bash "$SKILL_DIR/../run-framework.sh" av "$COSMOS3_REPO" \
   --parallelism-preset=latency \
   -i "$COSMOS3_ID_INPUT" \
   -o "$COSMOS3_ID_OUTPUT" \
@@ -598,7 +597,7 @@ for record in records:
     outputs = json.loads((id_output_dir / name / "sample_outputs.json").read_text())
     poses_rel = np.array(outputs["outputs"][0]["content"]["action"])  # [T-1, 9] = [translation(3), rot6d(6)]
 
-    # AV action convention (see cosmos_framework/data/generator/action/utils/pose_utils.py):
+    # AV action convention (see cosmos_framework/datasets/generator/action/utils/pose_utils.py):
     # rot6d rotation, backward_framewise, translation_scale = 1.35.
     poses_abs = pose_rel_to_abs(
         poses_rel,

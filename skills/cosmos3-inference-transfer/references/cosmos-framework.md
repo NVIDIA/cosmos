@@ -207,7 +207,7 @@ echo "OK: ${GPU_COUNT} GPU(s) visible on $(hostname)"
 
 Framework guardrails and previews need **ffmpeg**, **git-lfs**, and graphics libraries (`libxcb1`, `libgl1`, …). On hosts with `apt-get` (NGC PyTorch container, many training images), run the next cell to install them.
 
-If `apt-get` is unavailable, install the same packages with your OS package manager — see [Cosmos3 cookbooks README — System packages](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md#system-packages-required-for-framework-guardrails).
+If `apt-get` is unavailable, install the same packages with your OS package manager — see [Cosmos3 cookbooks README — System packages](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#system-packages-required-for-framework-guardrails).
 
 ```bash
 set -euo pipefail
@@ -243,30 +243,19 @@ echo "System package check complete."
 
 Clones `COSMOS3_GIT_URL` into `COSMOS3_REPO` when the tree is not already present.
 
+Set `SKILL_DIR` as in [the skill](../SKILL.md). In the sandbox, use `COSMOS_FRAMEWORK_ROOT=/app/worktrees/repo`.
+Run this step and the install cell in one Bash shell. The [helper](../../framework-env.sh)
+checks the physical path depth and refuses to change an existing checkout at another revision.
+Keep any private `HF_HUB_CACHE` selected by the import preflight for inference.
+
 ```bash
 set -euo pipefail
-
-mkdir -p "$(dirname "$COSMOS3_REPO")"
-
-if [ -d "$COSMOS3_REPO/.git" ]; then
-  echo "Using existing framework checkout: $COSMOS3_REPO"
-elif [ -f "$COSMOS3_REPO/pyproject.toml" ] && [ -d "$COSMOS3_REPO/cosmos_framework" ]; then
-  echo "Using existing framework tree (no .git): $COSMOS3_REPO"
-else
-  echo "Cloning $COSMOS3_GIT_URL into $COSMOS3_REPO"
-  git clone "$COSMOS3_GIT_URL" "$COSMOS3_REPO"
-fi
-
-cd "$COSMOS3_REPO"
-if [ -d .git ]; then
-  git status --short --branch
-  git remote -v
-fi
+source "$SKILL_DIR/../framework-env.sh" checkout
 ```
 
 ## 6. Install Cosmos Framework Dependencies
 
-Installs the Framework-required `uv 0.11.29` if it is missing or a different version is selected, then runs `uv sync` to create `packages/cosmos3/.venv`. Uses `COSMOS3_UV_GROUP` from §2.
+Installs the Framework-required `uv 0.11.29` if it is missing or a different version is selected, then runs `uv sync` to create `$COSMOS3_REPO/.venv`. Uses `COSMOS3_UV_GROUP` from §2.
 
 **Skip:** if `.venv` already imports `cosmos_framework` with CUDA available, the next cell skips `uv sync` (fast re-runs). Set `COSMOS3_FORCE_UV_SYNC=1` to force a full re-sync.
 
@@ -276,8 +265,7 @@ If you change `COSMOS3_UV_GROUP`, **re-run this cell** before inference.
 
 ```bash
 set -euo pipefail
-unset LD_LIBRARY_PATH
-
+# Preserve the filtered library path from the skill, including CUDA compatibility libraries.
 UV_REQUIRED_VERSION=0.11.29
 uv_version=""
 if command -v uv >/dev/null 2>&1; then
@@ -307,34 +295,25 @@ echo "UV_CACHE_DIR=$UV_CACHE_DIR"
 echo "COSMOS3_UV_GROUP=$COSMOS3_UV_GROUP"
 echo "UV_HTTP_TIMEOUT=$UV_HTTP_TIMEOUT"
 
-if [ -z "${COSMOS3_FORCE_UV_SYNC:-}" ] && [ -x ".venv/bin/python" ]; then
-  if env -u LD_LIBRARY_PATH .venv/bin/python -c \
-      'import cosmos_framework, torch; assert torch.cuda.is_available()'; then
-    echo "venv ready at $COSMOS3_REPO/.venv — skipping uv sync (set COSMOS3_FORCE_UV_SYNC=1 to re-sync)"
-    uv pip install imageio imageio-ffmpeg
-    env -u LD_LIBRARY_PATH .venv/bin/python -c \
-      'import cosmos_framework, torch; print("venv OK (skipped sync)")'
-    exit 0
-  fi
-  echo "Existing .venv failed CUDA/framework check — running full uv sync..."
+if [ -z "${COSMOS3_FORCE_UV_SYNC:-}" ] && [ -x ".venv/bin/python" ] && \
+    .venv/bin/python -c 'import cosmos_framework, torch; assert torch.cuda.is_available()'; then
+  echo "Reusing $COSMOS3_REPO/.venv (set COSMOS3_FORCE_UV_SYNC=1 to re-sync)"
+else
+  attempt=1
+  until uv sync --all-extras --group="$COSMOS3_UV_GROUP"; do
+    if [ "$attempt" -ge 3 ]; then
+      echo "uv sync failed after $attempt attempts" >&2
+      exit 1
+    fi
+    echo "uv sync attempt $attempt failed, retrying in 30s..."
+    attempt=$((attempt + 1))
+    sleep 30
+  done
 fi
 
-attempt=1
-max_attempts=3
-until uv sync --all-extras --group="$COSMOS3_UV_GROUP"; do
-  if [ "$attempt" -ge "$max_attempts" ]; then
-    echo "ERROR: uv sync failed after $max_attempts attempts (PyPI timeout or network)."
-    exit 1
-  fi
-  echo "uv sync attempt $attempt failed; retrying in 30s..."
-  attempt=$((attempt + 1))
-  sleep 30
-done
-
-uv pip install imageio imageio-ffmpeg
-
-env -u LD_LIBRARY_PATH .venv/bin/python -c \
-  'import cosmos_framework, torch; assert torch.cuda.is_available(); print("venv OK")'
+uv pip install --python .venv/bin/python imageio imageio-ffmpeg
+.venv/bin/python -c 'import cosmos_framework, torch; assert torch.cuda.is_available(); print("venv OK")'
+source "$SKILL_DIR/../framework-env.sh" preflight Cosmos3-Nano
 echo "Install complete: $COSMOS3_REPO/.venv"
 ```
 

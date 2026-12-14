@@ -70,7 +70,7 @@ hf download nvidia/Cosmos3-Nano-Transfer-Auto --local-dir ./Cosmos3-Nano-Transfe
 
 ### Prepare the input
 
-Download and verify the [shared daytime sample](https://github.com/NVIDIA/cosmos-framework/blob/main/docs/inference_auto.md#download-the-shared-example)
+Download and verify the [shared daytime sample](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/docs/inference_auto.md#download-the-shared-example)
 and set `AUTO_SAMPLE_ROOT` as documented there. Its `input-transfer-auto.jsonl` is a native
 request for seven-camera joint RGB/LiDAR generation, with first-frame RGB conditioning, 720p,
 30 FPS and 297 output frames. `input-sim-auto.jsonl` uses the same media with the causal model.
@@ -133,7 +133,7 @@ torchrun --standalone --nproc-per-node=4 \
 The downloaded request explicitly supplies 35 denoising steps, guidance 3, shift 10,
 control guidance 1 and seed 0. It reads the downloaded local assets rather than fetching
 individual media files during inference. Keep guardrails at their default settings.
-Use the full [Framework environment setup](https://github.com/NVIDIA/cosmos-framework/blob/main/docs/inference_auto.md#environment-and-checkpoint)
+Use the full [Framework environment setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/docs/inference_auto.md#environment-and-checkpoint)
 so the required runtime and guardrail dependencies are installed.
 
 #### On rank count
@@ -141,7 +141,7 @@ so the required runtime and guardrail dependencies are installed.
 Keep rank count and parallelism settings fixed when comparing generated results.
 For performance comparisons, vary the topology while holding the request and model
 fixed. `dp_shard_size` defaults to the world size; camera count is independent of
-the parallelism degree. See the [parallelism options](https://github.com/NVIDIA/cosmos-framework/blob/main/docs/inference.md#parallelism-arguments).
+the parallelism degree. See the [parallelism options](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/docs/inference.md#parallelism-arguments).
 
 ### Output
 
@@ -208,18 +208,12 @@ and the notebook need no GPU libraries; the notebook environment needs `httpx`, 
 `attrs`, `safetensors`, `matplotlib`, `ipython`, `huggingface_hub`, FFmpeg, and FFprobe, and a Hugging Face
 token with read access to the model repository for the sample download.
 
-Install FFmpeg on the notebook client host; its package also includes FFprobe. On Ubuntu/Debian:
+Before starting the server, check the client with the [video tools installer](../scripts/install-ffmpeg.sh).
+It installs FFmpeg and FFprobe on Debian or Ubuntu if needed, using apt directly as root.
+On macOS install them with `brew install ffmpeg` first.
 
 ```bash
-sudo apt-get update
-sudo apt-get install -y ffmpeg
-```
-
-On macOS with Homebrew, use `brew install ffmpeg`. Verify both commands are available:
-
-```bash
-ffmpeg -version
-ffprobe -version
+bash "${SKILL_DIR:-$PWD}/scripts/install-ffmpeg.sh" || exit 1
 ```
 
 Both notebook examples load the already-exported `nvidia/Cosmos3-Nano-Transfer-Auto` model artifact. The notebook does
@@ -511,4 +505,4 @@ condition under the output folder; keep that folder inside the mounted cookbook 
   student of this model, with a rolling cache and four-step sampling, run from this page's inputs.
 - [Cosmos3-Nano-Sim-Transfer](../../cosmos3-inference-simulation-transfer/references/transfer-guide.md) — caption-guided video generation from one
   spatial control.
-- [Cosmos3 cookbook environment setup](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md)
+- [Cosmos3 cookbook environment setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md)

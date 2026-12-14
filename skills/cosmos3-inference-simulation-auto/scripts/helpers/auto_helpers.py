@@ -670,9 +670,34 @@ def validate_lidar_output(path: Path, descriptor: dict, sweeps: int, *, lidar_fp
     return info
 
 
+def validate_camera_outputs(video: Path, cameras: dict, manifest: dict) -> None:
+    """Check camera order, distinct files and decoded stream metadata before reporting success."""
+    views = manifest.get("multiview", {}).get("views")
+    order = [view["camera_key"] for view in views] if views is not None else list(cameras)
+    if not order or order != list(cameras):
+        raise ValueError("Missing cameras or incorrect camera order")
+    frames, fps = manifest["num_frames"], manifest["fps"]
+    if type(frames) is not int or frames <= 0 or type(fps) not in (int, float) or not math.isfinite(fps) or fps <= 0:
+        raise ValueError("Expected positive frame count and frame rate")
+    width, height = {"480": (832, 480), "720": (1280, 720)}[str(manifest.get("resolution", "480"))]
+    seen = set()
+    streams = [(video, len(order) * frames)] + [(path, frames) for path in cameras.values()]
+    for path, count in streams:
+        path = require_asset(Path(path))
+        if path in seen:
+            raise ValueError(f"Duplicate camera output: {path}")
+        seen.add(path)
+        actual = probe_video(path)
+        expected = {"width": width, "height": height, "frames": count, "fps": fps}
+        if any(actual[k] != v for k, v in expected.items()):
+            raise ValueError(f"Unexpected camera output metadata: {path}: {actual}")
+
+
 def save_outputs(output_dir: Path, video: Path, cameras: dict, manifest: dict, *, lidar: dict | None = None) -> None:
     """Write ``sample_outputs.json`` for a camera-major response split into per-camera files."""
+    validate_camera_outputs(video, cameras, manifest)
     summary = {
+        "status": "success",
         "camera_major_response": str(video),
         "camera_order": list(cameras),
         "frames_per_view": manifest["num_frames"],
@@ -682,5 +707,6 @@ def save_outputs(output_dir: Path, video: Path, cameras: dict, manifest: dict, *
     if lidar is not None:
         summary["job_id"] = lidar["job_id"]
         if lidar["lidar"] is not None:
+            require_asset(Path(lidar["lidar"]))
             summary.update(lidar_file=str(lidar["lidar"]), lidar=lidar["descriptor"])
     (output_dir / "sample_outputs.json").write_text(json.dumps(summary, indent=2) + "\n")
