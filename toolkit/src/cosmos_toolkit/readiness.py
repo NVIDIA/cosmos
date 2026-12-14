@@ -123,6 +123,23 @@ async def check(
                 )
         else:
             settings = await _functions(runtime, tool, overrides or {}, own, result)
+        if not action and not result["blockers"]:
+            # Not ready when no action can run, as each action's own check would say.
+            names = [name for name in tool.commands() if name]
+            capable = result["capabilities"]
+            if own:  # only configured actions are listed, each True or False
+                runs = [name for name in names if capable.get(name)]
+            else:  # every action is checked; one not known to fail may run
+                runs = [name for name in names if capable.get(name) is not False]
+            if names and not runs:
+                result["blockers"].append(
+                    {
+                        "code": "configuration",
+                        "message": f"No {tool.name} action can run with the model or backend "
+                        "its settings name",
+                        "next_action": _step(runtime, tool, "configuration"),
+                    }
+                )
         if probe and not result["blockers"]:
             with contextlib.redirect_stdout(sys.stderr):
                 result["probe"] = await tool.probe(Context(runtime), settings)

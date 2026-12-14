@@ -274,7 +274,8 @@ whole tool is not configured and left out; any other whose settings do not resol
 blocker. `capabilities[action]` is false when the action's binding has a blocker, its model
 is known not to run it, or the call refuses its backend. `cosmos generate <action> --check`
 checks that action, with its setting flags, and is not ready when its model is known not to
-run it or the call refuses its backend. An endpoint path without `/v1` is a
+run it or the call refuses its backend. `cosmos generate --check` is not ready when none of
+the actions it checks can run. An endpoint path without `/v1` is a
 blocker when it is a server root, or a prefix the server lists models under, since calls post
 to it as given. A check sends nothing to the function's route, so it cannot tell that the
 server serves that route, and only `/v1/models` is asked whether it takes the key, with the

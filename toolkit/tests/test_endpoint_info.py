@@ -380,11 +380,12 @@ def test_generate_check_reports_configured_actions(invoke, monkeypatch, runtime)
     assert result["capabilities"]["transfer"] is False and "transfer" not in result["functions"]
     assert result["capabilities"]["predict"] is True
 
-    # A reachable binding whose model does not run the action is not capable of it.
+    # A reachable binding whose model does not run the action is not capable of it, and with no
+    # other action configured the tool is not ready.
     cosmos3_edit = video | {"backend": "openai.images.edits"}
     runtime.save(Config(settings={"generate": {"actions": {"image-edit": cosmos3_edit}}}))
     code, result = check(invoke, "generate", "--check")
-    assert (code, result["blockers"], result["capabilities"]) == (0, [], {"image-edit": False})
+    assert (code, result["capabilities"]) == (3, {"image-edit": False})
     # Checking that action alone says it cannot run, as the call would.
     code, result = check(invoke, "generate", "image-edit", "--check")
     messages = [b["message"] for b in result["blockers"]]
@@ -401,11 +402,36 @@ def test_generate_check_reports_configured_actions(invoke, monkeypatch, runtime)
     assert code == 3 and "predict: Cannot read secret reference" in messages
     runtime.save(Config(settings={"generate": {"video_url_mode": "reference"} | own}))
     code, result = check(invoke, "generate", "--check")
-    assert (code, list(result["functions"])) == (0, ["image-edit"])
+    # Only image-edit is configured, and Cosmos3 does not edit images.
+    assert (code, list(result["functions"])) == (3, ["image-edit"])
     # An endpoint set for the whole tool counts even when it is not a valid one.
     runtime.save(Config(settings={"generate": {"endpoint": ""} | own}))
     code, result = check(invoke, "generate", "--check")
     assert code == 3 and result["capabilities"]["transfer"] is False
+
+
+def test_generate_check_is_not_ready_when_no_action_can_run(invoke, monkeypatch, runtime):
+    # The tool's check agrees with its actions' checks: it is ready while one of them can run.
+    mock(monkeypatch, vllm())
+    video = {"endpoint": "http://h:8001/v1", "model": MODEL, "backend": "openai.video.sync"}
+    runtime.save(Config(settings={"generate": {"actions": {"text2image": video}}}))
+    code, result = check(invoke, "generate", "--check")
+    messages = [b["message"] for b in result["blockers"]]
+    assert (code, result["ready"]) == (3, False)
+    assert messages == ["No generate action can run with the model or backend its settings name"]
+    assert check(invoke, "generate", "text2image", "--check")[0] == 3
+    actions = dict.fromkeys(("text2image", "predict"), video)
+    runtime.save(Config(settings={"generate": {"actions": actions}}))
+    code, result = check(invoke, "generate", "--check")
+    assert (code, result["capabilities"]) == (0, {"text2image": False, "predict": True})
+
+    # Settings for the whole tool, with a backend no action runs on.
+    runtime.save(Config())
+    monkeypatch.setenv("COSMOS_GENERATE_ENDPOINT", video["endpoint"])
+    monkeypatch.setenv("COSMOS_GENERATE_MODEL", MODEL)
+    monkeypatch.setenv("COSMOS_GENERATE_BACKEND", "openai.images.edits")
+    code, result = check(invoke, "generate", "--check")
+    assert code == 3 and set(result["capabilities"].values()) == {False}
 
 
 def test_a_plugin_check_keeps_its_own_capability_values(runtime):
