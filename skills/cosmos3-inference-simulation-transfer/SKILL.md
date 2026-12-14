@@ -81,6 +81,16 @@ state their own prerequisites in their sections.
 Reference: this section carries the commands. [`references/transfer-guide.md`](references/transfer-guide.md), section
 "Cosmos Framework", is the cookbook guide for the same example2 run.
 
+**For a trained Stage 3 checkpoint**, use the [native checkpoint
+arguments](references/trained-checkpoint.md) in your training shell, then
+continue at step 2. This replaces both the release download below and any
+older training instructions that expect the download to define resource
+overrides.
+
+**For the published model**, load the release with its own configuration.
+For either route, pass the checkpoint array exactly once. Omit any separate
+`--experiment-overrides` line and its values from older generation examples.
+
 Complete [Framework setup](references/setup.md) and
 [prepare example2](references/hf-sample.md#download-and-prepare-example2).
 Run the following commands in Bash with that environment active and a GPU
