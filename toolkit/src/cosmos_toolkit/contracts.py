@@ -100,6 +100,7 @@ class Tool:
     api_version: ClassVar[int] = API_VERSION
     name: ClassVar[str]
     summary: ClassVar[str]
+    help_epilog: ClassVar[str] = ""
     Settings: ClassVar[type[BaseModel]] = Empty
     Input: ClassVar[type[BaseModel]] = Empty
     Output: ClassVar[type[BaseModel]] = Empty
