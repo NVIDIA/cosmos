@@ -126,12 +126,7 @@ def test_settings_precedence(disk, runtime, invoke, monkeypatch):
     monkeypatch.setenv("COSMOS_ECHO_PREFIX", "env:")
     assert body(invoke("echo", "--text", "x"))["text"] == "env:x"
     assert body(invoke("echo", "--text", "x", "--prefix", "flag:"))["text"] == "flag:x"
-    assert (
-        body(invoke("echo", "--json", '{"text":"x"}', "--settings-json", '{"prefix":"json:"}'))[
-            "text"
-        ]
-        == "json:x"
-    )
+    assert body(invoke("echo", "--json", '{"text":"x"}', "--prefix", "json:"))["text"] == "json:x"
 
 
 def test_disable_and_enable_block_and_restore_invocation(disk, invoke):
@@ -225,7 +220,7 @@ def test_management_lock_prevents_overlapping_writes(runtime, invoke, disk):
     assert not runtime.config_path.exists()
 
 
-def test_secrets_not_flags_or_json_overrides(disk, runtime, invoke, monkeypatch):
+def test_secrets_are_not_flags(disk, runtime, invoke, monkeypatch):
     path = disk / "__init__.py"
     path.write_text(
         path.read_text()
@@ -233,9 +228,16 @@ def test_secrets_not_flags_or_json_overrides(disk, runtime, invoke, monkeypatch)
         .replace('prefix: str = ""', 'prefix: str = ""\n    token: SecretStr = SecretStr("hidden")')
     )
     assert "--token" not in invoke("echo", "--help").stdout
-    result = invoke("echo", "--json", '{"text":"x"}', "--settings-json", '{"token":"do-not-print"}')
+    result = invoke("echo", "--text", "x", "--token", "do-not-print")
     assert result.exit_code == 2
     assert "do-not-print" not in result.output
+
+
+def test_settings_have_no_json_option(disk, invoke):
+    # Settings come from their flags, COSMOS_<TOOL>_<FIELD> or config.yaml, never from JSON.
+    result = invoke("echo", "--json", '{"text":"x"}', "--settings-json", '{"prefix":"json:"}')
+    error = json.loads(result.stdout)["error"]
+    assert (result.exit_code, error["message"]) == (2, "No such option '--settings-json'.")
 
 
 def test_incompatible_plugin_is_not_executed(disk, invoke):

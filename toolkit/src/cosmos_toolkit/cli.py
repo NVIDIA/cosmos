@@ -111,7 +111,6 @@ def _options(model: type[BaseModel], *, settings: bool = False) -> list[click.Op
             raise ToolkitError("plugin_contract", "Secret input fields are not CLI arguments", 3)
         if name in {
             "json",
-            "settings_json",
             "help",
             "human",
             "check",
@@ -146,9 +145,8 @@ def command(runtime: Runtime, tool: Tool, name: str, action: Action) -> click.Co
         idempotency_key = values.pop("idempotency_key", None)
         timeout = values.pop("timeout", None)
         raw_inputs = values.pop("json", None)
-        raw_settings = values.pop("settings_json", None)
         inputs = _mapping(raw_inputs, "--json")
-        overrides = _mapping(raw_settings, "--settings-json")
+        overrides: dict[str, Any] = {}
         if timeout is not None and "timeout" in tool.Settings.model_fields:
             values["timeout"] = timeout
         flags = {key: value for key, value in values.items() if value is not None}
@@ -157,8 +155,6 @@ def command(runtime: Runtime, tool: Tool, name: str, action: Action) -> click.Co
         for key, raw in flags.items():
             model = action.Input if key in action.Input.model_fields else tool.Settings
             destination = inputs if model is action.Input else overrides
-            if key in destination:
-                raise ToolkitError("invalid_input", f"Duplicate field {key!r}", 2)
             destination[key] = (
                 _value(raw, model.model_fields[key].annotation) if isinstance(raw, str) else raw
             )
@@ -219,7 +215,6 @@ def command(runtime: Runtime, tool: Tool, name: str, action: Action) -> click.Co
                 help="Execution deadline in seconds",
             ),
             click.Option(["--json"], help="Input object as JSON; replaces input flags"),
-            click.Option(["--settings-json"], help="Non-secret settings overrides as JSON"),
             *_options(action.Input),
             *_options(tool.Settings, settings=True),
         ],

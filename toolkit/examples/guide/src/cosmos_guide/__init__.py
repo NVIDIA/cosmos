@@ -72,15 +72,15 @@ GUIDES: dict[str, GuideContent] = {
             "<tool> --json <inputs>, or cosmos <tool> <action> --json <inputs> for a named "
             "action. Omit the action for a single-command tool.",
             "Serialize inputs with your JSON library into one --json argument; do not mix "
-            "it with input flags. Pass non-secret settings separately with --settings-json.",
+            "it with input flags. Pass non-secret settings with their own flags.",
             "Parse the single JSON object on stdout and check ok and the process exit code. "
             "Successful calls return the tool output under result; failures return error. "
             "Treat stderr as diagnostics. --help and --version output is human-readable.",
             "Keep default JSON output for machine parsing. Add --human when displaying a "
             "result for a person; this changes rendering only and can be combined with --json.",
             "Pass credentials through environment or config as declared by the settings schema. "
-            "Secret settings cannot be supplied with CLI flags or JSON overrides. Settings "
-            "precedence is overrides > COSMOS_<TOOL>_<FIELD> > config > model defaults.",
+            "Secret settings cannot be supplied with CLI flags. Settings "
+            "precedence is flags > COSMOS_<TOOL>_<FIELD> > config > model defaults.",
             "Use a dedicated Python environment for plugins. Set COSMOS_HOME to isolate state "
             "between harnesses when needed. Restart processes after installed code changes.",
         ],

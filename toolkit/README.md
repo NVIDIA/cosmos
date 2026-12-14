@@ -216,7 +216,7 @@ cosmos plugin list --json '{}'
 For a tool with one command, omit the action from the CLI. In JSON schema
 descriptions, its action key is the empty string. Input fields become CLI options;
 objects, arrays and numbers can be passed as JSON option values. `--json` replaces
-input flags; `--settings-json` supplies non-secret settings overrides. Field names
+input flags. Field names
 in JSON and schema descriptions are Python model field names, not aliases.
 
 Commands default to one JSON object on stdout, with a process exit code. For example,
@@ -551,10 +551,10 @@ Settings precedence is invocation overrides > `COSMOS_<TOOL>_<FIELD>` >
 configuration > Pydantic defaults. Declare settings using `Tool.Settings`.
 Names use lowercase letters, digits and hyphens; environment names replace
 hyphens with underscores. Input/settings field names must not overlap; `json`,
-`settings_json`, `human`, `help`, `check`, `probe`, `asynchronous`, `idempotency_key`
+`human`, `help`, `check`, `probe`, `asynchronous`, `idempotency_key`
 and `timeout` are reserved by the CLI. Mark credentials as Pydantic
-`SecretStr`/`SecretBytes`. Secret settings have no CLI flags and cannot be passed
-through JSON overrides. In config.yaml use a reference such as `{"env":"MODEL_KEY"}`
+`SecretStr`/`SecretBytes`. Secret settings have no CLI flags.
+In config.yaml use a reference such as `{"env":"MODEL_KEY"}`
 or `{"file":"/run/secrets/model-key"}`. A literal credential exits with status 3. Typed secrets in
 outputs are redacted, but plugin authors must not embed credentials in plain
 strings or their own stderr diagnostics.
