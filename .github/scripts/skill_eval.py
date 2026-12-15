@@ -8,37 +8,102 @@ import importlib.util
 import json
 import os
 from pathlib import Path, PurePosixPath
-import re
+import subprocess
 import sys
 import tempfile
 from urllib.request import urlopen
 
 
-FRAMEWORK_REV = "62532c775c801084860f18402a1181c4bc4914a7"
+FRAMEWORK_REV = "172d2af71c573cb09e07e481ab1062af0f09f956"
 ENGINE_PATH = ".github/scripts/skill_eval/run_matrix.py"
-ENGINE_DIGEST = "deb16c502886003cac739c1a4b3395ccd4fe3be15858832ea59f56b996f199fe"
+ENGINE_DIGEST = "756f46df0f69ea961957d5537ce8335a7d4ed64a0f88d8a3be6c4d886aa72084"
 CONFIG = Path(__file__).resolve().parents[1] / "skill-eval.yml"
-IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
+
+# Paths are relative to skills/. Include transitive callers (e.g. Action and
+# Transfer follow Generate Media's TensorRT-LLM recipe), not navigational links.
+MEDIA = "cosmos3-inference-generate-media"
+TRANSFER = "cosmos3-inference-transfer"
+REASONING = "cosmos3-inference-reasoning"
+ACTION = "cosmos3-inference-action"
+DYNAMICS = (f"{ACTION}-forward-dynamics", f"{ACTION}-inverse-dynamics")
+POLICY = f"{ACTION}-policy"
+SIMULATION = "cosmos3-inference-simulation"
+AUTO = f"{SIMULATION}-auto"
+SIMULATORS = (AUTO, f"{SIMULATION}-bimanual", f"{SIMULATION}-transfer")
+ACTION_CASES = {name: ("*",) for name in (*DYNAMICS, POLICY)}
+SHARED_INPUTS = {
+    "framework-env.sh": {
+        name: ("framework-*",) for name in (MEDIA, REASONING, TRANSFER, *DYNAMICS, *SIMULATORS)
+    },
+    "run-framework.sh": {name: ("framework-*",) for name in (MEDIA, *DYNAMICS)},
+    f"{ACTION}/SKILL.md": ACTION_CASES,
+    f"{ACTION}/references": ACTION_CASES,
+    f"{ACTION}/assets": ACTION_CASES,
+    f"{ACTION}/scripts/cosmos_action_paths.py": {
+        **{name: ("framework-*", "diffusers-*", "vllm-*", "sglang-*") for name in DYNAMICS},
+        POLICY: ("diffusers-*",),
+    },
+    f"{ACTION}/scripts/trtllm-client.sh": {name: ("trtllm-*",) for name in DYNAMICS},
+    SIMULATION: {name: ("*",) for name in SIMULATORS},
+    f"{AUTO}/scripts/install-ffmpeg.sh": {
+        AUTO: ("sglang-*", "vllm-*"),
+        TRANSFER: ("trtllm-*",),
+    },
+    # The Edge-FP8 Docker route skips the wheel install. The CPU payload test only reads reference code.
+    f"{MEDIA}/scripts/install-standalone.sh": {
+        MEDIA: ("diffusers-edge-*", "diffusers-nano-*", "trtllm-edge-t2i", "trtllm-nano-*", "distilled-trtllm-*"),
+        **{name: ("trtllm-nano-*",) for name in (*DYNAMICS, TRANSFER)},
+    },
+    f"{MEDIA}/scripts/docker_server.py": {
+        MEDIA: ("trtllm-edge-fp8-*",),
+        **{name: ("vllm-*", "trtllm-edge-fp8-*") for name in DYNAMICS},
+        POLICY: ("vllm-*",),
+        REASONING: ("tensorrt-llm-*",),
+    },
+    f"{MEDIA}/references/trt-llm.md": {
+        MEDIA: ("trtllm-*", "distilled-trtllm-*"),
+        **{name: ("trtllm-*",) for name in (*DYNAMICS, TRANSFER)},
+    },
+    f"{MEDIA}/references/vllm-omni.md": {name: ("vllm-*",) for name in (MEDIA, *DYNAMICS, POLICY)},
+    f"{MEDIA}/references/sglang.md": {name: ("sglang-*",) for name in (MEDIA, *DYNAMICS)},
+    f"{MEDIA}/references/skill-notes.md": {**ACTION_CASES, TRANSFER: ("vllm-*", "sglang-*", "trtllm-*")},
+    "cosmos3-inference-nim/SKILL.md": {MEDIA: ("nim-*",)},
+}
+
+
+# Companion tools travel with the same reviewed, immutable Framework driver.
+TOOL_DIGESTS = {
+    "publish": "d43ea6c6b1abbdfa2425d5d21038b530accc866abcf87290039361af7af36c47",
+    "review_fork": "05da9ac92980a51249ab83ee6e1e8d1cb3ff1d91acedf628620ad474166c72de",
+    "runner_preflight": "c94f0484b738d747ac2eaab01f29cd9cacc07ea2c22cb2e83941ea30dd98bfd4",
+}
+
+
+def fetch_pinned(tmp, filename, digest):
+    local = os.environ.get("COSMOS_EVAL_ENGINE")
+    if local:
+        path = Path(local)
+        source = (path if filename == "run_matrix.py" else path.with_name(filename)).read_bytes()
+    else:
+        url = f"https://raw.githubusercontent.com/NVIDIA/cosmos-framework/{FRAMEWORK_REV}/{ENGINE_PATH.rsplit('/', 1)[0]}/{filename}"
+        with urlopen(url, timeout=30) as response:
+            source = response.read()
+    if hashlib.sha256(source).hexdigest() != digest:
+        raise SystemExit(f"Framework {filename} does not match the pinned SHA-256.")
+    path = tmp / filename
+    path.write_bytes(source)
+    return path
 
 
 def load_engine(tmp):
-    local = os.environ.get("COSMOS_EVAL_ENGINE")
-    if local:
-        source = Path(local).read_bytes()
-    else:
-        url = f"https://raw.githubusercontent.com/NVIDIA/cosmos-framework/{FRAMEWORK_REV}/{ENGINE_PATH}"
-        with urlopen(url, timeout=30) as response:
-            source = response.read()
-    if hashlib.sha256(source).hexdigest() != ENGINE_DIGEST:
-        raise SystemExit("The Framework matrix driver does not match the pinned SHA-256.")
-    path = tmp / "run_matrix.py"
-    path.write_bytes(source)
+    path = fetch_pinned(tmp, "run_matrix.py", ENGINE_DIGEST)
     spec = importlib.util.spec_from_file_location("cosmos_framework_matrix", path)
     engine = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = engine
     spec.loader.exec_module(engine)
     engine.SKILLS_DIR = PurePosixPath("skills")
     engine.PR_GROUP_PREFIX = "cosmos-pr"
+    engine.SKILL_DEPENDENCIES = SHARED_INPUTS
     return engine
 
 
@@ -58,12 +123,13 @@ def check(engine, args):
     parser.add_argument("--base", help="Only check skill files changed between this commit and HEAD")
     opts = parser.parse_args(args)
     root = opts.checkout.resolve()
+    engine.validate_skill_sources(root)
     if opts.base:
-        names = engine.skills_in_paths(engine.git_changed_paths(root, opts.base))
+        targets = engine.targets_in_paths(engine.git_changed_paths(root, opts.base))
     else:
-        names = sorted(p.name for p in (root / engine.SKILLS_DIR).glob("*") if p.is_dir())
+        targets = {engine.matrix_identifier(p.name): {"*"} for p in sorted((root / engine.SKILLS_DIR).glob("*")) if p.is_dir()}
     plans = []
-    for name in names:
+    for name, patterns in targets.items():
         directory = root / engine.SKILLS_DIR / name
         if not directory.is_dir():  # Deleted or renamed in this PR.
             continue
@@ -81,11 +147,10 @@ def check(engine, args):
         if plan.skipped_reason or not plan.cases:
             raise ValueError(f"{name}: {plan.skipped_reason or 'no eval cases'}")
         cases = execution_cases(config_path)
-        if len(cases) != len(set(plan.cases)) or not all(IDENTIFIER.fullmatch(case) for case in plan.cases):
-            raise ValueError(f"{name}: case IDs must be present, unique and safe for artifact names")
         for case in cases:
             if not all(isinstance(case.get(k), str) and case[k].strip() for k in ("prompt", "expected_outcome")):
                 raise ValueError(f"{name}/{case['id']}: missing prompt or expected_outcome")
+        plan = engine.scoped_plan(plan, patterns)
         print(f"{name}: {len(plan.cases)} case(s)")
         plans.append(plan)
     config = engine.load_config(CONFIG)
@@ -101,6 +166,13 @@ def check(engine, args):
 def main():
     args = sys.argv[1:]
     with tempfile.TemporaryDirectory() as tmp:
+        if args[:1] == ["tool"]:
+            if len(args) < 2 or args[1] not in TOOL_DIGESTS:
+                raise SystemExit("Unknown Framework control tool")
+            if args[1] == "publish":
+                fetch_pinned(Path(tmp), "run_matrix.py", ENGINE_DIGEST)
+            tool = fetch_pinned(Path(tmp), args[1] + ".py", TOOL_DIGESTS[args[1]])
+            return subprocess.run([sys.executable, str(tool), *args[2:]], check=False).returncode
         engine = load_engine(Path(tmp))
         if args[:1] == ["check"]:
             return check(engine, args[1:])
@@ -110,6 +182,7 @@ def main():
             scope = ["--base", os.environ["BASE_SHA"]] if os.environ.get("BASE_SHA") else []
             check(engine, ["--checkout", str(options.checkout), *scope])
         elif options.mode == "cell":
+            engine.validate_skill_sources(options.checkout)
             execution_cases(engine.eval_config_path(options.checkout, options.skill, canary=options.skill == engine.CANARY_SKILL))
         return engine.main(argv)
 
