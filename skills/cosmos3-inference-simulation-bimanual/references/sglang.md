@@ -161,11 +161,16 @@ from bimanual_helpers import domain_runs, load_action_sidecar, prepare_bimanual_
 
 The manifest, by default `examples/inference/sim_bimanual_mixed_action_hf.jsonl`, comes from the model repository at `COSMOS3_EXAMPLE_REVISION`. Each row names its initial image and action sidecar by Hugging Face URL; the next cell selects the row whose sidecar is `COSMOS3_BIMANUAL_ACTION`, by default `agibot_mixed_028`, downloads both files into the Hugging Face cache, and keeps the row's frame count, FPS, seed, resolution, action width, and prompt format for the request. The action values are already normalized and validity-masked; the server pads the 59 input channels to the model's 64.
 
-To use your own recording, set these before starting the notebook; the published row still supplies the frame count, FPS, seed, and prompt format:
+To use your own recording, set the overrides below before starting the notebook.
+The published row supplies the frame count, FPS, seed and prompt format.
+When you set `ACTION_PATH`, the example's robot domain no longer applies.
+Include explicit `domain_names` in your sidecar or set `BIMANUAL_DOMAIN_NAME`
+to the correct default for a single-domain clip. Use per-row names for mixed inputs.
 
 | Variable          | Replaces                                                                                                                                                         |
 | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ACTION_PATH`     | The sidecar: a JSON object with `action_space: "normalized_unified_v1"`, a `900 × 59` `action` array, and [`domain_names`](input-contract.md#inference-action-sidecar) as a string, a one-element list, or one name per row. |
+| `BIMANUAL_DOMAIN_NAME` | Default domain for a custom `ACTION_PATH` only, for example `abc_yam` for the YAM 023 recording. |
 | `VISION_PATH`     | The initial observation: an image, or a video whose first frame is used.                                                                                         |
 | `HUMANOID_PROMPT` | The task description, sent as plain text.                                                                                                                        |
 
@@ -183,10 +188,14 @@ def download_hosted_asset(url: str) -> Path:
 
 
 VISION_PATH = Path(os.environ.get("VISION_PATH") or download_hosted_asset(row["vision_path"])).expanduser().resolve()
-ACTION_PATH = Path(os.environ.get("ACTION_PATH") or download_hosted_asset(row["action_path"])).expanduser().resolve()
+action_override = os.environ.get("ACTION_PATH")
+ACTION_PATH = Path(action_override or download_hosted_asset(row["action_path"])).expanduser().resolve()
 PROMPT = os.environ.get("HUMANOID_PROMPT", row["prompt"])
-fields = ("num_frames", "fps", "seed", "resolution", "raw_action_dim", "domain_name", "format_prompt_as_json")
+fields = ("num_frames", "fps", "seed", "resolution", "raw_action_dim", "format_prompt_as_json")
 record = {key: row[key] for key in fields if key in row}
+default_domain = os.environ.get("BIMANUAL_DOMAIN_NAME") if action_override else row.get("domain_name")
+if default_domain:
+    record["domain_name"] = default_domain
 record.update(prompt=PROMPT, vision_path=str(VISION_PATH), action_path=str(ACTION_PATH))
 
 for path in (ACTION_PATH, VISION_PATH):
@@ -218,6 +227,8 @@ Poses use the checkpoint's `backward_chunk_anchored_16f` convention and six rota
 sidecar = json.loads(ACTION_PATH.read_text(encoding="utf-8"))
 if not isinstance(sidecar, dict) or sidecar.get("action_space") != "normalized_unified_v1":
     raise ValueError("Expected a normalized_unified_v1 action sidecar object")
+if sidecar.get("domain_names") is None and not record.get("domain_name"):
+    raise ValueError("Set domain_names in the sidecar or supply BIMANUAL_DOMAIN_NAME for a custom ACTION_PATH")
 actions, domain_names = load_action_sidecar(ACTION_PATH, default_domain=record.get("domain_name"))
 assert actions.shape == (record["num_frames"] - 1, 59), "expected num_frames - 1 rows of 59 values"
 print(f"Validated {len(actions)}×{len(actions[0])} finite actions from {ACTION_PATH}")

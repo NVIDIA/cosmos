@@ -47,7 +47,7 @@ The guide and server clients are under `references/`; SGLang imports `scripts/bi
   [evaluation protocol](references/evaluation.md). Generation alone does not start scoring.
 
 This workflow follows the [Bimanual inference tutorial](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/docs/inference_bimanual.md).
-Use the current Framework `main` branch with the current default revision of
+Use the Framework revision selected by `framework-env.sh` with the default revision of
 `nvidia/Cosmos3-Nano-Sim-Bimanual`.
 
 ## Choose a variant
@@ -182,7 +182,9 @@ Each input row supplies:
 - One non-empty plain-text prompt with `format_prompt_as_json=false`.
 - `model_mode: forward_dynamics` and `action_condition: true`.
 - `action_space: normalized_unified_v1` and `T` finite 59D action rows.
-- A checkpoint-supported domain for the whole sequence (a string or a one-element list), or one domain per action row.
+- A `domain_names` string for the whole sequence or a list with one name per
+  action row. The [pinned Framework checker](references/input-contract.md#inference-action-sidecar)
+  rejects one-element lists for multiple rows.
 - `action_chunk_size: T`, `num_frames: T+1` and the action-aligned `fps`.
 
 The published examples default to 900 actions and 901 frames at 30 FPS. This
@@ -295,6 +297,7 @@ INPUT_MANIFEST="${INPUT_MANIFEST:-$HF_EXAMPLE_DIR/agibot_example.jsonl}"
 OUTPUT_DIR="${OUTPUT_DIR:-$PWD/outputs/sim_bimanual_hf_examples}"
 export COSMOS_TRAINING=0
 cd "$FRAMEWORK_DIR" || exit 1
+python tools/check_bimanual_mixed_inputs.py --checkpoint-path "$CHECKPOINT_DIR" --input "$INPUT_MANIFEST" || exit 1
 .venv/bin/torchrun --standalone --nproc-per-node=1 \
   -m cosmos_framework.scripts.inference \
   -i "$INPUT_MANIFEST" \

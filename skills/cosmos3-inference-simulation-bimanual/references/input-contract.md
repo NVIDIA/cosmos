@@ -123,24 +123,29 @@ For inference, the public action sidecar is:
 {
   "action_space": "normalized_unified_v1",
   "action": [[0.0]],
-  "domain_names": ["<supported-domain>"]
+  "domain_names": "agibotworld"
 }
 ```
 
 Replace the illustrative action row with exactly `T` rows of 59 finite,
-already-normalized values. For four action rows, native inference and the
-SGLang helper accept these forms of `domain_names` for an AgiBot rollout.
+already-normalized values. **For the pinned Framework revision, use a string
+or a full per-row list.** Its preflight checker rejects a one-element list
+when `T > 1`. The native CLI loader and SGLang helper can expand a single
+name, as can the checker with [Framework #494](https://github.com/NVIDIA/cosmos-framework/pull/494).
+
+These examples show how four AgiBot action rows are routed.
 
 | Form | JSON value | Domain IDs in row order |
 | --- | --- | --- |
 | String | `"agibotworld"` | 15, 15, 15, 15 |
-| One-element list | `["agibotworld"]` | 15, 15, 15, 15 |
 | One name per row | `["agibotworld", "camera_pose", "camera_pose", "agibotworld"]` | 15, 2, 2, 15 |
+| One-element list (requires updated preflight) | `["agibotworld"]` | 15, 15, 15, 15 |
 
-Use a list of length 1 or `T`. An empty list is invalid. The native inference
-CLI requires an explicit `domain_names` field, so keep it in sidecars shared
-with SGLang. The SGLang helper and Framework preflight checker can also use
-the manifest's `domain_name` when the field is absent.
+An empty list or a list of any length other than 1 or `T` is invalid.
+Include `domain_names` explicitly for the native CLI. The SGLang walkthrough
+uses the manifest's `domain_name` only for the example's own sidecar. When
+overriding `ACTION_PATH`, include `domain_names` or supply your own
+`BIMANUAL_DOMAIN_NAME` for a single-domain sequence.
 
-A per-row list may switch between the manifest's robot domain and
-`camera_pose`. Every `camera_pose` row must zero action slots 9 through 58.
+A per-row list may switch between the robot domain and `camera_pose`.
+Every `camera_pose` row must zero action slots 9 through 58.
