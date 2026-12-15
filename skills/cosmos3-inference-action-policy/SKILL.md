@@ -93,12 +93,11 @@ check it against the pointer's `size` and `oid sha256` (embedded below, read fro
 set -eu
 : "${COSMOS_ROOT:?Set the skill and runtime paths above}"
 test -f "$COSMOS_ROOT/cookbooks/cosmos3/generator/action/assets/droid_lerobot_example/meta/info.json"
-SHA=bbd4a67c3cf54cc6699464ad1259f3a0f6537da9   # revision whose pointer sizes and hashes are listed below
 while read -r cam size oid; do   # <camera> <pointer size> <pointer oid sha256>
   f="cookbooks/cosmos3/generator/action/assets/droid_lerobot_example/videos/$cam/chunk-000/file-000.mp4"
   if [ ! -s "$COSMOS_ROOT/$f" ] || [ "$(head -c 7 "$COSMOS_ROOT/$f" | tr -d '\0')" = version ]; then   # missing, or still a pointer: fetch the object
     mkdir -p "$(dirname "$COSMOS_ROOT/$f")" && : > "$COSMOS_ROOT/$f.tmp" || { echo "$COSMOS_ROOT is not writable: export COSMOS_ROOT=<writable dir> and re-run"; exit 1; }
-    curl -fsSL -o "$COSMOS_ROOT/$f.tmp" "https://media.githubusercontent.com/media/NVIDIA/cosmos-framework/$SHA/.agents/skills/$f"
+    curl -fsSL -o "$COSMOS_ROOT/$f.tmp" "https://media.githubusercontent.com/media/NVIDIA/cosmos-framework/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/$f"
     [ "$(wc -c < "$COSMOS_ROOT/$f.tmp" | tr -d ' ')" = "$size" ] && [ "$(sha256sum "$COSMOS_ROOT/$f.tmp" | cut -d' ' -f1)" = "$oid" ] \
       || { echo "download of $f does not match its pointer"; exit 1; }
     mv "$COSMOS_ROOT/$f.tmp" "$COSMOS_ROOT/$f"

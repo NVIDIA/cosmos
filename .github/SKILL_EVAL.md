@@ -9,6 +9,28 @@ python3 .github/scripts/skill_eval.py check --base origin/main
 
 The second command checks the committed changes relative to the merge base. The first includes uncommitted files. The adapter fetches one SHA-256-verified matrix driver from a pinned public Cosmos Framework commit. For offline use, set `COSMOS_EVAL_ENGINE` to that exact file. The adapter points the driver at `skills/` and prefixes new dashboard groups with `cosmos-pr`.
 
+### Check the pinned Framework on CPU
+
+The `Check inference skills` workflow runs on changes to skills and their validation scripts.
+It checks the full skill matrix, runs the offline tests and checks the documented
+imports, links and Bimanual receipt against the shared Framework pin. To reproduce
+these checks locally with a clean Framework checkout at that revision, run
+
+```bash
+python -m unittest discover -s .github/scripts -p '*_test.py'
+python .github/scripts/bump_framework_rev.py --check --framework-repo "$FRAMEWORK_DIR"
+python .github/scripts/check_framework_skills.py --framework-repo "$FRAMEWORK_DIR"
+```
+
+Before updating the pin, use the candidate checkout's configured Python environment
+to load every referenced symbol and check CLI startup. Use a shallow path such as
+`/app/repo` to catch setup assumptions about parent directories.
+
+```bash
+CUDA_VISIBLE_DEVICES='' python .github/scripts/check_framework_skills.py --framework-repo "$FRAMEWORK_DIR" --runtime
+(cd "$FRAMEWORK_DIR" && CUDA_VISIBLE_DEVICES='' python -m cosmos_framework.scripts.inference --help)
+```
+
 ## Run a reviewed PR on GPU
 
 Review the latest changes on the PR, then comment with the same command used in Cosmos Framework. The bare command evaluates the touched skills and reuses eligible results. To force a fresh run of one case, include its skill, backend, and case ID.

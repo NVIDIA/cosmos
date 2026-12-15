@@ -24,15 +24,22 @@ ROOT = Path(__file__).resolve().parents[2]
 SKILLS = ROOT / "skills"
 SHA = r"[0-9a-f]{40}"
 DEFAULT = re.compile(rf'COSMOS_FRAMEWORK_REV(?:=|:-)({SHA})')
+FRAMEWORK_URL = (
+    r"(?:github\.com/NVIDIA/cosmos-framework/(?:blob|tree)|"
+    r"media\.githubusercontent\.com/media/NVIDIA/cosmos-framework|"
+    r"raw\.githubusercontent\.com/NVIDIA/cosmos-framework)"
+)
+# Capture the reference *before* validating it. Matching only a SHA would silently
+# ignore a link to a moving branch next to hundreds of correctly pinned links.
+URL_REV = re.compile(FRAMEWORK_URL + r"""/([^/\s)`"'<>#?]+)""")
 PATTERNS = [
     DEFAULT,
     # `git checkout <rev>` on a line about the framework checkout (not the TensorRT-LLM source pins).
     re.compile(rf"^(?=[^\n]*(?:cosmos-framework|FRAMEWORK))[^\n]*\bcheckout ({SHA})", re.M),
-    re.compile(rf"github\.com/NVIDIA/cosmos-framework/(?:blob|tree)/({SHA})"),
-    re.compile(rf"media\.githubusercontent\.com/media/NVIDIA/cosmos-framework/({SHA})"),
+    URL_REV,
     re.compile(rf"cosmos-framework\.git at revision ({SHA})"),
 ]
-LINK = re.compile(rf"NVIDIA/cosmos-framework/(?:blob|tree)/{SHA}/([^\s)`\"<>#?]+)|media/NVIDIA/cosmos-framework/{SHA}/([^\s)`\"<>#?]+)")
+LINK = re.compile(FRAMEWORK_URL + rf"""/{SHA}/([^\s)`"'<>#?]+)""")
 
 
 def skill_files() -> list[Path]:
@@ -47,7 +54,11 @@ def pinned_revisions() -> dict[str, list[str]]:
         text = path.read_text(encoding="utf-8")
         for pattern in PATTERNS:
             for match in pattern.finditer(text):
-                found.setdefault(match.group(1), []).append(str(path.relative_to(ROOT)))
+                rev = match.group(1)
+                if not re.fullmatch(SHA, rev):
+                    line = text.count("\n", 0, match.start()) + 1
+                    raise SystemExit(f"{path.relative_to(ROOT)}:{line}: expected full cosmos-framework SHA, got {rev!r}.")
+                found.setdefault(rev, []).append(str(path.relative_to(ROOT)))
     return found
 
 
@@ -66,7 +77,7 @@ def check_links(rev: str, framework_repo: Path) -> None:
     missing = set()
     for path in skill_files():
         for match in LINK.finditer(path.read_text(encoding="utf-8")):
-            target = (match.group(1) or match.group(2)).rstrip(".,;:")
+            target = match.group(1).rstrip(".,;:")
             if "$" in target or "<" in target:  # shell or placeholder template, not a concrete path
                 continue
             probe = subprocess.run(["git", "-C", str(framework_repo), "cat-file", "-e", f"{rev}:{target}"], capture_output=True)

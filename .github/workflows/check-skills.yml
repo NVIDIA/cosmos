@@ -1,0 +1,52 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: OpenMDW-1.1
+name: Check inference skills
+
+on:
+  pull_request:
+    paths: ['skills/**', '.github/scripts/**', '.github/skill-eval.yml', '.github/workflows/check-skills.yml']
+  push:
+    branches: [main]
+    paths: ['skills/**', '.github/scripts/**', '.github/skill-eval.yml', '.github/workflows/check-skills.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  skills:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Validate the skill matrix and run offline tests
+        run: |
+          python .github/scripts/skill_eval.py check
+          python -m unittest discover -s .github/scripts -p '*_test.py'
+      - name: Verify and read the shared Framework revision
+        id: framework
+        working-directory: .github/scripts
+        run: |
+          python - <<'PY'
+          import os
+          from bump_framework_rev import check
+
+          revision = check()
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"revision={revision}", file=output)
+          PY
+      - uses: actions/checkout@v6
+        with:
+          repository: NVIDIA/cosmos-framework
+          ref: ${{ steps.framework.outputs.revision }}
+          path: checked-framework
+          persist-credentials: false
+      - name: Check Framework links, imports and the Bimanual receipt
+        run: |
+          python .github/scripts/bump_framework_rev.py --check --framework-repo checked-framework
+          python .github/scripts/check_framework_skills.py --framework-repo checked-framework
