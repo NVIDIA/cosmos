@@ -207,7 +207,7 @@ echo "OK: ${GPU_COUNT} GPU(s) visible on $(hostname)"
 
 Framework guardrails and previews need **ffmpeg**, **git-lfs**, and graphics libraries (`libxcb1`, `libgl1`, …). On hosts with `apt-get` (NGC PyTorch container, many training images), run the next cell to install them.
 
-If `apt-get` is unavailable, install the same packages with your OS package manager — see [Cosmos3 cookbooks README — System packages](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#system-packages-required-for-framework-guardrails).
+If `apt-get` is unavailable, install the same packages with your OS package manager — see [Cosmos3 cookbooks README — System packages](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cookbooks/cosmos3/README.md#system-packages-required-for-framework-guardrails).
 
 ```bash
 set -euo pipefail
@@ -245,7 +245,7 @@ Clones `COSMOS3_GIT_URL` into `COSMOS3_REPO` when the tree is not already presen
 
 Set `SKILL_DIR` as in [the skill](../SKILL.md). In the sandbox, use `COSMOS_FRAMEWORK_ROOT=/app/worktrees/repo`.
 Run this step and the install cell in one Bash shell. The [helper](../../framework-env.sh)
-checks the physical path depth and refuses to change an existing checkout at another revision.
+requires an absolute path and refuses to change an existing checkout at another revision.
 Keep any private `HF_HUB_CACHE` selected by the import preflight for inference.
 
 ```bash

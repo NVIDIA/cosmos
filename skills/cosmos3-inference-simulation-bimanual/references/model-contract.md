@@ -75,7 +75,7 @@ selected by the input trajectory, independently of the prediction chunk size.
 Framework provides four `sim_bimanual_stage*.toml` files under
 `examples/toml/sft_config/`. They select native local-bundle registrations from
 `cosmos_framework.configs.simulation.experiment.bimanual.stages`. Follow the
-[post-training tutorial](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-bimanual/SKILL.md) for exact names, resource
+[post-training tutorial](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cosmos3-post-train-simulation-bimanual/SKILL.md) for exact names, resource
 bindings and commands. The native builder uses the Cosmos3-Nano initializer and the
 user's own checkpoint chain, starts fresh optimization state at each new stage,
 and restores complete state for same-run resume. Do not substitute inference

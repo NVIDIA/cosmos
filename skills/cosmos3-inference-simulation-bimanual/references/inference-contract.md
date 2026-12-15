@@ -3,7 +3,7 @@
 ## Cosmos Framework
 
 Follow the [inference Skill](../SKILL.md) and its source,
-[Framework Bimanual inference](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/docs/inference_bimanual.md).
+[Framework Bimanual inference](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/docs/inference_bimanual.md).
 They provide the native install, HF download, input checker, generation command
 and output checks. Use the current default revision of
 `nvidia/Cosmos3-Nano-Sim-Bimanual` and run the checkpoint metadata preflight in
@@ -46,7 +46,7 @@ unified-schema and focused mixed-action manifests enumerated in the
 [inference Skill](../SKILL.md#hugging-face-hosted-examples). The checkpoint
 revision selects model weights and configuration; it does not pin the hosted
 examples. `unifiedv1` identifies the normalized 59D schema; its combined
-manifest may contain valid per-row robot/camera/robot routing. The focused
+manifest may mix robot and camera domains in the same sequence. The focused
 mixed-action manifest is an overlapping selection, not a mutually exclusive
 action schema. Follow the
 [native input preparation](../SKILL.md#2-prepare-the-data-contract-and-one-input-row)

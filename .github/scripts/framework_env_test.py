@@ -121,13 +121,24 @@ test -z "${HF_HUB_CACHE:-}"
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("ImportError", proc.stderr)
 
-    def test_reject_shallow_target_even_through_symlink(self):
+    def test_two_level_checkout_and_preflight(self):
+        with tempfile.TemporaryDirectory(dir="/tmp") as root:
+            proc = self.run_helper(
+                'source "$HELPER" checkout && source "$HELPER" preflight',
+                COSMOS_FRAMEWORK_ROOT=root,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_reject_nonempty_non_repository_even_through_symlink(self):
         alias = self.work / "deep" / "alias"
         alias.parent.mkdir()
-        alias.symlink_to("/tmp")
+        target = self.work / "existing files"
+        target.mkdir()
+        (target / "keep").touch()
+        alias.symlink_to(target)
         proc = self.run_helper('source "$HELPER" checkout', COSMOS_FRAMEWORK_ROOT=str(alias))
         self.assertNotEqual(proc.returncode, 0)
-        self.assertIn("three directories deep", proc.stderr)
+        self.assertIn("not a Framework checkout", proc.stderr)
 
     def test_incomplete_blob_is_preserved(self):
         partial = self.blobs / "weights.incomplete"
