@@ -7,7 +7,7 @@
 # Pass checkpoint names only for Hub-backed loads. Local snapshots need no cache change.
 
 cosmos_framework_env() {
-    local COSMOS_FRAMEWORK_REV=2af37d506d47d9d8b6652ef174afffeda5cf316a
+    local COSMOS_FRAMEWORK_REV=301a6246d3fe9399a5caa7671017ef3ee5d3cc94
     local root="${COSMOS_FRAMEWORK_ROOT:-${COSMOS3_REPO:-${FRAMEWORK_DIR:-$HOME/worktrees/cosmos-framework}}}"
     local mode="${1:-}" head cache
     if [[ $mode != checkout && $mode != preflight ]]; then

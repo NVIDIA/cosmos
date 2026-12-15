@@ -18,7 +18,7 @@ To capture a log, set `set -o pipefail` and pipe the entire `image` command to `
 
 ### Quickstart
 
-Set up the environment: [Cosmos Framework setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#cosmos-framework).
+Set up the environment: [Cosmos Framework setup](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cookbooks/cosmos3/README.md#cosmos-framework).
 Activate the framework venv created during setup (`$COSMOS3_REPO/.venv` at the
 cookbook root, `.agents/skills`), or call its `torchrun` by path. The notebook builds a full inference
 payload JSON (not the raw prompt asset alone); build one the same way, then run
@@ -85,7 +85,7 @@ four-GPU inference examples for `nvidia/Cosmos3-Super-Text2Image-4Step` and
 
 ### Distillation training recipe
 
-[`distill/README.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/generator/audiovisual/distill/README.md) documents the short T2I and I2V DMD2
+[`distill/README.md`](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cookbooks/cosmos3/generator/audiovisual/distill/README.md) documents the short T2I and I2V DMD2
 training, resume, and student-only export workflow. The first supported topology
 is exactly 8 GB200 nodes with 4 GPUs per node. This is an integration smoke
 recipe, not a production reproduction recipe.

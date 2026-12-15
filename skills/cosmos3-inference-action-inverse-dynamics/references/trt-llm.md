@@ -17,7 +17,7 @@ Keep `COSMOS3_TRTLLM_BASE_URL` from the launcher or restore it from the run’s
 `url` file. Use the block’s `stop` command after the request, including on failure.
 The following native launch is for Nano.
 
-Follow the shared [TensorRT-LLM setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#tensorrt-llm-generator), then run this
+Follow the shared [TensorRT-LLM setup](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cookbooks/cosmos3/README.md#tensorrt-llm-generator), then run this
 from the TensorRT-LLM checkout. This notebook is a client; keep the server in a separate terminal.
 
 ```bash
@@ -236,7 +236,7 @@ test -s "$artifacts/result_summary.md" && cat "$artifacts/result_summary.md"
 
 ### 1. "Follow the shared TensorRT-LLM setup": the setup guide's source build, quoted
 
-The setup guide ([cookbooks/cosmos3/README.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md), "TensorRT-LLM Generator" — in the framework checkout:
+The setup guide ([cookbooks/cosmos3/README.md](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cookbooks/cosmos3/README.md), "TensorRT-LLM Generator" — in the framework checkout:
 `.agents/skills/cookbooks/cosmos3/README.md`): "Install TensorRT-LLM following its upstream documentation. To build
 TensorRT-LLM from source, follow NVIDIA's Build from Source guide. This is the right path when you need a checkout that
 contains a recent Cosmos3 VisualGen change before it is available in your installed package or release image."
