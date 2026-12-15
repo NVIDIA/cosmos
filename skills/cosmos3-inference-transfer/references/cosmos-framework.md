@@ -411,11 +411,14 @@ for control in TRANSFER_CONTROLS:
     spec = load_transfer_spec(control)
     block = spec[control]
     print(
-        f"{control}: frames={spec.get('num_frames')} fps={spec.get('fps')} "
+        f"{control} spec: num_frames={spec.get('num_frames')} fps={spec.get('fps')} "
         f"guidance={spec.get('guidance')} control_guidance={spec.get('control_guidance')} "
         f"control={resolve_spec_path(block['control_path'])}"
     )
 ```
+
+These are request settings. For WSM, Framework pads the 100-frame control to a 101-frame chunk and saves 100 frames at 10 FPS.
+For depth, the control decodes at 29.97 FPS and Framework saves 121 frames at the requested 30 FPS.
 
 ## Nano Inference
 
