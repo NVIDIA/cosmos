@@ -399,7 +399,10 @@ Key fields:
 
 - **`aspect_ratio`** — aspect ratio of the control video; together with `resolution` determines the spatial dimensions (e.g. `720` + `16,9` → 1280 × 720).
 
-- **`fps`** — Cosmos Framework uses the frame rate of the source video at `vision_path` when available. With only precomputed controls at `control_path`, it uses the spec's `fps`. The bundled depth control decodes at 29.97 FPS and the [depth spec](../framework-specs/depth.json) sets the output to 30 FPS.
+- **`fps`** — Cosmos Framework uses the source video's frame rate when `vision_path` supplies a video.
+  With only precomputed controls at `control_path`, the output rate depends on `transfer_resize_mode`.
+  The default `center_crop` uses the spec's `fps`. With `direct_resize`, Framework uses the decoded control video's frame rate.
+  For the bundled [depth spec](../framework-specs/depth.json), that gives 30 FPS with `center_crop` and 29.97 FPS with `direct_resize`.
 
 - **`num_frames`** — requested frame count. Cosmos Framework takes the output length from the decoded control frames, capped by `max_frames` when set. The [WSM spec](../framework-specs/wsm.json) sets both `num_frames` and `num_video_frames_per_chunk` to 101. Framework repeats the last control frame to fill the chunk, then trims the result to the original 100 frames. The Diffusers, vLLM-Omni and SGLang examples pass the spec's frame count to their backends.
 

@@ -418,7 +418,8 @@ for control in TRANSFER_CONTROLS:
 ```
 
 These are request settings. For WSM, Framework pads the 100-frame control to a 101-frame chunk and saves 100 frames at 10 FPS.
-For depth, the control decodes at 29.97 FPS and Framework saves 121 frames at the requested 30 FPS.
+For depth, the control decodes at 29.97 FPS. The default `center_crop` mode saves 121 frames at the requested 30 FPS.
+With `transfer_resize_mode="direct_resize"`, the same control yields 121 frames at 29.97 FPS.
 
 ## Nano Inference
 
