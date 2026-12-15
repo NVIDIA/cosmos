@@ -21,7 +21,7 @@ export COSMOS_DEVICE=cuda WANDB_MODE=disabled
 export OMP_NUM_THREADS=1 TOKENIZERS_PARALLELISM=false
 ```
 
-The [helper](../../framework-env.sh) uses the validated Framework revision and checks the physical path. Use `/app/worktrees/repo` in the sandbox. For CUDA 12.8, use `cu128-train` consistently.
+The [helper](../../framework-env.sh) uses the validated Framework revision and requires an absolute path. Use `/app/worktrees/repo` in the sandbox. For CUDA 12.8, use `cu128-train` consistently.
 Both training groups include matched NPP packages. Complete the
 [native-library and CUDA-toolkit setup](environment.md) on each host.
 After the native libraries are available, run the import check in this shell before continuing.

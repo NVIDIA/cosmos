@@ -27,7 +27,7 @@ signals." Five variants, one per cookbook notebook, sharing the same specs, cont
 
 From the directory containing this `SKILL.md`, run `export SKILL_DIR="$(pwd -P)"`. Use that directory for bundled assets and reference examples. For the native Framework backend, set `COSMOS_FRAMEWORK_ROOT` to the absolute path of a separate [Framework checkout](https://github.com/NVIDIA/cosmos-framework). The native examples call it `COSMOS3_REPO`.
 
-For native Framework inference, use `COSMOS_FRAMEWORK_ROOT=/app/worktrees/repo` in the evaluation sandbox. Elsewhere choose an absolute path at least three directories deep after symlink resolution. The validated Framework revision indexes `parents[7]` when importing LiDAR support.
+For native Framework inference, use `COSMOS_FRAMEWORK_ROOT=/app/worktrees/repo` in the evaluation sandbox. Elsewhere choose an absolute checkout path such as `/app/repo`.
 
 Keep the native setup and inference in one Bash shell. The [Framework helper](../framework-env.sh) checks out the validated revision, enters its root and tests the inference import with the installed Python after `uv sync`. If Framework would reject symlinked model blobs, the preflight selects a private `HF_HUB_CACHE`. Keep that export for inference and allow space for a fresh download.
 

@@ -20,7 +20,7 @@ variants that share the same model family, prompt format and bundled assets.
 
 From the directory containing this `SKILL.md`, run `export SKILL_DIR="$(pwd -P)"`. Use that directory for bundled assets and reference examples. For the native Framework backend, set `COSMOS_FRAMEWORK_ROOT` to the absolute path of a separate [Framework checkout](https://github.com/NVIDIA/cosmos-framework). The native examples call it `COSMOS3_REPO`.
 
-For native Framework inference, use `COSMOS_FRAMEWORK_ROOT=/app/worktrees/repo` in the evaluation sandbox. Elsewhere choose an absolute path at least three directories deep after symlink resolution. The validated Framework revision indexes `parents[7]` when importing LiDAR support.
+For native Framework inference, use `COSMOS_FRAMEWORK_ROOT=/app/worktrees/repo` in the evaluation sandbox. Elsewhere choose an absolute checkout path such as `/app/repo`.
 
 Use [the single-GPU launcher](../run-framework.sh) for native Edge or Nano text-to-image requests. It checks the pinned checkout, syncs dependencies if needed and runs cache preflight in the process that launches inference. If logging with `tee`, pipe the entire launcher command with `set -o pipefail`. A separately piped `source` loses shell exports.
 

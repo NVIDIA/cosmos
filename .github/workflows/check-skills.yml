@@ -27,7 +27,9 @@ jobs:
       - name: Validate the skill matrix and run offline tests
         run: |
           python .github/scripts/skill_eval.py check
-          python -m unittest discover -s .github/scripts -p '*_test.py'
+          # check-hf-links.yml already runs the separate model-card suite.
+          (cd .github/scripts && python -m unittest check_inference_setup_test docker_server_test \
+            framework_env_test skill_contracts_test skill_outputs_test trtllm_client_test trtllm_image_test)
       - name: Verify and read the shared Framework revision
         id: framework
         working-directory: .github/scripts

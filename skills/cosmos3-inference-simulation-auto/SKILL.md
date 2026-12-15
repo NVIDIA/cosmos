@@ -27,7 +27,7 @@ This skill replaces the inference skills `cosmos3-nano-transfer-auto-inference` 
 
 From the directory containing this `SKILL.md`, export `SKILL_DIR="$(pwd -P)"`. The helpers, WSM renderer, templates and negative prompt all live here. The reference cells also accept the legacy `COSMOS_COOKBOOK_ROOT` set to this directory, its parent, or the Cosmos repository root.
 
-For native Framework inference, use `COSMOS_FRAMEWORK_ROOT=/app/worktrees/repo` in the evaluation sandbox. Elsewhere choose an absolute path at least three directories deep after symlink resolution. The validated Framework revision indexes `parents[7]` when importing LiDAR support.
+For native Framework inference, use `COSMOS_FRAMEWORK_ROOT=/app/worktrees/repo` in the evaluation sandbox. Elsewhere choose an absolute checkout path such as `/app/repo`.
 
 Keep the native setup and inference in one Bash shell. The [Framework helper](../framework-env.sh) checks out the validated revision, enters its root and tests the inference import with the installed Python after `uv sync`.
 

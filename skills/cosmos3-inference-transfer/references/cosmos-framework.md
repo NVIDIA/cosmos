@@ -245,7 +245,7 @@ Clones `COSMOS3_GIT_URL` into `COSMOS3_REPO` when the tree is not already presen
 
 Set `SKILL_DIR` as in [the skill](../SKILL.md). In the sandbox, use `COSMOS_FRAMEWORK_ROOT=/app/worktrees/repo`.
 Run this step and the install cell in one Bash shell. The [helper](../../framework-env.sh)
-checks the physical path depth and refuses to change an existing checkout at another revision.
+requires an absolute path and refuses to change an existing checkout at another revision.
 Keep any private `HF_HUB_CACHE` selected by the import preflight for inference.
 
 ```bash

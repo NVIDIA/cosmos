@@ -15,15 +15,15 @@ cosmos_framework_env() {
         return 2
     fi
     shift
-    # lidar_paths.py resolves its own filename and indexes parents[7] during import.
-    # A symlink to a shallow tree does not add a physical path component.
     python3 - "$root" <<'PY' || return 1
 import sys
 from pathlib import Path
 
 root = Path(sys.argv[1])
-if not root.is_absolute() or len(root.resolve().parts) < 4:
-    sys.exit("Use an absolute checkout at least three directories deep, e.g. /app/worktrees/repo")
+if not root.is_absolute():
+    sys.exit("Use an absolute checkout path, e.g. /app/repo")
+if root.is_dir() and not (root / ".git").exists() and any(root.iterdir()):
+    sys.exit(f"{root} is not a Framework checkout. Choose an empty directory.")
 PY
     if [[ $mode == checkout && ! -e "$root/.git" ]]; then
         mkdir -p "$(dirname "$root")" || return 1
