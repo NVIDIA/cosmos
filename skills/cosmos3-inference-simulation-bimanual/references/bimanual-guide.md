@@ -24,17 +24,21 @@ For the complete input contract and troubleshooting guidance, use the
 
 ## Set up Cosmos Framework
 
-From a dedicated checkout of the public repository:
+Set `SKILL_DIR` and `FRAMEWORK_DIR` as in [the skill](../SKILL.md). Use `/app/worktrees/repo` in the sandbox.
+
+> **Skill note (not in the source):** the source installs `--group cu130 --extra guardrail` only. At the cosmos-framework revision this skill pins, `python -m cosmos_framework.scripts.inference` imports `wandb` (through `cosmos_framework/runtime/profiling/allocator_stats.py`), which only the `train` extra installs, so that install stops with `ModuleNotFoundError: No module named 'wandb'`. This skill adds `--extra train`.
 
 ```bash
-git clone https://github.com/NVIDIA/cosmos-framework.git
-cd cosmos-framework
+set -euo pipefail
+source "$SKILL_DIR/../framework-env.sh" checkout
 git lfs install --local
 export UV_CACHE_DIR="${UV_CACHE_DIR:-$PWD/.uv-cache}"
 uvx --from 'uv==0.11.29' uv lock --check
-uvx --from 'uv==0.11.29' uv sync --locked --group cu130 --extra guardrail
+uvx --from 'uv==0.11.29' uv sync --locked --group cu130 --extra train --extra guardrail
 source .venv/bin/activate
 export COSMOS_INTERNAL=0 COSMOS_TRAINING=0
+source "$SKILL_DIR/../framework-env.sh" preflight
+.venv/bin/python -m cosmos_framework.scripts.inference --help
 ```
 
 Select the CUDA dependency group that matches the installed driver. Keep the
@@ -165,13 +169,13 @@ are not fixed model limits.
 ## Adapt the model
 
 To train on another supported data source, follow the
-[Bimanual post-training Skill](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-bimanual/SKILL.md).
+[Bimanual post-training Skill](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-bimanual/SKILL.md).
 Framework expects a completed local training bundle containing its manifest,
 samples, local resources, and tokenizer files.
 
 ## Related
 
-- [Bimanual inference guide](https://github.com/NVIDIA/cosmos-framework/blob/main/docs/inference_bimanual.md)
-- [Bimanual data preflight](https://github.com/NVIDIA/cosmos-framework/blob/main/docs/bimanual_data_preflight.md)
+- [Bimanual inference guide](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/docs/inference_bimanual.md)
+- [Bimanual data preflight](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/docs/bimanual_data_preflight.md)
 - [Hugging Face model and examples](https://huggingface.co/nvidia/Cosmos3-Nano-Sim-Bimanual)
 - [vLLM-Omni](https://github.com/vllm-project/vllm-omni)

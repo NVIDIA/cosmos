@@ -2,12 +2,24 @@
 
 Scope: the native PyTorch backend — the README quickstart, the notebook's environment variables, framework checkout, `uv` install and GPU check, and the per-use-case `torchrun -m cosmos_framework.scripts.inference` runs for Cosmos3-Nano, Nano FP8, Cosmos3-Super, the Super 4-Step students and Cosmos3-Edge; the payload helpers, asset sets and sampling tables this notebook shares with the other backends are referenced from payloads.md.
 
+## Single-GPU Edge and Nano text-to-image
+
+Use [Variant 2](../SKILL.md) to build a full payload JSON. Run the [launcher](../../run-framework.sh) in `image` mode for these requests. It performs §§ 3–4 and invokes the checkout’s `torchrun --nproc-per-node=1 -m cosmos_framework.scripts.inference` with the provided flags. It checks the requested checkpoint on every launch. The installer runs once per checkout, venv, uv version and CUDA dependency group.
+
+For a separate § 5 GPU check before launch, this optional command prepares the environment and checks both Hub models. Use the same absolute checkout, venv and cache settings in each shell.
+
+```bash
+LD_LIBRARY_PATH= bash "$SKILL_DIR/../run-framework.sh" setup "$COSMOS_FRAMEWORK_ROOT" Cosmos3-Edge Cosmos3-Nano
+```
+
+To capture a log, set `set -o pipefail` and pipe the entire `image` command to `tee`. Piping a sourced preflight alone discards its private `HF_HUB_CACHE` before inference. For other recipes, including multi-GPU runs, use the notebook instructions below.
+
 ## Quickstart (cookbook README)
 
 ### Quickstart
 
-Set up the environment: [Cosmos Framework setup](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md#cosmos-framework).
-Activate the framework venv created during setup (`packages/cosmos3/.venv` at the
+Set up the environment: [Cosmos Framework setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#cosmos-framework).
+Activate the framework venv created during setup (`$COSMOS3_REPO/.venv` at the
 cookbook root, `.agents/skills`), or call its `torchrun` by path. The notebook builds a full inference
 payload JSON (not the raw prompt asset alone); build one the same way, then run
 from this folder:
@@ -73,7 +85,7 @@ four-GPU inference examples for `nvidia/Cosmos3-Super-Text2Image-4Step` and
 
 ### Distillation training recipe
 
-[`distill/README.md`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/generator/audiovisual/distill/README.md) documents the short T2I and I2V DMD2
+[`distill/README.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/generator/audiovisual/distill/README.md) documents the short T2I and I2V DMD2
 training, resume, and student-only export workflow. The first supported topology
 is exactly 8 GB200 nodes with 4 GPUs per node. This is an integration smoke
 recipe, not a production reproduction recipe.
@@ -143,25 +155,16 @@ os.environ.setdefault("COSMOS3_IMAGE_MASTER_PORT", free_local_port())
 
 ## 3. Clone or Reuse Cosmos Framework
 
+For one-GPU Edge or Nano text-to-image, skip §§ 3–4 and use the launcher above.
+
+Set `SKILL_DIR` as in [the skill](../SKILL.md). In the sandbox, use `COSMOS_FRAMEWORK_ROOT=/app/worktrees/repo`.
+Run this step and the install cell in one Bash shell. The [helper](../../framework-env.sh)
+checks the physical path depth and refuses to change an existing checkout at another revision.
+Keep any private `HF_HUB_CACHE` selected by the import preflight for inference.
+
 ```bash
 set -euo pipefail
-
-mkdir -p "$(dirname "$COSMOS3_REPO")"
-
-if [ -f "$COSMOS3_REPO/pyproject.toml" ] && [ -d "$COSMOS3_REPO/cosmos_framework" ]; then
-  echo "Using existing framework checkout: $COSMOS3_REPO"
-elif [ -e "$COSMOS3_REPO" ]; then
-  echo "COSMOS3_REPO exists but is not a Cosmos Framework checkout: $COSMOS3_REPO"
-  echo "Set COSMOS3_REPO to the staged framework checkout, for example packages/cosmos-framework."
-  exit 1
-else
-  echo "Cloning $COSMOS3_GIT_URL into $COSMOS3_REPO"
-  git clone "$COSMOS3_GIT_URL" "$COSMOS3_REPO"
-fi
-
-cd "$COSMOS3_REPO"
-git status --short --branch
-git remote -v
+source "$SKILL_DIR/../framework-env.sh" checkout
 ```
 
 ## 4. Install Native PyTorch Dependencies
@@ -171,12 +174,12 @@ Installs framework dependencies with `cu130-train` by default.
 ```bash
 set -euo pipefail
 
-if ! command -v uv >/dev/null 2>&1; then
-  echo "uv is not installed. Install it first: https://docs.astral.sh/uv/getting-started/installation/"
-  exit 1
+if ! uv --version 2>/dev/null | grep -q '^uv 0\.11\.29'; then
+  curl -LsSf https://astral.sh/uv/0.11.29/install.sh | env UV_INSTALL_DIR="$HOME/.local/uv-0.11.29" INSTALLER_NO_MODIFY_PATH=1 sh
+  export PATH="$HOME/.local/uv-0.11.29:$PATH"
+  hash -r
 fi
 
-export GIT_LFS_SKIP_SMUDGE=1
 cd "$COSMOS3_REPO"
 export UV_PROJECT_ENVIRONMENT="${UV_PROJECT_ENVIRONMENT:-$COSMOS3_UV_ENV}"
 echo "Using UV_PROJECT_ENVIRONMENT=$UV_PROJECT_ENVIRONMENT"
@@ -186,9 +189,10 @@ if [ ! -x "$COSMOS3_UV_ENV/bin/python" ]; then
   echo "Check UV_PROJECT_ENVIRONMENT above; uv created the environment somewhere else or the install failed."
   exit 1
 fi
+LD_LIBRARY_PATH= source "$SKILL_DIR/../framework-env.sh" preflight Cosmos3-Edge Cosmos3-Nano
 ```
 
-Skill note (not in the notebook): `command -v uv` is not enough — the uv version must equal `tool.uv.required-version` of the checkout (`==0.11.29` in its `pyproject.toml`), which uv applies from any cwd under the checkout; any other uv aborts `uv sync` with exit 2 (`error: Required uv version ==0.11.29 does not match the running version …`). `uv self update 0.11.29` only works for a standalone-installer uv (it refuses for pip/apt/vendored uv: `Self-update is only available for uv binaries installed via the standalone installation scripts`). SKILL.md Variant 2 has the preflight: install the pinned uv side-by-side (`curl -LsSf "https://astral.sh/uv/0.11.29/install.sh" | env UV_INSTALL_DIR="$HOME/.local/uv-0.11.29" INSTALLER_NO_MODIFY_PATH=1 sh`, then put that directory first on `PATH`), or leave the `uv` on PATH alone and run `GIT_LFS_SKIP_SMUDGE=1 uvx --from 'uv==0.11.29' uv sync --all-extras --group="$COSMOS3_UV_GROUP"` from the checkout.
+Skill note (not in the notebook): `command -v uv` is not enough — the uv version must equal `tool.uv.required-version` of the checkout (`==0.11.29` in its `pyproject.toml`), which uv applies from any cwd under the checkout; any other uv aborts `uv sync` with exit 2 (`error: Required uv version ==0.11.29 does not match the running version …`). `uv self update 0.11.29` only works for a standalone-installer uv (it refuses for pip/apt/vendored uv: `Self-update is only available for uv binaries installed via the standalone installation scripts`). For a manual installation, install the pinned uv side-by-side (`curl -LsSf "https://astral.sh/uv/0.11.29/install.sh" | env UV_INSTALL_DIR="$HOME/.local/uv-0.11.29" INSTALLER_NO_MODIFY_PATH=1 sh`, then put that directory first on `PATH`), or leave the `uv` on PATH alone and run `GIT_LFS_SKIP_SMUDGE=1 uvx --from 'uv==0.11.29' uv sync --all-extras --group="$COSMOS3_UV_GROUP"` from the checkout.
 
 ## 5. Verify GPU and Python Environment
 

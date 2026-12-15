@@ -1,6 +1,6 @@
 # Input contract
 
-> **Skill note (not in the source):** this file is the input part of the Sim-Bimanual data contract, moved verbatim from the data contract reference of the Sim-Bimanual post-training skill (cosmos-framework `main` 45fecab): its sections "Geometry and action mapping" and "Timing and sampling", then the inference action sidecar that closed it, here under an added heading. No link target changed. The local training bundle part of that data contract is the [data contract](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-bimanual/references/data-contract.md) of the Sim-Bimanual post-training skill.
+> **Skill note (not in the source):** this file is the input part of the Sim-Bimanual data contract, moved verbatim from the data contract reference of the Sim-Bimanual post-training skill (cosmos-framework `main` 45fecab): its sections "Geometry and action mapping" and "Timing and sampling", then the inference action sidecar that closed it, here under an added heading. No link target changed. The local training bundle part of that data contract is the [data contract](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-bimanual/references/data-contract.md) of the Sim-Bimanual post-training skill.
 
 ## Geometry and action mapping
 

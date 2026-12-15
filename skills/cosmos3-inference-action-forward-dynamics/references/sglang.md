@@ -52,7 +52,7 @@ curl http://localhost:30000/v1/models
 To serve Cosmos3-Nano in FP8, you can either:
 
 - Download the prebuilt FP8 checkpoint from Hugging Face: `nvidia/Cosmos3-Nano-FP8`.
-- Quantize a checkpoint yourself by following the [quantization guide](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-quantization/SKILL.md).
+- Quantize a checkpoint yourself by following the [quantization guide](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-quantization/SKILL.md).
 
 To serve the prebuilt checkpoint, pass its Hugging Face ID to `--model-path`:
 
@@ -140,7 +140,7 @@ The action input is prepared in a JSON file, which can be converted from camera 
 ```python
 if str(COSMOS3_FRAMEWORK_PATH) not in sys.path:
     sys.path.insert(0, str(COSMOS3_FRAMEWORK_PATH))
-from cosmos_framework.data.generator.action.utils.pose_utils import pose_rel_to_abs
+from cosmos_framework.datasets.generator.action.utils.pose_utils import pose_rel_to_abs
 
 poses_abs = np.array([...]) # [T, 4, 4], camera-to-world transformation in opencv convention, unit in meter
 poses_rel = pose_abs_to_rel(
@@ -214,7 +214,7 @@ import os
 # path before importing `cosmos_framework`.
 if str(COSMOS3_FRAMEWORK_PATH) not in sys.path:
     sys.path.insert(0, str(COSMOS3_FRAMEWORK_PATH))
-from cosmos_framework.data.generator.action.utils.pose_utils import pose_rel_to_abs
+from cosmos_framework.datasets.generator.action.utils.pose_utils import pose_rel_to_abs
 
 # frustum: apex + image-rectangle corners (camera +Z forward), and their edges
 _FRUSTUM = np.array([[0, 0, 0], [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]], float)

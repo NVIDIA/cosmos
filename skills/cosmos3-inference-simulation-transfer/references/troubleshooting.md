@@ -1,6 +1,6 @@
 # Troubleshoot Cosmos3-Nano-Sim-Transfer
 
-> **Skill note (not in the source):** this file holds the opening guidance and the Runtime, Model and runtime, Media and data and Inference sections of the Sim-Transfer troubleshooting sub-skill (cosmos-framework `main` 45fecab), the matching rows of its failure playbook, and the support-request paragraph that closed "Training state" in the source (here under "Support request"). "Training state" and its failure rows are in the Sim-Transfer post-training skill's [troubleshooting reference](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-transfer/references/troubleshooting.md#training-state).
+> **Skill note (not in the source):** this file holds the opening guidance and the Runtime, Model and runtime, Media and data and Inference sections of the Sim-Transfer troubleshooting sub-skill (cosmos-framework `main` 45fecab), the matching rows of its failure playbook, and the support-request paragraph that closed "Training state" in the source (here under "Support request"). "Training state" and its failure rows are in the Sim-Transfer post-training skill's [troubleshooting reference](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-transfer/references/troubleshooting.md#training-state).
 
 Start with the first failing operation and preserve the last completed
 checkpoint and existing outputs. Compare the effective inputs and model
@@ -74,7 +74,7 @@ edge and blur from RGB.
 Each training draw selects one control. A numeric stratum identifies a
 temporal length bucket, not a modality. Local-caption bounds are exclusive:
 `[0,121)` means frames 0 through 120. Generic video-caption JSONL instead uses
-inclusive ends. Follow the [local data contract](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-transfer/references/local-dataset.md).
+inclusive ends. Follow the [local data contract](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-transfer/references/local-dataset.md).
 
 If `local_simulation` cannot import, use the pinned Framework checkout and
 install its environment. The native local data route requires
@@ -104,8 +104,8 @@ the supported canvas. Preserve the selected example's history policy:
 
 - `example2`: full history, `--kv-cache-inference-size 0 --attention-sink-size 0`.
 - `example1` depth/segmentation long rollout: `--kv-cache-inference-size 30
-  --attention-sink-size 3`, with a 601-frame processing window and
-  `max_frames: 600`. All 600 frames are retained.
+  --attention-sink-size 3`, with a 597-frame processing window and
+  `max_frames: 597`, the longest `4n+1` count within the 600 source frames.
 
 With model-size output, `vision.mp4` is the generated RGB. With original-size
 output, `vision_model.mp4` retains model-native RGB. `transfer_geometry`
@@ -128,7 +128,8 @@ records source, model, output and encoder-padding dimensions. See
 | `Direct Transfer resizing requires condition_stream_encode=false`                                                                                   | Streaming control encoding conflicts with the selected resize               | Pass `--no-condition-stream-encode`                                                                           |
 | Denoising step/shift flags have no effect                                                                                                           | Distilled Stage 3 uses its fixed sampler                                    | Preserve the stored four-step stochastic schedule                                                             |
 | CUDA out of memory on a longer input                                                                                                                | Full-history cache growth or decoded tensors                                | Identify the allocation and shorten the request; retain the selected example's history policy                 |
-| example1 stops before frame 600                                                                                                                     | A reduced decoding cap or trimmed input was used                            | Restore the complete HF input, 601-frame processing window and `max_frames: 600` for depth or segmentation    |
+| example1 stops before frame 597                                                                                                                     | A reduced decoding cap or trimmed input was used                            | Restore the complete HF input, 597-frame processing window and `max_frames: 597` for depth or segmentation    |
+| `num_frames must round-trip through the video tokenizer's frame geometry`                                                                           | The decoded frame count is not `4n+1`                                       | Set `num_frames`, `num_video_frames_per_chunk` and `max_frames` to a `4n+1` count within the input            |
 | Unexpected output dimensions                                                                                                                        | Source-size restoration, control display or encoder padding                 | Read native `transfer_geometry`; use `vision_model.mp4` for model-size comparison when restoration is enabled |
 | Previous results are overwritten by a repeated request                                                                                              | Inference regenerates requests and writes to the same matching output paths | Select a fresh output directory to retain earlier results for comparison                                      |
 
@@ -145,6 +146,6 @@ and private media paths.
 - [Model contract](model-contract.md)
 - [Environment requirements](environment.md)
 - [Hugging Face examples](hf-sample.md)
-- [Local training data contract](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-transfer/references/local-dataset.md)
+- [Local training data contract](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-transfer/references/local-dataset.md)
 - [Inference parameters and coupled settings](inference-contract.md)
 - [Output files](output.md)

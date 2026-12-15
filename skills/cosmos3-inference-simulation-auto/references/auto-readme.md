@@ -25,7 +25,7 @@ Native notebooks offer 480p or 720p and RGB-only, joint RGB/LiDAR, or WSM-only T
 
 ## Setup and sample
 
-Follow the [Framework setup guide](https://github.com/NVIDIA/cosmos-framework/blob/main/docs/setup.md) before opening a
+Follow the [Framework setup guide](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/docs/setup.md) before opening a
 native notebook with that environment's Python kernel. Start from the repository
 root or this Auto folder. Serving notebooks document their separate server and
 client environments. Authenticate with Hugging Face and accept any required model
@@ -65,7 +65,7 @@ and [Sim-Auto skill](../SKILL.md#sim-auto) for model-specific guidance.
 Use explicit `camera_key` values that match the physical views. Keep calibration,
 RGB, WSM, captions and LiDAR synchronized, using the model's expected timing and
 WSM 4.0.1 rendering. For data and rig adaptation, follow the
-[Transfer-Auto post-training skill](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-auto/SKILL.md#fine-tune-transfer-auto).
+[Transfer-Auto post-training skill](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-auto/SKILL.md#fine-tune-transfer-auto).
 
 ## Rendering WSM from your own scene
 

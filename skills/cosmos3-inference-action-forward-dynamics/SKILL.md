@@ -25,14 +25,15 @@ entrypoint, diffusers in-process, and the TensorRT-LLM, vLLM-Omni and SGLang vid
 From the directory containing this `SKILL.md`, set these once in the shell that launches the reference cells.
 Use an absolute path to your separate [Cosmos Framework checkout](https://github.com/NVIDIA/cosmos-framework) for Framework inference, pose helpers or the larger cookbook datasets.
 
-In the evaluation sandbox the skill lives in `/app/cosmos/skills/`. For a case requiring Framework, set `COSMOS_FRAMEWORK_ROOT=/app/repo` and clone a fresh runtime there if needed:
-`git clone --depth 1 https://github.com/NVIDIA/cosmos-framework.git "$COSMOS_FRAMEWORK_ROOT"`. Use your own checkout path outside the sandbox.
+For native Framework inference, use `COSMOS_FRAMEWORK_ROOT=/app/worktrees/repo` in the evaluation sandbox. Elsewhere choose an absolute path at least three directories deep after symlink resolution. The validated Framework revision indexes `parents[7]` when importing LiDAR support.
+
+Use the [single-GPU AV launcher](../run-framework.sh) for Framework AV requests. It runs the pinned installer and preflight before launching the model, including when each terminal command starts a new shell. Set the paths below in each shell, or pass the absolute paths directly.
 
 ```bash
 export SKILL_DIR="$(pwd -P)"
 export COSMOS_ACTION_SKILL="$(cd "$SKILL_DIR/../cosmos3-inference-action" && pwd -P)"
 export PYTHONPATH="$COSMOS_ACTION_SKILL/scripts${PYTHONPATH:+:$PYTHONPATH}"
-export COSMOS_FRAMEWORK_ROOT="${COSMOS_FRAMEWORK_ROOT:-${COSMOS3_REPO:-$HOME/cosmos-framework}}"
+export COSMOS_FRAMEWORK_ROOT="${COSMOS_FRAMEWORK_ROOT:-${COSMOS3_REPO:-$HOME/worktrees/cosmos-framework}}"
 export COSMOS3_REPO="$COSMOS_FRAMEWORK_ROOT"
 export COSMOS3_FRAMEWORK_PATH="$COSMOS_FRAMEWORK_ROOT"
 export COSMOS_ROOT="$COSMOS_FRAMEWORK_ROOT/.agents/skills"
@@ -52,8 +53,8 @@ Before the first command of any variant, including the single AV smoke rollout:
    `cu130-train` for a 13.x driver, `cu128` / `cu128-train` for 12.x, per the framework and diffusers notebooks' configuration
    sections, Variants 1 and 2; the server variants pick a container image instead), the memory picks the model (table below).
 3. The shared Action skill supplies the small sample media and trajectories. The references use those first and read any remaining inputs from the separate Framework cookbook. Materialize its Git LFS objects before selecting an unbundled example.
-4. Setup is the shared guide [cookbooks/cosmos3/README.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md) (the notebooks' "Follow the shared ... setup" links) plus
-   [cosmos3-setup/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-setup/SKILL.md) (framework checkout, uv 0.11.29). Variant 1 (including its § 9 UMI-LeRobot episode) and the DROID and hand-pose
+4. Setup is the shared guide [cookbooks/cosmos3/README.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md) (the notebooks' "Follow the shared ... setup" links) plus
+   [cosmos3-setup/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-setup/SKILL.md) (framework checkout, uv 0.11.29). Variant 1 (including its § 9 UMI-LeRobot episode) and the DROID and hand-pose
    examples of Variants 2, 4 and 5 use the Framework checkout for dataset readers or pose utilities. The AV asset files themselves are packaged with the skill.
 5. Guardrails differ per notebook (quoted in each variant). README "Overview": access to the gated
    `nvidia/Cosmos-1.0-Guardrail` Hugging Face repository is required whenever they stay on; the README names each switch.
@@ -71,7 +72,7 @@ Before the first command of any variant, including the single AV smoke rollout:
 - Inverse dynamics (ego-motion from a video) is `../cosmos3-inference-action-inverse-dynamics/SKILL.md`; policy (future
   observations plus actions from an instruction) is `../cosmos3-inference-action-policy/SKILL.md`; the row's README, Action
   Definition and assets are `../cosmos3-inference-action/SKILL.md`; text/image-to-video without actions is
-  `../cosmos3-inference-generate-media/SKILL.md`; environment failures go to [cosmos3-env-troubleshoot/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-env-troubleshoot/SKILL.md)
+  `../cosmos3-inference-generate-media/SKILL.md`; environment failures go to [cosmos3-env-troubleshoot/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-env-troubleshoot/SKILL.md)
 
 ## Bundled assets (vendored in the entry skill)
 
@@ -91,7 +92,7 @@ Skill note (not in the source): materialising a non-vendored example. The LeRobo
 plain git blobs present in every checkout; only the media are LFS objects. Either run
 `git -C "$COSMOS_FRAMEWORK_ROOT" lfs pull --include=".agents/skills/cookbooks/cosmos3/generator/action/assets/<example>/**"` in a checkout with git-lfs
 installed, or download each LFS object from the public repository at the pinned commit,
-`https://media.githubusercontent.com/media/NVIDIA/cosmos-framework/bbd4a67c3cf54cc6699464ad1259f3a0f6537da9/<path>`
+`https://media.githubusercontent.com/media/NVIDIA/cosmos-framework/2af37d506d47d9d8b6652ef174afffeda5cf316a/<path>`
 (`<path>` = the file's repository path under `.agents/skills/cookbooks/cosmos3/generator/action/assets/`), into the same
 relative layout; then point the notebook's `resolve_input(...)` / `asset_path(...)` / dataset `root` at the materialised
 directory (the Variant 2 and 4 DROID cells also accept `COSMOS3_DROID_ROOT`).
@@ -114,30 +115,14 @@ Camera, § 8 DROID (autoregressive, non-vendored episode), § 9 UMI (`umi_lerobo
 (non-vendored) repeat the pattern. README Quickstart: the README copy's "Run with Cosmos Framework" (the
 `torchrun --nproc-per-node=1 ... --parallelism-preset=latency` form; the notebook runs the module directly, below).
 
-"Tested path from the audit": "Framework checkout: `packages/cosmos3`", "Install command:
-`uv sync --all-extras --group=cu130-train`", "Models: `Cosmos3-Nano` (default), `Cosmos3-Edge`, and `Cosmos3-Super`";
-"Every inference cell below reads the checkpoint from `COSMOS3_CHECKPOINT_PATH` (set in step 2, default `Cosmos3-Nano`)".
-§ 2 exports `COSMOS3_REPO`, `COSMOS3_UV_GROUP` (`cu130-train`; "use `cu128-train` for a CUDA 12.x driver"),
-`COSMOS3_OUTPUT_ROOT`, `COSMOS3_CHECKPOINT_PATH`, `HF_HOME`, `CUDA_VISIBLE_DEVICES`. § 4 install ("May take several minutes"), plus a skill-added first line:
+For AV, use the launcher in place of the separate clone and install cells in §§ 3–4. It verifies the pinned checkout through `framework-env.sh` and syncs all extras with uv 0.11.29. The dependency group defaults to `cu130-train`. Set `COSMOS3_UV_GROUP=cu128-train` for CUDA 12.8 in every call. Keep the GPU checks in § 5.
 
 ```bash
-uv --version 2>/dev/null | grep -q '^uv 0\.11\.29' || { curl -LsSf https://astral.sh/uv/0.11.29/install.sh | env UV_INSTALL_DIR="$HOME/.local/bin" sh; export PATH="$HOME/.local/bin:$PATH"; hash -r; }  # skill note (not in the source): the checkout pins uv ==0.11.29; `uv self update` works only for a standalone-installer uv
-set -euo pipefail
-
-if ! command -v uv >/dev/null 2>&1; then
-  echo "uv is not installed. Install it first: https://docs.astral.sh/uv/getting-started/installation/"
-  exit 1
-fi
-
-export GIT_LFS_SKIP_SMUDGE=1
-cd "$COSMOS3_REPO"
-uv sync --all-extras --group="$COSMOS3_UV_GROUP"
+export COSMOS3_OUTPUT_ROOT="${COSMOS3_OUTPUT_ROOT:-$PWD/outputs}"
+bash "$SKILL_DIR/../run-framework.sh" setup "$COSMOS_FRAMEWORK_ROOT"
 ```
 
-Skill note (not in the source): `uv sync` in the checkout needs the uv its `pyproject.toml` pins (`[tool.uv] required-version = "==0.11.29"`);
-the notebook only checks that `uv` exists, so the first line above installs 0.11.29 beside a different host uv (`uv self update 0.11.29` applies only
-to a standalone-installer uv and exits 2 on a package-managed one: 3 of 4 eval agents, eval 2026-11-08). Setup guide: "Framework inference enables
-**guardrails by default**" (system packages plus the gated guardrail); the AV cell below keeps them on; the notebook's DROID, UMI and hand-pose runs pass `--no-guardrails` (the README's switch).
+`setup` is optional if your JSONL is ready. The `av` command below also performs setup when needed. It checks for incompatible Hub blobs and runs the import preflight immediately before inference. When needed, calls reuse an owner-only cache beside the shared Hub cache or in the checkout if that parent is read-only. Keep the same Hugging Face login or supply `HF_TOKEN` through the environment.
 
 The AV spec (§ 6) is "a JSONL spec, one line per run. Each line shares the same start frame (`vision_path`) but uses a
 different ego trajectory (`action_path`)". One record of the notebook's `av_records`:
@@ -164,32 +149,21 @@ Skill note (not in the source): `resolve_input` returns the absolute path of the
 cell saves the spec as `action_forward_dynamics_av_custom.jsonl` under `COSMOS3_INPUT_DIR` (= `COSMOS3_OUTPUT_ROOT/inputs`)
 and exports `COSMOS3_AV_FD_INPUT` (that file) and `COSMOS3_AV_FD_OUTPUT` (`COSMOS3_OUTPUT_ROOT/action_forward_dynamics_av_custom`).
 
-Run (§ 6 "Run AV Forward-Dynamics Inference", verbatim):
+Run the § 6 spec with the same absolute output root used to build it. Supply custom `-i` and `-o` paths for your own requests. Relative paths resolve from the launching directory. The launcher forwards all inference flags to `cosmos_framework.scripts.inference` in the Framework venv.
 
 ```bash
 set -euo pipefail
-
-cd "$COSMOS3_REPO"
-echo "checkpoint path: $COSMOS3_CHECKPOINT_PATH"
-CUDA_VISIBLE_DEVICES="$CUDA_VISIBLE_DEVICES" \
-MASTER_ADDR="$COSMOS3_MASTER_ADDR" MASTER_PORT="$COSMOS3_NANO_TEXT_MASTER_PORT" RANK=0 WORLD_SIZE=1 LOCAL_RANK=0 \
-.venv/bin/python -m cosmos_framework.scripts.inference \
+root="${COSMOS3_OUTPUT_ROOT:?set the absolute output root used for the JSONL}"
+bash "$SKILL_DIR/../run-framework.sh" av "$COSMOS_FRAMEWORK_ROOT" \
   --parallelism-preset=latency \
-  -i "$COSMOS3_AV_FD_INPUT" \
-  -o "$COSMOS3_AV_FD_OUTPUT" \
-  --checkpoint-path "$COSMOS3_CHECKPOINT_PATH" \
-  --video-save-quality 8 \
-  --image_size 480 \
-  --seed 0 \
-  --benchmark
+  -i "$root/inputs/action_forward_dynamics_av_custom.jsonl" \
+  -o "$root/action_forward_dynamics_av_custom" \
+  --checkpoint-path "${COSMOS3_CHECKPOINT_PATH:-Cosmos3-Nano}" \
+  --video-save-quality 8 --image_size 480 \
+  --seed 0 --benchmark
 ```
 
-Skill note (not in the source): the configuration cell set these through `os.environ`, so export them in the shell that
-runs the block: `COSMOS3_REPO`, `COSMOS3_CHECKPOINT_PATH` (default `Cosmos3-Nano`), `CUDA_VISIBLE_DEVICES=0`,
-`COSMOS3_MASTER_ADDR=127.0.0.1`, `COSMOS3_NANO_TEXT_MASTER_PORT` (the notebook binds a free local port),
-`COSMOS3_AV_FD_INPUT`, `COSMOS3_AV_FD_OUTPUT`. "Each run writes its video to:
-`<output>/action_forward_dynamics_av_custom/<name>/vision.mp4`"; the viewer cell reads it with `media.read_video` and
-prints `fps` and `num_frames`.
+The video is written to `$root/action_forward_dynamics_av_custom/<name>/vision.mp4`. The viewer reads it with `media.read_video` and prints `fps` and `num_frames`.
 
 Skill note (not in the source): to run the AV block without guardrails (the eval case's setting), add `--no-guardrails` to the command above — the README's Cosmos Framework switch, which the notebook's DROID (§ 8), UMI (§ 9) and hand-pose cells already pass.
 
@@ -256,15 +230,24 @@ hand pose chain 16-action chunks with `run_rollout` (DROID and hand pose need `C
 FP8: "set `COSMOS3_DIFFUSERS_PRECISION=fp8` before loading. Nano and Super use the dedicated Hub repos
 `nvidia/Cosmos3-Nano-FP8` and `nvidia/Cosmos3-Super-FP8`. Use-case cells stay the same." "Optional: point `COSMOS3_FP8_MODEL_PATH` at a local
 Diffusers checkpoint directory." The loader (`resolve_pretrained_source`, `ensure_modelopt_state`, `validate_fp8_transformer`) is in § 7; the
-notebook's BF16-card and W8A16/W8A8 schedule notes are in the reference's "Quantized Checkpoints (FP8)" section. To quantize your own checkpoint: [cosmos3-quantization/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-quantization/SKILL.md).
+notebook's BF16-card and W8A16/W8A8 schedule notes are in the reference's "Quantized Checkpoints (FP8)" section. To quantize your own checkpoint: [cosmos3-quantization/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-quantization/SKILL.md).
 
 ## Variant 3 — TensorRT-LLM (`trtllm-serve`, `POST /v1/videos/sync`)
+
+For the one-GPU Edge-FP8 Docker path follow § 2 of
+`../cosmos3-inference-generate-media/references/trt-llm.md` from this skill.
+Skip the Nano install and launch. Keep `COSMOS3_TRTLLM_BASE_URL` from that
+block for the client, then use its `stop` command even on request failure.
 
 Reference: [`references/trt-llm.md`](references/trt-llm.md) — read all of it. README Quickstart: the README copy's "Run
 with TensorRT-LLM" (the standalone `requests.post` form; "Both notebooks' current multipart fields were exercised against
 TensorRT-LLM source revision `cc63e66daf52644f1441e117bb7ba67d20566016`. Follow the source pin in the shared setup.").
 
-Server: "Follow the shared TensorRT-LLM setup" — [cookbooks/cosmos3/README.md#tensorrt-llm-generator](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md#tensorrt-llm-generator) (install route: the skill note
+For the Route A wheel, install with [the shared recipe](../cosmos3-inference-generate-media/references/trt-llm.md)
+§ 7.2 and start each server shell with § 7.3 from the install workspace. The checkout
+supplies YAML only. Launching Python inside it can shadow the installed bindings.
+
+Server: "Follow the shared TensorRT-LLM setup" — [cookbooks/cosmos3/README.md#tensorrt-llm-generator](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#tensorrt-llm-generator) (install route: the skill note
 below) — "then run this from the TensorRT-LLM checkout. This notebook is a client; keep the server in a separate terminal.":
 
 ```bash
@@ -277,16 +260,22 @@ trtllm-serve nvidia/Cosmos3-Nano \
 Nano is the notebook's model. Edge (`nvidia/Cosmos3-Edge`) and `nvidia/Cosmos3-Edge-FP8` serve this same request too (skill note, verified on `release:1.4.0rc4`, one RTX PRO 6000: HTTP 200, `video` (61,480,832,3), `action` (60,9)): start the server as in `references/trt-llm.md` "Edge and Edge-FP8". Guardrails: the
 notebook sends `"use_guardrails": True`; README: `use_guardrails: false` (TensorRT-LLM `extra_params`); setup guide:
 `TRTLLM_DISABLE_COSMOS3_GUARDRAILS=1` before starting the server. Skill note (not in the source): install with `../cosmos3-inference-generate-media/references/trt-llm.md`
-§ 7.2 Route A — the `tensorrt_llm==1.3.0rc27` wheel (`torch==2.13.0+cu130`), the YAML-configs checkout `bca6761` as `TRTLLM_ROOT` and the block's `export CUDA_HOME=...` line — then the
+§ 7.2 Route A — the `tensorrt_llm==1.3.0rc27` wheel (`torch==2.13.0+cu130`), the YAML-configs checkout `bca6761` as `TRTLLM_ROOT` and the block's `CUDA_HOME` export — then the
 serve block above (§ 7.7 has the same lines): it served this AV request on three eval cells, eval 2026-11-08 (HTTP 200, `video` (61,480,832,3), `action` (60,9), `frame_rate` 10). The README's
 devel-container source build at `cc63e66` needs a devel tag whose torch/NCCL match the checkout (`devel:1.4.0rc3` failed at CMake, `undefined symbol: ncclGetPeerDeviceLeInfo`); use it only for a VisualGen change newer than rc27 (`references/trt-llm.md`).
 
-Client: "Install client-side decoding dependencies in this notebook kernel if needed:
-`pip install requests safetensors torch imageio imageio-ffmpeg pillow`" — plus `ipython` (skill note: the helper cell imports `IPython.display`; a headless shell has no kernel). The paths cell sets `ACTION_ROOT` to the cookbook
-directory, `OUTPUT_ROOT` from `COSMOS3_TRTLLM_ACTION_OUTPUT_ROOT`, `TRTLLM_BASE_URL` from `COSMOS3_TRTLLM_BASE_URL`
-(`http://localhost:8000`) and `TRTLLM_API_KEY` from `COSMOS3_TRTLLM_API_KEY` (`tensorrt_llm`). Skill note (not in the
-source): set `image_path` / `action_path` to the vendored `../cosmos3-inference-action/assets/images/av_0.jpg` and
-`../cosmos3-inference-action/assets/actions/av_traj_forward.json` (the cell asserts 60 rows x 9) and the output root to your outputs.
+Before starting the server, prepare the separate [Action client](references/trt-llm.md#client-dependencies).
+Run the AV cells in **one client file** with the [launcher](../cosmos3-inference-action/scripts/trtllm-client.sh).
+Use absolute paths for the workspace, artifact directory and client file, even in a fresh shell.
+The launcher sets `COSMOS_ACTION_SKILL`, `COSMOS_ROOT` and the output directory for that process.
+Keep `COSMOS3_TRTLLM_BASE_URL` (default `http://localhost:8000`) and any `COSMOS3_TRTLLM_API_KEY`
+override (default `tensorrt_llm`) in the client invocation.
+The inputs cell reads `assets/images/av_0.jpg` and `assets/actions/av_traj_forward.json` under
+`COSMOS_ACTION_SKILL`. For a request naming `fd_av_trtllm`, use that stem for **both** output paths
+in the Run and Inspect cells before the single POST.
+
+Record the actual serve command and time to healthy before the request. Follow the
+[summary check](references/trt-llm.md#record-the-run) before reporting success.
 
 Readiness: `wait_for_server()` polls `GET <server root>/health` every 10 s for up to 1800 s. Request (`submit_action`):
 "The notebooks use the blocking `POST /v1/videos/sync` route. Every Action request sets `format=safetensors` and
@@ -317,26 +306,22 @@ five `action` rows. The asynchronous `POST /v1/videos` route (202, poll `GET /v1
 
 Reference: [`references/vllm-omni.md`](references/vllm-omni.md) — Prerequisites, "Start vLLM-Omni Server" (Nano / Edge,
 "Quantized Checkpoints"), "Install Notebook Dependencies", "Configure Notebook Variables" (`build_action_prompt`), "AV";
-"Robotics", "UMI" and "Human Hand Pose" follow. README Quickstart: the README copy's "Run with vLLM-Omni"
-(`COSMOS3_WORKDIR`, `COSMOS3_HOST_PORT=8001`, the diffusion-defaults table).
-
-Server — "Choose either Cosmos3-Nano or Cosmos3-Edge and start that server in a terminal from the cookbook root
-(`.agents/skills`). The commands are mutually exclusive: both use the same container name and publish the container's
-port `8000` to host port `8001`, which matches the notebook's default `http://localhost:8001` endpoint." Nano:
+"Robotics", "UMI" and "Human Hand Pose" follow. Use the Nano launch below for the AV example.
 
 ```bash
-docker rm -f cosmos3-vllm-omni-notebook 2>/dev/null || true
-
-docker run -d --name cosmos3-vllm-omni-notebook \
-  --runtime nvidia --gpus '"device=0"' \
+set -euo pipefail
+COSMOS3_SERVER_DIR=$(mktemp -d)
+export COSMOS3_SERVER_DIR
+python3 "$SKILL_DIR/../cosmos3-inference-generate-media/scripts/docker_server.py" vllm \
+  --runtime nvidia --gpus "device=${COSMOS3_GPU:-0}" \
   -e CUDA_DEVICE_ORDER=PCI_BUS_ID \
   -e HF_TOKEN \
   -v "${HF_HOME:-$HOME/.cache/huggingface}:/root/.cache/huggingface" \
   -v "$PWD:/workspace" \
   -v "$PWD:$PWD" \
   -w /workspace \
-  -p 8001:8000 --ipc=host \
-  vllm/vllm-omni:cosmos3 \
+  --ipc=host \
+  -- vllm/vllm-omni:cosmos3 \
   vllm serve nvidia/Cosmos3-Nano \
     --no-guardrails \
     --omni \
@@ -344,10 +329,16 @@ docker run -d --name cosmos3-vllm-omni-notebook \
     --allowed-local-media-path / \
     --port 8000 \
     --init-timeout 1800
-
-# Wait until this returns model metadata before running the inference cells.
-curl http://localhost:8001/v1/models
+COSMOS3_VLLM_BASE_URL=$(cat "$COSMOS3_SERVER_DIR/url")
+export COSMOS3_VLLM_BASE_URL
 ```
+
+The shared launcher waits up to 30 minutes for `/v1/models` to return a
+model ID on a Docker-assigned loopback port. Start the client from this shell
+so it inherits `COSMOS3_VLLM_BASE_URL`. In a separate shell restore the printed
+`COSMOS3_SERVER_DIR` and read `url` again. After the request, even on failure,
+run `python3 "$SKILL_DIR/../cosmos3-inference-generate-media/scripts/docker_server.py" stop`.
+This saves the last 1,000 log lines and checks removal of this run’s container.
 
 Edge: the same block with `vllm serve nvidia/Cosmos3-Edge`. Prerequisites: "To disable guardrails server-wide, pass
 `--no-guardrails` to `vllm serve`" (both blocks do); "When running with guardrails enabled, also set and pass `HF_TOKEN`
@@ -358,7 +349,7 @@ block has neither, so every new container downloads the checkpoint anonymously; 
 Client: "`%pip install matplotlib pandas pyarrow "lerobot[dataset]"`" and "`%pip install av==18.0.0`", plus `requests`. Skill note (not in the source): headless
 client venv for the AV request — `uv venv --no-config .venv-client --python 3.12 --seed --managed-python && uv pip install --no-config --python .venv-client/bin/python requests pillow ipython av==18.0.0`,
 then run the cells with `.venv-client/bin/python` (`av` 18 needs Python >= 3.11; the request and verify code import `PIL`; `--no-config` skips the checkout's uv pin; `lerobot[dataset]` is for the Robotics section only).
-The configuration cell reads `COSMOS_FRAMEWORK_ROOT`, `COSMOS3_DROID_ROOT` and `COSMOS3_VLLM_BASE_URL` (default `http://localhost:8001`). Its input resolver uses the packaged AV frame and trajectory. Set `COSMOS3_VLLM_OUTPUT_ROOT="$PWD/outputs/vllm_omni"` for the results.
+The configuration cell reads `COSMOS_FRAMEWORK_ROOT`, `COSMOS3_DROID_ROOT` and `COSMOS3_VLLM_BASE_URL`. Its input resolver uses the packaged AV frame and trajectory. Set `COSMOS3_VLLM_OUTPUT_ROOT="$PWD/outputs/vllm_omni"` for the results.
 
 Readiness: `check_vllm_server()` polls `GET /v1/models` every 10 s for up to 600 s. Request (`submit_forward_dynamics`):
 multipart `POST /v1/videos` with `files={"input_reference": ...}` and the form fields `prompt`, `num_frames` =
@@ -391,7 +382,7 @@ directory. Or use an output from the quantization walkthrough. Serve that direct
 `--served-model-name` so the request cells keep their existing model IDs. Do not select FP8 with `--revision` alone: the
 Cosmos3 vLLM-Omni pipeline must receive a materialized local checkpoint." The reference holds the download blocks (`snapshot_download`
 into `FP8_MODEL_DIR`, with `SERVED_MODEL`) and "Serve the selected checkpoint" (mounts `HF_HOME`, the model directory and `FP8_SOURCE_DIR` — "The source mount
-preserves exported symlinks" — then `vllm serve "$FP8_MODEL_DIR" --served-model-name "$SERVED_MODEL" --no-guardrails --omni ...`; "For Super, add the upstream `--tensor-parallel-size 4` and `--enable-layerwise-offload` options if needed."). To quantize your own checkpoint: [cosmos3-quantization/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-quantization/SKILL.md).
+preserves exported symlinks" — then `vllm serve "$FP8_MODEL_DIR" --served-model-name "$SERVED_MODEL" --no-guardrails --omni ...`; "For Super, add the upstream `--tensor-parallel-size 4` and `--enable-layerwise-offload` options if needed."). To quantize your own checkpoint: [cosmos3-quantization/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-quantization/SKILL.md).
 
 ## Variant 5 — SGLang (Docker server, `POST /v1/videos`)
 
@@ -455,7 +446,7 @@ The Robotics cell rounds `size` down to multiples of 16. Poll and download as in
 Robotics: "Before running this LeRobot section, PyAV may need to be reinstalled as `av==15.1.0`."
 
 FP8 ("FP8"): "To serve Cosmos3-Nano in FP8, you can either: Download the prebuilt FP8 checkpoint from Hugging Face: `nvidia/Cosmos3-Nano-FP8`.
-Quantize a checkpoint yourself by following the quantization guide." ([cosmos3-quantization/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-quantization/SKILL.md)) — `sglang serve --model-path nvidia/Cosmos3-Nano-FP8 --host 0.0.0.0`;
+Quantize a checkpoint yourself by following the quantization guide." ([cosmos3-quantization/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-quantization/SKILL.md)) — `sglang serve --model-path nvidia/Cosmos3-Nano-FP8 --host 0.0.0.0`;
 "To serve a checkpoint you quantized yourself, pass its local directory to `--model-path`. If the server runs in Docker, mount that directory and use its path inside the container."
 
 ## Verify the output
@@ -487,7 +478,7 @@ Every embodiment, the autoregressive loops, stitching and viewer code and the FP
 | `references/vllm-omni.md`                                 | Variant 4 — the vLLM-Omni forward-dynamics notebook (AV, Robotics, UMI, hand pose; "Quantized Checkpoints")                  |
 | `references/sglang.md`                                    | Variant 5 — the SGLang forward-dynamics notebook (AV, Robotics, UMI; "FP8")                                                  |
 | `../cosmos3-inference-action/references/action-readme.md` | The Action cookbook README: Overview, Action Definition (incl. the AgiBotWorld robot description), Quickstarts, Post-Train   |
-| [cookbooks/cosmos3/README.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md)                          | The shared environment setup guide (kept in place)                                                                           |
+| [cookbooks/cosmos3/README.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md)                          | The shared environment setup guide (kept in place)                                                                           |
 
 Origin: the forward-dynamics notebooks of `.agents/skills/cookbooks/cosmos3/generator/action/` (revision bbd4a67), superseded by this skill; the cookbook keeps `assets/` (LFS) and `finetune/`.
 
@@ -498,7 +489,7 @@ Origin: the forward-dynamics notebooks of `.agents/skills/cookbooks/cosmos3/gene
 | `../cosmos3-inference-action/SKILL.md`                  | Entry of the Action row: README, Action Definition, vendored assets      |
 | `../cosmos3-inference-action-inverse-dynamics/SKILL.md` | Inverse dynamics (video to ego-motion trajectory)                        |
 | `../cosmos3-inference-action-policy/SKILL.md`           | Policy (observations plus action chunk from an instruction)              |
-| [cosmos3-setup/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-setup/SKILL.md)                             | Framework checkout and venv for Variant 1 and the LeRobot readers        |
-| [cosmos3-env-troubleshoot/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-env-troubleshoot/SKILL.md)                  | CUDA / import / server failures                                          |
+| [cosmos3-setup/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-setup/SKILL.md)                             | Framework checkout and venv for Variant 1 and the LeRobot readers        |
+| [cosmos3-env-troubleshoot/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-env-troubleshoot/SKILL.md)                  | CUDA / import / server failures                                          |
 | `../cosmos3-inference-generate-media/SKILL.md`          | Audiovisual generation on the same backends; measured server notes       |
-| [cosmos3-quantization/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-quantization/SKILL.md)                      | Making your own FP8 checkpoint for the FP8 routes of Variants 2, 4 and 5 |
+| [cosmos3-quantization/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-quantization/SKILL.md)                      | Making your own FP8 checkpoint for the FP8 routes of Variants 2, 4 and 5 |

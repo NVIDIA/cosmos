@@ -169,7 +169,7 @@ Published [Edge FP8](https://huggingface.co/nvidia/Cosmos3-Edge-FP8),
 [Nano FP8](https://huggingface.co/nvidia/Cosmos3-Nano-FP8) and
 [Super FP8](https://huggingface.co/nvidia/Cosmos3-Super-FP8) checkpoints can be
 downloaded to a local directory. Or use an output from the
-[quantization walkthrough](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-quantization/SKILL.md).
+[quantization walkthrough](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-quantization/SKILL.md).
 Serve that directory with the original `--served-model-name` so the request
 cells keep their existing model IDs. Do not select FP8 with `--revision` alone:
 the Cosmos3 vLLM-Omni pipeline must receive a materialized local checkpoint.
@@ -539,7 +539,7 @@ run_vllm_payload(<use_case>_payload, <use_case>_output, model="<Model>")
 ### Quickstart
 
 Set up the environment and start the server:
-[vLLM-Omni setup](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md#vllm-omni) (Docker recommended). Run the
+[vLLM-Omni setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#vllm-omni) (Docker recommended). Run the
 Docker command from this folder (`COSMOS3_WORKDIR` defaults to the current
 directory) with **`COSMOS3_HOST_PORT=8000`** unless you already have another
 server on that port.
@@ -627,7 +627,7 @@ the vLLM-Omni backend: it walks through text-to-image, text-to-video, and
 image-to-video requests with audio on or off plus standard video-to-video
 requests. Server launch options (Nano and
 Super, tensor parallelism, layerwise offload, and CFG-parallel variants) live in
-the [shared environment setup guide](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md#vllm-omni).
+the [shared environment setup guide](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#vllm-omni).
 
 ## 7. Skill notes (not in the notebook) — `HF_TOKEN` (from SKILL.md Variant 3)
 

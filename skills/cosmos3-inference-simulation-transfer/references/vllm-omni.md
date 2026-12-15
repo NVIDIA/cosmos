@@ -37,21 +37,21 @@ Steps 1 and 2 run on the server host. Steps 3 to 6 run in this notebook.
 pip install httpx huggingface_hub pillow matplotlib ipython
 ```
 
-> **Skill note (not in the source):** as root in a container that has no `sudo`, the two `sudo` lines of the next paragraph stop with `sudo: command not found`. Run the block below in their place: it installs the FFmpeg package, which includes FFprobe, when `ffmpeg` or `ffprobe` is missing (Debian or Ubuntu, as root).
+Verify FFmpeg and FFprobe on the client before starting the server. On macOS use
+`brew install ffmpeg`. On Debian or Ubuntu the block installs missing tools and
+runs apt directly in a root container.
 
 ```bash
-# Skill note (not in the source): installs FFmpeg with FFprobe on the client when either is missing.
-{ command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null; } || { apt-get update && apt-get install -y --no-install-recommends ffmpeg; }
+set -euo pipefail
+if ! ffmpeg -version >/dev/null 2>&1 || ! ffprobe -version >/dev/null 2>&1; then
+  apt=(apt-get)
+  if (( EUID != 0 )); then apt=(sudo apt-get); fi
+  "${apt[@]}" update
+  "${apt[@]}" install -y --no-install-recommends ffmpeg
+fi
+ffmpeg -version >/dev/null
+ffprobe -version >/dev/null
 ```
-
-Install FFmpeg on the client host; the package also includes FFprobe. On Ubuntu/Debian:
-
-```bash
-sudo apt-get update
-sudo apt-get install -y ffmpeg
-```
-
-On macOS with Homebrew, use `brew install ffmpeg`. Verify that both `ffmpeg -version` and `ffprobe -version` work.
 
 **Inputs:** The notebook downloads the saved `example2` prompt and four precomputed controls from the same Hugging Face repository as the model. Later runs reuse the Hugging Face cache.
 

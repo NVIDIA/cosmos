@@ -4,7 +4,7 @@
    It prepares the locked environment, selects and validates one manifest row,
    checks media access, generates video, and inspects the result.
 2. For a fresh four-stage build, use the
-   [post-training tutorial](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-bimanual/SKILL.md).
+   [post-training tutorial](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-bimanual/SKILL.md).
    It prepares Nano-to-DCP weights and a completed local bundle, launches the
    native Framework TOMLs, checks save/resume, and follows Stage 0 through
    Stage 3 handoffs.

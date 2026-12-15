@@ -15,7 +15,7 @@ generated RGB video:
 | Example                 | Expected native RGB                 |
 | ----------------------- | ----------------------------------- |
 | `example2`              | 832 × 480, 121 frames at 30 FPS     |
-| `example1` long rollout | 640 × 640, all 600 frames at 30 FPS |
+| `example1` long rollout | 640 × 640, 597 frames at 30 FPS     |
 
 `control_<modality>.mp4` is the conditioning video.
 
