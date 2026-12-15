@@ -225,6 +225,8 @@ def test_vlm_check_blockers(invoke, monkeypatch, tmp_path):
         "Run cosmos configure --endpoint http://h:8000/v1 --api-key-env NAME"
     )
     assert "set api_key in" in blocker["next_action"]
+    # A key in config.yaml goes only to the endpoint beside it.
+    assert '{"file": "PATH"} with the endpoint beside it;' in blocker["next_action"]
     assert blocker["next_action"].endswith("COSMOS_VLM_API_KEY sets one key for every function")
     monkeypatch.setenv("COSMOS_VLM_API_KEY", "stale")
     code, result = check(invoke, *args)

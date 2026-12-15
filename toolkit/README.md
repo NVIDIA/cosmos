@@ -86,8 +86,13 @@ server was checked with two vLLM-Omni servers.
 Calls use the configuration with no discovery. `--backend`, `--endpoint` and `--model`
 override it for one call, as `COSMOS_<TOOL>_<FIELD>` does for every call; configure's result
 names any of those set in the environment. No check compares a backend with the routes the
-server serves. A flag that overrides the endpoint keeps the API key in `config.yaml`, which
-then goes to that endpoint. A full route URL is posted to as given, whatever the backend.
+server serves. An API key in `config.yaml` goes only to the origin (scheme, host and port) of
+the endpoint `config.yaml` gives the same function, an action's settings over the tool's. A
+call whose `--endpoint` or `COSMOS_<TOOL>_ENDPOINT` names another origin is refused before
+anything is sent, as is one whose function has a key in `config.yaml` and no endpoint there.
+Such a call sets its own key in `COSMOS_<TOOL>_API_KEY`, empty for none, or the server is bound
+in `config.yaml`, as `cosmos configure` does. A full route URL is posted to as given, whatever
+the backend.
 `cosmos <tool> --check` reports each configured function's status: see [Single-turn model
 chat](#single-turn-model-chat).
 
@@ -260,8 +265,8 @@ string `code` for finer distinctions.
 
 Run `cosmos configure --endpoint` with the server's URL, or set `COSMOS_VLM_ENDPOINT` to
 the full chat completions URL and `COSMOS_VLM_MODEL` to the served model ID. An
-authenticated endpoint uses `COSMOS_VLM_API_KEY` or a secret reference in
-`settings.vlm.api_key` in `config.yaml`.
+authenticated endpoint uses `COSMOS_VLM_API_KEY`, or a secret reference in
+`settings.vlm.api_key` in `config.yaml` with the endpoint beside it in `settings.vlm.endpoint`.
 
 `cosmos vlm --check` and `cosmos generate --check` report the status of the configured
 functions, with no inference and no discovery: the endpoint, model and backend, and from the
@@ -563,8 +568,10 @@ hyphens with underscores. Input/settings field names must not overlap; `json`,
 and `timeout` are reserved by the CLI. Mark credentials as Pydantic
 `SecretStr`/`SecretBytes`. Secret settings have no CLI flags.
 In config.yaml use a reference such as `{"env":"MODEL_KEY"}`
-or `{"file":"/run/secrets/model-key"}`. A literal credential exits with status 3. Typed secrets in
-outputs are redacted, but plugin authors must not embed credentials in plain
+or `{"file":"/run/secrets/model-key"}`. A literal credential exits with status 3. A call whose
+flag or `COSMOS_<TOOL>_ENDPOINT` moves the `endpoint` setting to another origin is refused while
+`config.yaml` holds a secret for it; a URL setting under another name has no such check.
+Typed secrets in outputs are redacted, but plugin authors must not embed credentials in plain
 strings or their own stderr diagnostics.
 
 ## Development checks

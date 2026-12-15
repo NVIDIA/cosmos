@@ -32,11 +32,12 @@ def test_image2video(invoke, monkeypatch, runtime, tmp_path, remote):
         httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(serve), **kw)
     )
     monkeypatch.setenv("COSMOS_GENERATE_MODEL", "nano")
-    monkeypatch.setenv("COSMOS_GENERATE_ENDPOINT", "https://model.example/v1/videos/sync")
     from cosmos_toolkit.runtime import Config
 
     monkeypatch.setenv("MODEL_TOKEN", "generate-test-key")
-    runtime.save(Config(settings={"generate": {"api_key": {"env": "MODEL_TOKEN"}}}))
+    # A key in config.yaml goes only to the endpoint bound beside it.
+    binding = {"endpoint": "https://model.example/v1/videos/sync"}
+    runtime.save(Config(settings={"generate": binding | {"api_key": {"env": "MODEL_TOKEN"}}}))
     flags = ["generate", "image2video", "--image", source, "--prompt", "animate"]
     assert invoke(*flags, "--fps", "6.25").exit_code == 2
     assert not runtime.jobstore.list()

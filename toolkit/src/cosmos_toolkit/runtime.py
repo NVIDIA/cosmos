@@ -14,8 +14,17 @@ from pathlib import Path
 from types import UnionType
 from typing import Annotated, Any, BinaryIO, Union, get_args, get_origin
 
+import httpx
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, SecretBytes, SecretStr, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretBytes,
+    SecretStr,
+    TypeAdapter,
+    ValidationError,
+)
 
 from .contracts import Tool, ToolkitError
 
@@ -141,6 +150,61 @@ def _env_value(annotation: Any, raw: str) -> Any:
         return json.loads(raw)
     except ValueError:
         return raw
+
+
+def _origin(value: Any) -> str | None:
+    """A URL's scheme://host[:port] as httpx connects to it; a default port is left out."""
+    try:
+        url = httpx.URL(str(value))
+    except httpx.InvalidURL:
+        return None
+    return f"{url.scheme}://{url.netloc.decode('ascii')}" if url.scheme and url.netloc else None
+
+
+def _check_secret_origin(
+    tool: Tool, configured: dict[str, Any], overrides: dict[str, Any], settings: BaseModel
+) -> None:
+    """A secret from config.yaml goes only to the origin of the endpoint config.yaml gives it.
+
+    An endpoint from a flag or COSMOS_<TOOL>_ENDPOINT on another origin (scheme, host or port)
+    is refused, unless the call sets each such secret itself as COSMOS_<TOOL>_<FIELD>.
+    """
+    prefix = f"COSMOS_{tool.name}_".upper().replace("-", "_")
+    field = tool.Settings.model_fields.get("endpoint")
+    if field is None or ("endpoint" not in overrides and prefix + "ENDPOINT" not in os.environ):
+        return
+    secrets = [
+        name
+        for name, info in tool.Settings.model_fields.items()
+        if secret_type(info.annotation)
+        and configured.get(name) is not None
+        and name not in overrides
+        and prefix + name.upper() not in os.environ
+    ]
+    if not secrets:
+        return
+    # The file's endpoint is validated as the call's was, so one server has one spelling.
+    try:
+        bound = TypeAdapter(field.annotation).validate_python(configured.get("endpoint"))
+    except ValidationError:
+        bound = None
+    home = _origin(bound) if bound is not None else None
+    target = _origin(settings.endpoint)
+    if target is not None and target == home:
+        return
+    shown = target or "that endpoint"
+    where = (
+        f"is for {home}, not {shown}"
+        if home
+        else f"has no endpoint beside it, so it is not sent to {shown}"
+    )
+    variables = " and ".join(prefix + name.upper() for name in secrets)
+    raise ToolkitError(
+        "configuration",
+        f"The {' and '.join(secrets)} in config.yaml {where}: set {variables} for this call, "
+        "empty for none, or bind the endpoint in config.yaml",
+        3,
+    )
 
 
 class Runtime:
@@ -313,8 +377,11 @@ class Runtime:
         if set(values) - tool.Settings.model_fields.keys():
             raise ToolkitError("configuration", f"Unknown settings for {tool.name!r}", 3)
         try:
-            return tool.Settings.model_validate(values, by_name=True, by_alias=False)
+            settings = tool.Settings.model_validate(values, by_name=True, by_alias=False)
         except ValidationError as exc:
             # ValidationError strings may contain raw credentials.
             fields = ", ".join(".".join(map(str, e["loc"])) for e in exc.errors())
             raise ToolkitError("configuration", f"Invalid settings fields: {fields}", 3) from exc
+        # Checked on the validated endpoint, the URL the call connects to.
+        _check_secret_origin(tool, configured, overrides, settings)
+        return settings

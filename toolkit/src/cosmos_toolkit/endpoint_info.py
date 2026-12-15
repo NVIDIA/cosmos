@@ -205,7 +205,8 @@ def report(
                 "message": f"{info['url']} {verb}",
                 "next_action": f"Run cosmos configure --endpoint {url} --api-key-env NAME with "
                 f'the key in NAME, or set api_key in {file} as {{"env": "NAME"}} or '
-                f'{{"file": "PATH"}}; {env}_API_KEY sets one key for every function',
+                f'{{"file": "PATH"}} with the endpoint beside it; {env}_API_KEY sets one key for '
+                "every function",
             }
         )
     elif not info["models"]:

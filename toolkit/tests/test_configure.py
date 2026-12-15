@@ -491,6 +491,111 @@ def test_a_job_never_pairs_its_endpoint_with_another_servers_key(invoke, monkeyp
     assert recorded["api_key"]["$cosmos_secret"]["reference"] == {"env": f"KEY_{n}"}
 
 
+def test_an_endpoint_override_keeps_the_files_key_on_its_origin(runtime, monkeypatch):
+    monkeypatch.setenv("MODEL_KEY", "s3cr3t")
+    binding = {"endpoint": "https://h/v1", "model": MODEL, "api_key": {"env": "MODEL_KEY"}}
+    runtime.save(Config(settings={"generate": binding}))
+
+    def key(overrides):
+        return runtime.settings(GENERATE_TOOL, overrides).api_key
+
+    # The same origin keeps the key: another path, or the scheme's default port written out.
+    for endpoint in ("https://h/v1/videos/sync", "https://H:443/other"):
+        assert key({"endpoint": endpoint}).get_secret_value() == "s3cr3t"
+    # Another scheme, host or port is refused.
+    for endpoint, origin in (
+        ("http://h/v1", "http://h"),
+        ("https://other.example/v1", "https://other.example"),
+        ("https://h:8443/v1", "https://h:8443"),
+    ):
+        with pytest.raises(ToolkitError, match=f"is for https://h, not {origin}:") as refused:
+            key({"endpoint": endpoint})
+        assert refused.value.code == "configuration" and "s3cr3t" not in str(refused.value)
+    # COSMOS_GENERATE_ENDPOINT overrides the file as the flag does.
+    monkeypatch.setenv("COSMOS_GENERATE_ENDPOINT", "https://other.example/v1")
+    with pytest.raises(ToolkitError, match="set COSMOS_GENERATE_API_KEY for this call"):
+        key({})
+    # A key the call sets itself goes where the call names; an empty one sends none.
+    monkeypatch.setenv("COSMOS_GENERATE_API_KEY", "own")
+    assert key({}).get_secret_value() == "own"
+    monkeypatch.setenv("COSMOS_GENERATE_API_KEY", "")
+    assert not key({})
+    monkeypatch.delenv("COSMOS_GENERATE_API_KEY")
+    # A key with no endpoint beside it has no origin to match.
+    runtime.save(Config(settings={"generate": {"model": MODEL, "api_key": {"env": "MODEL_KEY"}}}))
+    with pytest.raises(ToolkitError, match="has no endpoint beside it"):
+        key({})
+    # A binding without a key, as configure writes without --api-key-env, has none to keep.
+    runtime.save(Config(settings={"generate": binding | {"api_key": None}}))
+    assert key({}) is None
+
+
+def test_one_server_keeps_the_key_however_the_file_writes_it(runtime, monkeypatch):
+    monkeypatch.setenv("MODEL_KEY", "s3cr3t")
+
+    def key(bound, endpoint):
+        binding = {"endpoint": bound, "model": MODEL, "api_key": {"env": "MODEL_KEY"}}
+        runtime.save(Config(settings={"generate": binding}))
+        return runtime.settings(GENERATE_TOOL, {"endpoint": endpoint}).api_key
+
+    # The file's endpoint is validated as the flag's is. configure stores [FE80::1] and 127.1
+    # as given, and the flag's copy of them is normalized.
+    for bound, endpoint in (
+        ("HTTPS://H:443/v1", "https://h/v1"),
+        ("https://[0:0:0:0:0:0:0:1]/v1", "https://[::1]/other"),
+        ("http://[FE80::1]:8000/v1", "http://[FE80::1]:8000/v1"),
+        ("http://127.1:8000/v1", "http://127.1:8000/v1"),
+    ):
+        assert key(bound, endpoint).get_secret_value() == "s3cr3t"
+    # An endpoint no call could use has no origin, so the key is not sent. A call with its own
+    # key does not read that endpoint.
+    with pytest.raises(ToolkitError, match="so it is not sent to https://h:"):
+        key("https://xn--/v1", "https://h/v1")
+    monkeypatch.setenv("COSMOS_GENERATE_API_KEY", "own")
+    assert key("https://xn--/v1", "https://h/v1").get_secret_value() == "own"
+
+
+def test_a_refused_override_sends_nothing(invoke, monkeypatch, runtime, tmp_path):
+    monkeypatch.setenv("MODEL_KEY", "s3cr3t")
+    binding = {"endpoint": "http://s1/v1", "model": MODEL, "api_key": {"env": "MODEL_KEY"}}
+    runtime.save(Config(settings={"generate": {"actions": {"text2image": binding}}}))
+    seen = []
+
+    def serve(request):
+        seen.append((request.url.host, request.headers.get("Authorization")))
+        return httpx.Response(200, json={"data": [{"b64_json": PNG}]})
+
+    transport = httpx.MockTransport(serve)
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: CLIENT(transport=transport, **kw))
+
+    def call(name, *flags):
+        output = str(tmp_path / name)
+        return invoke("generate", "text2image", "--prompt", "robot", "--output", output, *flags)
+
+    reply = call("a.png", "--endpoint", "http://s2/v1")
+    assert reply.exit_code == 3, reply.output
+    message = json.loads(reply.stdout)["error"]["message"]
+    assert message.startswith("The api_key in config.yaml is for http://s1, not http://s2:")
+    # COSMOS_GENERATE_ENDPOINT is refused as the flag is.
+    monkeypatch.setenv("COSMOS_GENERATE_ENDPOINT", "http://s2/v1")
+    by_env = call("e.png")
+    monkeypatch.delenv("COSMOS_GENERATE_ENDPOINT")
+    assert by_env.exit_code == 3, by_env.output
+    assert json.loads(by_env.stdout)["error"]["message"] == message
+    check = invoke("generate", "text2image", "--check", "--endpoint", "http://s2/v1")
+    assert check.exit_code == 3, check.output
+    [blocker] = json.loads(check.stdout)["result"]["blockers"]
+    assert blocker["code"] == "configuration" and blocker["message"] == message
+    # Nothing was sent or recorded, and no output holds the key.
+    assert seen == [] and not runtime.jobstore.list()
+    assert "s3cr3t" not in reply.output + by_env.output + check.output
+    # The bound endpoint, or another the call gives its own key, is called as before.
+    assert call("b.png").exit_code == 0
+    monkeypatch.setenv("COSMOS_GENERATE_API_KEY", "own")
+    assert call("c.png", "--endpoint", "http://s2/v1").exit_code == 0
+    assert seen == [("s1", "Bearer s3cr3t"), ("s2", "Bearer own")]
+
+
 def test_a_route_list_never_takes_an_action_from_another_server(invoke, monkeypatch, runtime):
     # vLLM-Omni lists every media route whatever model it serves. An edit model's base URL
     # binds image-edit and leaves the actions Cosmos3 runs where they are.

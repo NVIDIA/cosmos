@@ -229,7 +229,10 @@ def test_cli_restores_configured_vlm_key(kind, backend, invoke, runtime, monkeyp
         path = tmp_path / "vlm-key"
         path.write_text("test-secret\n")
         reference = {"file": str(path)}
-    runtime.save(Config(settings={"vlm": {"api_key": reference}}))
+    # A key in config.yaml goes only to the endpoint bound beside it.
+    monkeypatch.delenv("COSMOS_VLM_ENDPOINT")
+    binding = {"endpoint": "https://unit.test/chat", "api_key": reference}
+    runtime.save(Config(settings={"vlm": binding}))
     reply = invoke("vlm", "--prompt", "hello")
     assert reply.exit_code == 0, reply.output
     assert backend and json.loads(reply.stdout)["job"]["status"] == "completed"
