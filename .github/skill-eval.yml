@@ -1,4 +1,4 @@
-# Flat configuration for the pinned Framework matrix driver. Deployment values come from repository variables.
+# Flat configuration for the pinned Framework matrix driver. Use an Actions variable for the image and a masked secret for the dashboard.
 backends: [claude, codex, cursor, opencode]
 runner_labels: [cosmos-skill-eval]
 serial_backends: []
