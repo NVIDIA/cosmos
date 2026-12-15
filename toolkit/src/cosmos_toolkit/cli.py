@@ -24,6 +24,7 @@ from .dispatch import execute, secret_type
 from .job_commands import commands as job_commands
 from .onboarding import setup_command
 from .runtime import Runtime
+from .tool_discovery import discover_resources
 
 _HUMAN: ContextVar[bool] = ContextVar("cosmos_human_output", default=False)
 
@@ -134,6 +135,64 @@ def _options(model: type[BaseModel], *, settings: bool = False) -> list[click.Op
     return options
 
 
+def discovery_command(runtime: Runtime, tool: Tool) -> click.Command:
+    def callback(
+        action: str | None, resource_id: str | None, output_dir: Path | None, deployment: bool
+    ) -> None:
+        emit(
+            {
+                "ok": True,
+                "result": discover_resources(
+                    tool,
+                    action=action,
+                    resource_id=resource_id,
+                    output_dir=output_dir,
+                    runtime=runtime,
+                    deployment=deployment,
+                ),
+            }
+        )
+
+    return click.Command(
+        "discover",
+        help="Progressively explore guidance, prompt templates and sample assets; no inference.",
+        callback=callback,
+        params=[
+            human_option(),
+            click.Option(["--action"], help="Filter resources for a named tool action"),
+            click.Option(["--id", "resource_id"], help="Read one resource from the index"),
+            click.Option(
+                ["--deployment"],
+                is_flag=True,
+                help="Match profiles to saved action deployments, offline and without credentials",
+            ),
+            click.Option(
+                ["--output-dir"],
+                type=click.Path(path_type=Path),
+                help="Export the selected resource and related files into a new directory",
+            ),
+        ],
+    )
+
+
+class DiscoverableCommand(click.Command):
+    """Keep direct single-command invocation while offering a discovery subcommand."""
+
+    def __init__(self, *args: Any, discovery: click.Command, **kwargs: Any):
+        super().__init__(*args, **kwargs)
+        self.discovery = discovery
+
+    def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
+        offset = 1 if args[:1] == ["--human"] else 0
+        if args[offset : offset + 1] == ["discover"]:
+            if offset:
+                _HUMAN.set(True)
+            with self.discovery.make_context("discover", args[offset + 1 :], parent=ctx) as child:
+                self.discovery.invoke(child)
+            ctx.exit()
+        return super().parse_args(ctx, args)
+
+
 def command(runtime: Runtime, tool: Tool, name: str, action: Action) -> click.Command:
     async def run(values: dict[str, Any]) -> Any:
         from .execution import LAST_JOB
@@ -191,11 +250,15 @@ def command(runtime: Runtime, tool: Tool, name: str, action: Action) -> click.Co
     def callback(**values: Any) -> None:
         emit(asyncio.run(run(values)))
 
-    return click.Command(
+    command_class = click.Command if name else DiscoverableCommand
+    return command_class(
         name or tool.name,
         callback=callback,
         help=action.summary or tool.summary,
-        epilog=tool.help_epilog or None,
+        epilog=f"Guidance and examples: cosmos {tool.name} discover"
+        + (f" --action {name}" if name else "")
+        + (f"\n\n{tool.help_epilog.strip()}" if tool.help_epilog else ""),
+        **({"discovery": discovery_command(runtime, tool)} if not name else {}),
         params=[
             human_option(),
             click.Option(["--check"], is_flag=True, help="Validate readiness; no inference or job"),
@@ -283,7 +346,8 @@ class Commands(click.Group):
         return click.Group(
             tool.name,
             help=tool.summary,
-            epilog=tool.help_epilog or None,
+            epilog=f"Guidance and examples: cosmos {tool.name} discover"
+            + (f"\n\n{tool.help_epilog.strip()}" if tool.help_epilog else ""),
             params=[
                 human_option(),
                 *[
@@ -298,7 +362,8 @@ class Commands(click.Group):
                 ],
             ],
             commands={
-                name: command(runtime, tool, name, action) for name, action in actions.items()
+                **{name: command(runtime, tool, name, action) for name, action in actions.items()},
+                "discover": discovery_command(runtime, tool),
             },
         )
 

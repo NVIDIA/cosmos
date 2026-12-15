@@ -7,7 +7,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from functools import cached_property
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict
 
@@ -82,6 +82,32 @@ class Context:
 
 
 @dataclass(frozen=True)
+class Applicability:
+    """Explicit deployment identities; empty fields impose no restriction."""
+
+    models: tuple[str, ...] = ()
+    engines: tuple[str, ...] = ()
+    backends: tuple[str, ...] = ()
+    versions: str | None = None
+
+
+@dataclass(frozen=True)
+class Resource:
+    """Optional tool-owned guidance, inline or stored in an importable package."""
+
+    summary: str
+    kind: Literal["guide", "template", "example", "media", "negative-prompt", "profile"] = "guide"
+    actions: tuple[str, ...] = ()
+    content: str | dict[str, Any] | None = None
+    package: str | None = None
+    path: str | None = None
+    media_type: str = "text/markdown"
+    related: tuple[str, ...] = ()
+    notes: tuple[str, ...] = ()
+    applicability: Applicability | None = None
+
+
+@dataclass(frozen=True)
 class Action:
     Input: type[BaseModel]
     Output: type[BaseModel]
@@ -105,6 +131,7 @@ class Tool:
     Input: ClassVar[type[BaseModel]] = Empty
     Output: ClassVar[type[BaseModel]] = Empty
     actions: ClassVar[Mapping[str, Action]] = {}
+    resources: ClassVar[Mapping[str, Resource]] = {}
     settings_from_config: ClassVar[bool] = True
     local_only: ClassVar[bool] = False
     # Opt in when every remote submission is explicitly recorded through the context.

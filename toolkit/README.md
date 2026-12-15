@@ -261,6 +261,95 @@ plugin/action, 6 backend error, 7 capacity, 9 execution timeout, and 130 cancell
 exits 4 without cancelling work. An uncertain backend outcome is recorded as `unknown`. Errors include a stable
 string `code` for finer distinctions.
 
+## Progressive tool discovery
+
+Every tool exposes a framework-provided `discover` action, independently of its
+inference actions. It lists only resource metadata by default, without resolving
+endpoint settings, creating jobs, or sending inference. Select one resource to
+read its content; related resources remain summaries until selected or exported.
+
+```bash
+cosmos generate discover
+cosmos generate discover --action image2video
+cosmos generate discover --action image2video --deployment
+cosmos generate discover --id prompt-authoring
+cosmos generate discover --id profile.vllm-omni.edge.image2video
+cosmos generate discover --id image2video.car-driving --output-dir ./driving-example
+cosmos vlm discover                       # succeeds with available: false and resources: []
+```
+
+Generate bundles optional scene/video templates, worked prompts, negative prompts
+and paired reference images from the comprehensive generate-media skill. Files are
+packaged in the wheel; a repository checkout is not required. Binary media is not
+dumped into stdout. Export returns an ID-to-path mapping and requires a new directory,
+refusing to overwrite an existing directory. It includes the selected resource and
+its related resources. Export does not execute examples.
+
+Prompt JSON is scene content, not a CLI request: serialize it into the `prompt`
+string inside the action's input object. Discover `prompt-authoring` for the pattern.
+Examples are not mandatory schemas or sampling presets. The compact
+[`cosmos3-interface-generate-media`](../skills/cosmos3-interface-generate-media/SKILL.md)
+skill demonstrates the progressive workflow; full deployment recipes remain separate.
+
+### Model/backend profiles
+
+The compact `model_backend.profiles` index lists optional recipe IDs and their
+action/model/engine/adapter applicability; settings are loaded only with `--id`.
+`--deployment` matches them to each action's saved configuration, honoring identity
+environment overrides. It reads no credentials, sends no requests, creates no job,
+and never applies profile settings to inference. Ordinary discovery remains usable
+without configuration. Serving engines and API adapters are distinct: an
+`openai.video.sync` binding alone does not identify vLLM-Omni.
+
+`model_backend.deployments[].profile_match.status` is `matched`, `partial`,
+`ambiguous`, or `none`. Model aliases are explicit, not fuzzy family matches.
+A missing engine/version yields a partial match when required by a candidate;
+multiple exact matches are ambiguous. Saved server metadata can be stale.
+A profile match is documented guidance, not runtime validation; `--check` checks
+settings/readiness, not generation input values, even when supplied with `--json`.
+Retrieve `deployment-profiles` for exact packaged coverage, omissions and provenance.
+
+Plugins may declare `Resource(kind="profile", applicability=Applicability(...))`,
+importing `Applicability` from `cosmos_toolkit`. Its `models`, `engines`, and
+`backends` are tuples of explicit identifiers; optional `versions` is a PEP 440
+engine-version constraint. Existing `Resource.actions` restricts the action.
+The selected profile's JSON content remains tool-owned; distinguish recommended
+inputs, documented limits, and observed runtime capabilities. No adapter or model
+is guessed from a route shape or arbitrary checkpoint path.
+
+Plugins opt in by declaring `Tool.resources`; existing plugins need no changes.
+For example:
+
+```python
+from cosmos_toolkit import Resource, Tool
+
+
+class Example(Tool):
+    # Existing name, schemas and execute() or actions declarations go here.
+    resources = {
+        "prompt-guide": Resource(
+            summary="How to describe the task",
+            content="Describe the subject, desired change and constraints.",
+        ),
+        "sample": Resource(
+            summary="A packaged prompt example",
+            kind="example",
+            package="my_plugin",
+            path="assets/sample.json",
+            media_type="application/json",
+            related=("prompt-guide",),
+        ),
+    }
+```
+
+Use `actions=("action-name",)` to scope a resource; the default applies to the whole
+tool. Resource IDs use lowercase letters, digits, dots, underscores and hyphens.
+Include packaged files in your plugin wheel. Discovery imports the selected tool
+just like schema inspection, so constructors must remain free of network work.
+`discover` is reserved as an action name. Existing direct calls such as
+`cosmos vlm --prompt ...` remain unchanged; `cosmos vlm discover` is handled by the
+framework, not the job dispatcher. `--human` also works on discovery.
+
 ## Single-turn model chat
 
 Run `cosmos configure --endpoint` with the server's URL, or set `COSMOS_VLM_ENDPOINT` to

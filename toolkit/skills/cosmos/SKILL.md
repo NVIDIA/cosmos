@@ -16,10 +16,18 @@ Keep arguments in argv arrays; serialize user content into one `--json` argument
 
 1. Run `cosmos --describe` and `cosmos <tool> --help`. Discover only the tools needed
    for the user's task; inspect `cosmos plugin schema --tool <tool>` when needed.
+   Use `cosmos <tool> discover` for a compact index of optional guidance, prompt
+   templates and assets; select content with `--id ID`, narrow with `--action ACTION`,
+   or export a selected bundle with `--output-dir NEW_DIRECTORY`. An empty index
+   means the tool has no extra resources; help and schemas remain authoritative.
+   For generation, use `discover --action ACTION --deployment` to match optional
+   model/backend profiles against saved bindings, then retrieve a returned ID.
+   Matching is offline; profiles are recommendations, not applied defaults.
    Missing capabilities require a plugin; a recipe is not automatically a CLI tool.
 2. Run `cosmos <tool> --check`. Read its blockers and next actions. It also reports
    each configured function's endpoint, model, backend and server, and the model's
-   limits and capabilities. Run `cosmos <tool> --probe` only when the user has
+   reported limits and capabilities, not validation of generation inputs.
+   Run `cosmos <tool> --probe` only when the user has
    authorized a small inference call.
    A successful configuration check alone does not prove inference works.
 3. For local model deployment, follow the selected recipe in

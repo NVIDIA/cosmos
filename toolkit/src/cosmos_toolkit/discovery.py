@@ -209,6 +209,10 @@ def validate(tool: Any, name: str) -> Tool:
     if (reserved - {"timeout"}) & tool.Settings.model_fields.keys():
         raise ToolkitError("plugin_contract", "Settings collide with CLI control fields", 3)
     for action_name, action in tool.commands().items():
+        if action_name == "discover":
+            raise ToolkitError(
+                "plugin_contract", "Action 'discover' is reserved by the framework", 3
+            )
         if reserved & action.Input.model_fields.keys():
             raise ToolkitError("plugin_contract", "Input collides with CLI control fields", 3)
         if action_name and not re.fullmatch(r"[a-z][a-z0-9-]*", action_name):
