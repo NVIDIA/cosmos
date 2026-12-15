@@ -203,8 +203,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
+      # Preserve pending reports when several partial runs finish together.
       group: skill-eval-publish-${{ needs.gate.outputs.number }}
-      cancel-in-progress: false
+      queue: max
     permissions:
       contents: read
       actions: read
@@ -378,8 +379,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
+      # Preserve pending reports when several partial runs finish together.
       group: skill-eval-publish-${{ needs.gate.outputs.number }}
-      cancel-in-progress: false
+      queue: max
     permissions:
       contents: read
       actions: read
