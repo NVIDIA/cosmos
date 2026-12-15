@@ -202,7 +202,7 @@ def test_search_and_info_work_without_installation(index, invoke, monkeypatch):
 
 def test_plugin_check_reports_the_catalog_it_loads(index, invoke):
     file, _ = index
-    for command in (["plugin", "--check"], ["plugin", "search", "--check"]):
+    for command in (["plugin", "check"], ["plugin", "search", "--check"]):
         result = invoke("--catalog", str(file), *command)
         assert result.exit_code == 0, result.output
         report = json.loads(result.stdout)["result"]
@@ -219,7 +219,7 @@ def test_plugin_check_is_not_ready_when_the_catalog_cannot_load(tmp_path, invoke
         (str(tmp_path / "missing.json"), "Cannot read the local catalog"),
     ):
         # Every action's check makes the tool's check, even one that reads no catalog.
-        for command in (["plugin", "--check"], ["plugin", "list", "--check"]):
+        for command in (["plugin", "check"], ["plugin", "list", "--check"]):
             result = invoke("--catalog", source, *command)
             assert result.exit_code == 3, result.output
             report = json.loads(result.stdout)["result"]
@@ -229,9 +229,7 @@ def test_plugin_check_is_not_ready_when_the_catalog_cannot_load(tmp_path, invoke
 
 
 def test_plugin_check_names_no_source_it_refused(invoke, runtime):
-    result = invoke(
-        "--catalog", "https://user:secret@example.com/catalog.json", "plugin", "--check"
-    )
+    result = invoke("--catalog", "https://user:secret@example.com/catalog.json", "plugin", "check")
     assert result.exit_code == 3, result.output
     assert "secret" not in result.output
     report = json.loads(result.stdout)["result"]
@@ -240,7 +238,7 @@ def test_plugin_check_names_no_source_it_refused(invoke, runtime):
     # An unreadable config.yaml gets the catalog's next action, not one for plugin settings.
     runtime.home.mkdir(parents=True, exist_ok=True)
     runtime.config_path.write_text("[", encoding="utf-8")
-    result = invoke("plugin", "--check")
+    result = invoke("plugin", "check")
     assert result.exit_code == 3, result.output
     report = json.loads(result.stdout)["result"]
     assert "catalog" not in report
@@ -260,7 +258,7 @@ def test_plugin_check_names_the_published_default_when_it_is_missing(invoke, mon
         return httpx.Response(404)
 
     client_mock(monkeypatch, missing)
-    result = invoke("plugin", "--check")
+    result = invoke("plugin", "check")
     assert result.exit_code == 3, result.output
     report = json.loads(result.stdout)["result"]
     assert requested == [published]

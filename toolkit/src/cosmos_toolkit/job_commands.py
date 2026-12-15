@@ -79,7 +79,7 @@ def commands() -> click.Group:
 
         job = runtime.jobstore.get(job_id)
         tool = resolve(runtime, job.input["tool"])
-        action = tool.commands().get(job.input["action"])
+        action = tool.commands().get(tool.action_name(job.input["action"]))
         if action is None or action.resume is None:
             raise ToolkitError(
                 "not_resumable", "Atomic calls cannot resume; explicitly submit a new call", 2

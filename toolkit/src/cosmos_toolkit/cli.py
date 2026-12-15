@@ -175,24 +175,6 @@ def discovery_command(runtime: Runtime, tool: Tool) -> click.Command:
     )
 
 
-class DiscoverableCommand(click.Command):
-    """Keep direct single-command invocation while offering a discovery subcommand."""
-
-    def __init__(self, *args: Any, discovery: click.Command, **kwargs: Any):
-        super().__init__(*args, **kwargs)
-        self.discovery = discovery
-
-    def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
-        offset = 1 if args[:1] == ["--human"] else 0
-        if args[offset : offset + 1] == ["discover"]:
-            if offset:
-                _HUMAN.set(True)
-            with self.discovery.make_context("discover", args[offset + 1 :], parent=ctx) as child:
-                self.discovery.invoke(child)
-            ctx.exit()
-        return super().parse_args(ctx, args)
-
-
 def command(runtime: Runtime, tool: Tool, name: str, action: Action) -> click.Command:
     async def run(values: dict[str, Any]) -> Any:
         from .execution import LAST_JOB
@@ -250,15 +232,13 @@ def command(runtime: Runtime, tool: Tool, name: str, action: Action) -> click.Co
     def callback(**values: Any) -> None:
         emit(asyncio.run(run(values)))
 
-    command_class = click.Command if name else DiscoverableCommand
-    return command_class(
-        name or tool.name,
+    return click.Command(
+        name,
         callback=callback,
         help=action.summary or tool.summary,
         epilog=f"Guidance and examples: cosmos {tool.name} discover"
         + (f" --action {name}" if name else "")
         + (f"\n\n{tool.help_epilog.strip()}" if tool.help_epilog else ""),
-        **({"discovery": discovery_command(runtime, tool)} if not name else {}),
         params=[
             human_option(),
             click.Option(["--check"], is_flag=True, help="Validate readiness; no inference or job"),
@@ -282,6 +262,25 @@ def command(runtime: Runtime, tool: Tool, name: str, action: Action) -> click.Co
             *_options(action.Input),
             *_options(tool.Settings, settings=True),
         ],
+    )
+
+
+def readiness_command(runtime: Runtime, tool: Tool, *, probe: bool) -> click.Command:
+    def callback() -> None:
+        from .readiness import check
+
+        result = asyncio.run(check(runtime, tool, probe=probe))
+        emit({"ok": result["ready"], "result": result})
+        if not result["ready"]:
+            raise click.exceptions.Exit(3)
+
+    return click.Command(
+        "probe" if probe else "check",
+        help="Check then run one minimal request; no job."
+        if probe
+        else "Check configured tool readiness; no inference or job.",
+        params=[human_option()],
+        callback=callback,
     )
 
 
@@ -320,8 +319,10 @@ class Commands(click.Group):
                 (item["name"], item["summary"] + (f". Configured: {bound}" if bound else ""))
             )
         with formatter.section("Tools"):
+            formatter.write_dl(rows)
+        with formatter.section("Commands"):
             formatter.write_dl(
-                rows + [(name, cmd.get_short_help_str()) for name, cmd in self.commands.items()]
+                [(name, cmd.get_short_help_str()) for name, cmd in self.commands.items()]
             )
 
     def get_command(self, ctx: click.Context, cmd_name: str) -> click.Command | None:
@@ -332,38 +333,17 @@ class Commands(click.Group):
             return None
         tool = resolve(runtime, cmd_name)
         actions = tool.commands()
-        if "" in actions:
-            return command(runtime, tool, "", actions[""])
-
-        def readiness_callback(ctx: click.Context, param: click.Parameter, value: bool) -> None:
-            if value and not ctx.resilient_parsing:
-                from .readiness import check
-
-                result = asyncio.run(check(runtime, tool, probe=param.name == "probe"))
-                emit({"ok": result["ready"], "result": result})
-                ctx.exit(0 if result["ready"] else 3)
-
         return click.Group(
             tool.name,
             help=tool.summary,
             epilog=f"Guidance and examples: cosmos {tool.name} discover"
             + (f"\n\n{tool.help_epilog.strip()}" if tool.help_epilog else ""),
-            params=[
-                human_option(),
-                *[
-                    click.Option(
-                        [f"--{flag}"],
-                        is_flag=True,
-                        is_eager=True,
-                        expose_value=False,
-                        callback=readiness_callback,
-                    )
-                    for flag in ("check", "probe")
-                ],
-            ],
+            params=[human_option()],
             commands={
                 **{name: command(runtime, tool, name, action) for name, action in actions.items()},
                 "discover": discovery_command(runtime, tool),
+                "check": readiness_command(runtime, tool, probe=False),
+                "probe": readiness_command(runtime, tool, probe=True),
             },
         )
 

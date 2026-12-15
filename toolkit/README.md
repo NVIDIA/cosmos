@@ -14,6 +14,31 @@ The core includes single-turn VLM chat for the CLI and for registered tools.
 It includes durable SQLite jobs, retained call traces and CLI harness onboarding.
 See [agent integration](docs/agent-integration.md) for setup, recovery and NeMo Relay.
 
+## Command syntax
+
+Every registered tool uses `cosmos <tool> <command> [flags] [arguments]`.
+Use `cosmos <tool> --help` to list commands, then
+`cosmos <tool> <command> --help` to inspect one. VLM exposes `infer`;
+single-operation plugins expose `run` by default, customizable with
+`Tool.default_command`. Named-action plugins retain their declared command names.
+Schemas report these same names.
+
+```bash
+cosmos vlm discover
+cosmos vlm infer --help
+cosmos vlm infer --prompt "Describe a Newton's cradle."
+cosmos vlm check
+cosmos generate check
+cosmos generate image2video --help
+```
+
+The flat forms `cosmos vlm --prompt ...` and `cosmos guide --topic ...` are
+not accepted. Shared `discover`, `check`, and `probe` commands are reserved by
+the framework. Command-specific `--check`/`--probe` remain available when setting
+overrides are needed, for example `cosmos vlm infer --check --endpoint URL`.
+Help, discovery, and checks do not submit inference; `probe` does.
+Framework commands (`configure`, `jobs`, `setup`) are listed separately from tools.
+
 ## Start from this monorepo
 
 From the repository root:
@@ -26,8 +51,8 @@ cosmos --describe
 cosmos plugin search --query guide
 cosmos plugin info --name guide
 cosmos plugin install --name guide
-cosmos guide
-cosmos guide --topic harness
+cosmos guide run
+cosmos guide run --topic harness
 ```
 
 Install into a dedicated environment: `plugin install`, `update` and `remove` run
@@ -46,7 +71,7 @@ and the routes in `/openapi.json`.
 cosmos configure --endpoint http://localhost:8000/v1   # a vLLM reasoner: vlm
 cosmos configure --endpoint http://localhost:8001/v1   # vLLM-Omni: the generate actions
 cosmos --help                                          # what is configured
-cosmos generate --check
+cosmos generate check
 ```
 
 | Server | How configure knows it | What it binds |
@@ -93,7 +118,7 @@ anything is sent, as is one whose function has a key in `config.yaml` and no end
 Such a call sets its own key in `COSMOS_<TOOL>_API_KEY`, empty for none, or the server is bound
 in `config.yaml`, as `cosmos configure` does. A full route URL is posted to as given, whatever
 the backend.
-`cosmos <tool> --check` reports each configured function's status: see [Single-turn model
+`cosmos <tool> check` reports each configured function's status: see [Single-turn model
 chat](#single-turn-model-chat).
 
 ## Generate a video
@@ -208,18 +233,20 @@ cosmos --describe
 cosmos plugin schema --tool plugin --action search
 cosmos plugin search --json '{"query":"guide"}'
 cosmos plugin schema --tool guide
-cosmos guide --json '{"topic":"harness"}'
+cosmos guide run --json '{"topic":"harness"}'
 ```
 
-Invoke each tool directly. For a multi-action tool, include the action name:
+Invoke each tool with its command name:
 
 ```bash
-cosmos guide --json '{"topic":"harness"}'
+cosmos guide run --json '{"topic":"harness"}'
 cosmos plugin list --json '{}'
 ```
 
-For a tool with one command, omit the action from the CLI. In JSON schema
-descriptions, its action key is the empty string. Input fields become CLI options;
+Single-operation tools use `run`, or their declared `default_command` (`infer`
+for VLM). JSON schema descriptions use the same nonempty action names.
+Actionless Python dispatcher calls remain supported for single-operation tools;
+they resolve to that tool's default command. Input fields become CLI options;
 objects, arrays and numbers can be passed as JSON option values. `--json` replaces
 input flags. Field names
 in JSON and schema descriptions are Python model field names, not aliases.
@@ -238,10 +265,10 @@ Commands default to one JSON object on stdout, with a process exit code. For exa
 Use `--human` to render the same validated result as indented text with list items:
 
 ```bash
-cosmos guide --human
+cosmos guide run --human
 cosmos plugin list --human
 cosmos --human --describe
-cosmos guide --human --json '{"topic":"models"}'
+cosmos guide run --human --json '{"topic":"models"}'
 ```
 
 The flag works globally, on a tool group or on an individual command. Human output
@@ -274,6 +301,8 @@ cosmos generate discover --action image2video
 cosmos generate discover --action image2video --deployment
 cosmos generate discover --id prompt-authoring
 cosmos generate discover --id profile.vllm-omni.edge.image2video
+cosmos generate discover --action predict --deployment
+cosmos generate discover --id profile.vllm-omni.edge.text2video
 cosmos generate discover --id image2video.car-driving --output-dir ./driving-example
 cosmos vlm discover                       # succeeds with available: false and resources: []
 ```
@@ -308,6 +337,9 @@ multiple exact matches are ambiguous. Saved server metadata can be stale.
 A profile match is documented guidance, not runtime validation; `--check` checks
 settings/readiness, not generation input values, even when supplied with `--json`.
 Retrieve `deployment-profiles` for exact packaged coverage, omissions and provenance.
+Edge T2V has its own pinned upstream example profile, separate from I2V. Its
+49-frame demo conflicts with the FP8 card's 50-150-frame guidance; that caveat
+is visible in the index. The example is not locally validated or auto-applied.
 
 Plugins may declare `Resource(kind="profile", applicability=Applicability(...))`,
 importing `Applicability` from `cosmos_toolkit`. Its `models`, `engines`, and
@@ -346,9 +378,9 @@ Use `actions=("action-name",)` to scope a resource; the default applies to the w
 tool. Resource IDs use lowercase letters, digits, dots, underscores and hyphens.
 Include packaged files in your plugin wheel. Discovery imports the selected tool
 just like schema inspection, so constructors must remain free of network work.
-`discover` is reserved as an action name. Existing direct calls such as
-`cosmos vlm --prompt ...` remain unchanged; `cosmos vlm discover` is handled by the
-framework, not the job dispatcher. `--human` also works on discovery.
+`discover`, `check`, and `probe` are reserved as action names.
+`cosmos vlm discover` is handled by the framework, not the job dispatcher;
+inference uses `cosmos vlm infer`. `--human` also works on discovery.
 
 ## Single-turn model chat
 
@@ -357,18 +389,18 @@ the full chat completions URL and `COSMOS_VLM_MODEL` to the served model ID. An
 authenticated endpoint uses `COSMOS_VLM_API_KEY`, or a secret reference in
 `settings.vlm.api_key` in `config.yaml` with the endpoint beside it in `settings.vlm.endpoint`.
 
-`cosmos vlm --check` and `cosmos generate --check` report the status of the configured
+`cosmos vlm check` and `cosmos generate check` report the status of the configured
 functions, with no inference and no discovery: the endpoint, model and backend, and from the
 endpoint's `/v1/models` whether it answers, accepts the API key and serves the model, and the
 model's context limit (`max_model_len`) when the server gives it. The server's name and version
 are the ones `cosmos configure` stored. When `config.yaml` gives generate actions settings of
-their own, as configure writes them, `generate --check` checks each configured action and lists
+their own, as configure writes them, `generate check` checks each configured action and lists
 it under `functions`. An action with neither settings of its own nor an endpoint set for the
 whole tool is not configured and left out; any other whose settings do not resolve is a
 blocker. `capabilities[action]` is false when the action's binding has a blocker, its model
 is known not to run it, or the call refuses its backend. `cosmos generate <action> --check`
 checks that action, with its setting flags, and is not ready when its model is known not to
-run it or the call refuses its backend. `cosmos generate --check` is not ready when
+run it or the call refuses its backend. `cosmos generate check` is not ready when
 `capabilities[action]` is false for every action it checks. An endpoint path without `/v1` is a
 blocker when it is a server root, or a prefix the server lists models under, since calls post
 to it as given. A check sends nothing to the function's route, so it cannot tell that the
@@ -380,8 +412,8 @@ revision, as a `server` observation (`cosmos jobs get JOB_ID`). A job on an endp
 never read records none.
 
 ```bash
-cosmos vlm --prompt "Describe a Newton’s cradle."
-cosmos vlm --messages '[{"role":"user","content":"Describe a Newton’s cradle."}]' --timeout 300
+cosmos vlm infer --prompt "Describe a Newton’s cradle."
+cosmos vlm infer --messages '[{"role":"user","content":"Describe a Newton’s cradle."}]' --timeout 300
 ```
 
 For Cosmos Reasoner boxes and points, `cosmos vlm --help` includes coordinate
@@ -404,10 +436,10 @@ reads local files in place. The request can inline up to 64 MiB of media.
 HTTP(S) URLs pass through and must be reachable from the backend.
 
 ```bash
-cosmos vlm --video assets/demos/mp4/physics_newton_cradle.mp4 --prompt "Which ball moves first?"
-cosmos vlm --video "$VIDEO_URL" --prompt "Which ball moves first?"
+cosmos vlm infer --video assets/demos/mp4/physics_newton_cradle.mp4 --prompt "Which ball moves first?"
+cosmos vlm infer --video "$VIDEO_URL" --prompt "Which ball moves first?"
 # To request a sampling rate of 4 frames per second on vLLM
-cosmos vlm --backend vllm --fps 4 --video assets/demos/mp4/physics_newton_cradle.mp4 --prompt "Which ball moves first?"
+cosmos vlm infer --backend vllm --fps 4 --video assets/demos/mp4/physics_newton_cradle.mp4 --prompt "Which ball moves first?"
 ```
 
 The `openai` profile uses the endpoint's default sampling rate. The `vllm` and
@@ -433,13 +465,13 @@ The `--image` and `--video` flags reject `file://` and `s3://` with exit 2.
 ## Agent guide
 
 The `guide` plugin replaces the echo demo with an offline guide for agents. Install
-it with `cosmos plugin install --name guide`, then run `cosmos guide`. It uses the
+it with `cosmos plugin install --name guide`, then run `cosmos guide run`. It uses the
 same typed tool contract as any external plugin and needs no model endpoint.
 
 ```bash
-cosmos guide --topic harness
-cosmos guide --json '{"topic":"recipes"}'
-cosmos guide --json '{"topic":"models"}'
+cosmos guide run --topic harness
+cosmos guide run --json '{"topic":"recipes"}'
+cosmos guide run --json '{"topic":"models"}'
 ```
 
 Topics are `overview` (default), `harness`, `recipes`, `models`, `plugins` and
@@ -521,7 +553,7 @@ a transport failure can use the saved copy, reported as `cached_at`. HTTP errors
 and invalid indexes are errors rather than silently using an old index. Cache
 entries are specific to the source URL; redirects are checked before following.
 
-`cosmos plugin --check` loads the selected catalog the same way and reports its source as
+`cosmos plugin check` loads the selected catalog the same way and reports its source as
 `catalog`, with `cached_at` and the plugin names. It is not ready when the catalog cannot be
 loaded, for example before the published copy exists; the blocker gives the error, and
 `catalog` names the source that failed to load. A source refused as neither a path nor an
@@ -611,7 +643,7 @@ For development without installation, set `COSMOS_PLUGIN_PATH` to a directory
 whose children are importable packages containing `cosmos-plugin.toml`:
 
 ```bash
-COSMOS_PLUGIN_PATH="$PWD/toolkit/examples/guide/src" cosmos guide --topic harness
+COSMOS_PLUGIN_PATH="$PWD/toolkit/examples/guide/src" cosmos guide run --topic harness
 ```
 
 Multiple roots are separated by the platform's path separator (`:` on Linux/macOS).

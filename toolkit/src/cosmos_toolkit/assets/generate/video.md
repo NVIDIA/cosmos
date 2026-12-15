@@ -32,14 +32,17 @@ provenance and omissions. Profiles are static opt-in input fragments, not
 runtime defaults or compatibility proof. Plain `discover --action ACTION`
 still needs no configuration.
 
-Edge's vLLM-Omni profile is **I2V only**: do not relabel its sampler as verified
-Edge T2V, or apply Nano/Super's 720p/189-frame recipe to Edge. The Edge FP8 model
-card documents 256p/480p, 12–30 fps and 50–150 frames as a model envelope, not a
-server-enforced range; see `deployment-profiles` for provenance and the distinct
-skill/card samplers. Edge `predict` is not covered by that I2V profile: label any
-sampler choice as unverified rather than presenting it as a documented T2V recipe.
-An absent profile alone is not a reason to refuse an otherwise authorized request;
-actual mode support can be established by inspecting its result. Do not derive
+Edge has separate vLLM-Omni profiles: `profile.vllm-omni.edge.text2video` for
+`predict` without `video`, and `profile.vllm-omni.edge.image2video` for I2V.
+The T2V upstream example uses 832x480, 49 frames, 24 fps, 35 steps, guidance 5,
+shift 3 and seed 42; it is not locally validated. Its roughly two-second
+timeline is distinct from the I2V recipe's 121 frames and 20/5/8 sampler.
+Do not relabel one as the other or apply Nano/Super's 720p recipe to Edge.
+The FP8 card documents 50-150 frames, while the T2V demo uses 49 and its preset
+defaults to 189. See `deployment-profiles` for that source disagreement,
+precision caveats and provenance; do not silently blend settings.
+An absent profile alone is not a reason to refuse an otherwise authorized
+request; inspect its result to establish observed behavior. Do not derive
 execution size or duration from embedded scene fields.
 
 Run the selected action's `--check` for settings/readiness, **not validation of

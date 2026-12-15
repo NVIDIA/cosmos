@@ -84,9 +84,11 @@ the first task. No inference plugin ships in PR #409 or this change.
 ## Readiness
 
 `cosmos <tool> --help` explains the contract and contacts no backend.
-`cosmos <tool> --check` validates settings and invokes the tool's readiness hook.
-`--probe` additionally runs its minimal end-to-end request. For multi-action tools,
-put these flags on the tool: `cosmos generate --check`.
+`cosmos <tool> check` validates settings and invokes the tool's readiness hook.
+`cosmos <tool> probe` additionally runs its minimal end-to-end request.
+Every tool requires a named execution command: `cosmos vlm infer --json INPUTS`,
+or `cosmos guide run --json INPUTS`. Command-level `--check` and `--probe` support
+setting overrides, for example `cosmos vlm infer --check --endpoint URL`.
 
 Readiness returns `tool`, `ready`, `versions`, `capabilities` and `blockers`.
 Each blocker identifies a code, message and next action. The plugin's `check`
@@ -102,7 +104,7 @@ no discovery: they read the endpoint's `/v1/models` and nothing else. For each f
 give its endpoint, model and backend; whether the endpoint answers, accepts the API key and
 serves the model; the model's `max_model_len` when the server gives it; and the server's name
 and version as `cosmos configure` stored them. When `config.yaml` gives generate actions
-settings of their own, as `cosmos configure` writes them, `generate --check` checks each
+settings of their own, as `cosmos configure` writes them, `generate check` checks each
 configured action, lists them under `functions` and sets `capabilities[action]` to whether
 that action's binding has no blocker, its model is not known unable to run it and the call
 does not refuse its backend; actions
@@ -137,8 +139,8 @@ the durable record. Human-readable output keeps its original rendering. Python
 `dispatch.execute` uses the same pipeline and still returns synchronous output.
 
 ```bash
-cosmos guide --topic harness --idempotency-key first-guide
-cosmos guide --topic harness --async --idempotency-key long-guide
+cosmos guide run --topic harness --idempotency-key first-guide
+cosmos guide run --topic harness --async --idempotency-key long-guide
 cosmos jobs list
 cosmos jobs get JOB_ID
 cosmos jobs wait JOB_ID --timeout 60

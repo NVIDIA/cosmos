@@ -308,8 +308,7 @@ class Runtime:
         actions = config.settings.get(tool.name, {}).get("actions") or {}
         if not actions:
             return {}
-        # A tool without actions runs one command, named "": it takes no action settings.
-        if not isinstance(actions, dict) or set(actions) - (set(tool.commands()) - {""}):
+        if not isinstance(actions, dict) or set(actions) - set(tool.commands()):
             raise ToolkitError("configuration", f"Unknown actions in settings.{tool.name}", 3)
         # An action written with nothing under it, or {}, has no settings of its own.
         actions = {name: own for name, own in actions.items() if own not in (None, {})}
@@ -326,7 +325,7 @@ class Runtime:
         block = dict(config.settings.get(tool.name, {}))
         if "actions" not in tool.Settings.model_fields:
             block.pop("actions", None)
-        return block | self.action_settings(tool, config).get(action, {})
+        return block | self.action_settings(tool, config).get(tool.action_name(action), {})
 
     @contextlib.contextmanager
     def locked(self) -> Iterator[None]:

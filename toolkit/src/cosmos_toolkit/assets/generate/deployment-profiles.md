@@ -40,12 +40,13 @@ Changing a proposed input does not change the saved deployment.
 
 ## Exact packaged coverage
 
-These eight profiles group only documented aliases with the same recipe:
+These nine profiles expose source-qualified recipes and explicit model aliases:
 
 | Profile ID | Serving engine / adapter | Model and mode |
 | --- | --- | --- |
 | `profile.vllm-omni.nano-super.video` | `vllm-omni` / `openai.video.sync` | Nano/Super T2V and I2V |
 | `profile.vllm-omni.nano-super.text2image` | `vllm-omni` / `openai.images.generations` | Nano/Super T2I |
+| `profile.vllm-omni.edge.text2video` | `vllm-omni` / `openai.video.sync` | Edge T2V upstream 49-frame demo; conflicts with FP8 card's 50-150-frame guidance |
 | `profile.vllm-omni.edge.image2video` | `vllm-omni` / `openai.video.sync` | Edge I2V only |
 | `profile.sglang.nano-super.video` | `sglang` / `openai.video.async` | Nano/Super T2V and I2V |
 | `profile.sglang.nano-super.text2image` | `sglang` / `openai.images.generations` | Nano/Super T2I |
@@ -58,7 +59,10 @@ The vLLM groups additionally include published `nvidia/Cosmos3-Nano-FP8`,
 `nvidia/Cosmos3-Super-FP8`, or `nvidia/Cosmos3-Edge-FP8`, as appropriate: the
 reference explicitly substitutes these checkpoints while keeping the base served
 aliases. This is documented substitution, not validation of every device or
-quantization policy. The SGLang student additionally includes `Cosmos3-Distil`,
+quantization policy. The separate Edge T2V example names base Edge; the FP8 card
+reports T2V benchmarks on vLLM-Omni but does not disclose their full sampler.
+Matching the FP8 alias does not verify this example's exact settings on FP8.
+The SGLang student additionally includes `Cosmos3-Distil`,
 whose documented launch loads `nvidia/Cosmos3-Super-Image2Video-4Step`; that alias
 does not establish T2I support.
 
@@ -68,31 +72,44 @@ video frame/fps inputs. The generic image input cannot express the reference
 helpers' engine-specific `extra_args`/`extra_params`; read the selected profile's
 warning about server policy and effective output shape.
 
-## Edge: shape guidance is not a verified T2V sampler
+## Edge: separate T2V and I2V recipes
 
-There is deliberately **no Edge `predict` profile**. The skill's vLLM-Omni Edge
-example is I2V. Do not relabel its sampler as verified T2V or copy the Nano/Super
-720p, 189-frame recipe onto Edge. A model card describing T2V capability does
-not establish support for that mode on the currently configured server.
+For text-to-video, retrieve `profile.vllm-omni.edge.text2video`. Unlike the
+migrated skill's I2V-only example, the
+[upstream Edge recipe](https://github.com/vllm-project/vllm-omni/blob/4f62d6809d8082040aa79d18c8d44f3bab3e833b/recipes/cosmos3/Cosmos3-Edge.md)
+explicitly runs T2V. Its demo overrides the frame count to **49**, while its
+T2V entry point supplies **832x480, 35 steps, guidance 5, shift 3, 24 fps,
+seed 42**. `max_sequence_length=4096` is sent through `extra_params`. The
+profile's status is `documented-upstream-example`, **not locally validated**.
+It leaves guardrails and template options unset to retain server policy rather
+than copying the upstream demo's guardrail disabling.
 
-The [Cosmos3-Edge-FP8 model card](https://huggingface.co/nvidia/Cosmos3-Edge-FP8/blob/main/README.md)
-documents a video envelope of **256p/480p, 12–30 fps, 50–150 frames**. These are
-documented model values, **not server-enforced ranges**, exhaustive pixel sizes,
-or proof of Edge T2V compatibility through any adapter. The packaged vLLM I2V
-recipe uses the skill's explicit `832x480` mapping. Do not mechanically turn a
-resolution tier into pixels or infer a supported shape from scene text.
+There is a source conflict: the
+[pinned Cosmos3-Edge-FP8 model card](https://huggingface.co/nvidia/Cosmos3-Edge-FP8/blob/9a55df1413b0ca2a95cc5175476fd3dee64a3d67/README.md)
+documents **256p/480p, 12-30 fps, 50-150 frames**, but the upstream T2V demo
+requests **49 frames** and its preset defaults to **189**. The compact profile
+summary surfaces the 49-versus-50-150 disagreement. These are documented values,
+not universal server-enforced limits or exhaustive supported sizes. Do not
+silently reconcile them into a supposedly verified recipe.
 
-The skill's Edge I2V sampler (20 steps, guidance 5, shift 8) and the FP8 card's
-I2V request (20 steps, guidance 6, shift 12) are different recipes; its benchmark
-also uses 35 steps. The profile retains the skill recipe and names the difference,
-not a new blended default. Neither source verifies a vLLM Edge T2V sampler.
-For a requested Edge T2V task, distinguish documented shape cautions from any
-unverified sampler choices. A mode-specific recipe can improve a proposal, but
-its absence alone must not block prompt composition or an otherwise authorized
-inference attempt. Inspect an authorized result to establish observed behavior;
-do not claim compatibility or transfer the I2V sampler as validated T2V guidance.
-The separate TensorRT-LLM Edge T2I recipe's `640x640` native image shape is not
-an Edge video recommendation or a model-wide envelope.
+The card reports a PAIBench-G T2V FP8 score of 76.58 and attributes FP8 quality
+results to vLLM-Omni. That supports provider-reported FP8 T2V capability, not
+verification of this exact sampler or your running instance. The explicit
+upstream demo names base Edge. At 24 fps its 49-frame clip is about two seconds;
+retime prompts accordingly. Changing frames or sampler values is an adaptation,
+not reproduction of the published demo.
+
+The separate `profile.vllm-omni.edge.image2video` retains the skill's
+**121 frames, 20 steps, guidance 5, shift 8**. The FP8 card's I2V request instead
+uses **20 steps, guidance 6, shift 12**; its I2V performance benchmark uses 35
+steps. Do not blend any of these with the T2V recipe or transfer Nano/Super's
+720p settings to Edge.
+
+Use `predict` **without `video`** for this T2V profile, not continuation.
+A matched profile is guidance, not input validation or inference proof. Inspect
+an authorized result to establish observed behavior. Missing profiles must not
+block prompt composition or an otherwise authorized request. The TensorRT-LLM
+Edge T2I recipe's `640x640` image shape is not an Edge video recommendation.
 
 ## Deliberate omissions
 
@@ -119,7 +136,7 @@ an Edge video recommendation or a model-wide envelope.
 
 ## Provenance and field translation
 
-The static data was distilled from the comprehensive
+Most static data was distilled from the comprehensive
 `skills/cosmos3-inference-generate-media/references/` files: `payloads.md`
 (model IDs, sampling, dimensions and use-case overrides), `vllm-omni.md`,
 `sglang.md`, `trt-llm.md`, and `distilled-trt-llm.md`. These are source provenance,
@@ -127,6 +144,11 @@ not installed-resource dependencies. The vLLM reference traces its notebook
 launch/FP8 updates to Cosmos Framework main `7738e9e` (#329). The separately
 linked public Edge FP8 model card supplies the documented envelope and the
 explicitly distinguished I2V request/benchmark, not toolkit validation.
+The separate Edge T2V profile pins the serving backend's own recipe, T2V entry
+point and pipeline at `4f62d6809d8082040aa79d18c8d44f3bab3e833b`, plus the FP8
+card at `9a55df1413b0ca2a95cc5175476fd3dee64a3d67`. These are provenance pins,
+not engine-version constraints. A vLLM core `/version` value does not identify
+the installed vLLM-Omni package revision.
 
 Original `num_steps`, `guidance`, `shift` become toolkit
 `num_inference_steps`, `guidance_scale`, `flow_shift`. `resolution` plus

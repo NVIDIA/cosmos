@@ -227,6 +227,7 @@ class VlmClient:
 
 
 class Vlm(Tool):
+    default_command = "infer"
     reports_backend_requests = True
     name = "vlm"
     summary = "Send a single chat turn to a model endpoint"

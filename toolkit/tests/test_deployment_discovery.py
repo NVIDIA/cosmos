@@ -286,6 +286,11 @@ def test_edge_profile_supplies_its_own_shape_and_not_the_scene_metadata(runtime)
     assert profile["recommended_inputs"]["size"] == "832x480"
     assert profile["recommended_inputs"]["num_frames"] == 121
     assert profile["recommended_inputs"]["fps"] == 24
+    assert profile["recommended_inputs"]["num_inference_steps"] == 20
+    assert profile["recommended_inputs"]["guidance_scale"] == 5.0
+    assert profile["recommended_inputs"]["flow_shift"] == 8.0
     assert profile["modes"] == {"image2video": "image2video"}
     predict = discover_resources(GENERATE_TOOL, action="predict", runtime=runtime, deployment=True)
-    assert predict["model_backend"]["deployments"][0]["profile_match"]["status"] == "none"
+    match = predict["model_backend"]["deployments"][0]["profile_match"]
+    assert match["status"] == "matched"
+    assert match["ids"] == ["profile.vllm-omni.edge.text2video"]

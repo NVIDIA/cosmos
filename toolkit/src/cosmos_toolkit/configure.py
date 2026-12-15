@@ -225,7 +225,7 @@ async def configure(
         for field in tools[tool].Settings.model_fields
         if (variable := f"COSMOS_{tool}_{field}".upper()) in os.environ
     ]
-    next_action = "Run " + " and ".join(f"cosmos {tool} --check" for tool in configured)
+    next_action = "Run " + " and ".join(f"cosmos {tool} check" for tool in configured)
     if environment:
         next_action += f"; {', '.join(environment)} override config.yaml on every call"
     return {

@@ -50,6 +50,7 @@ def public(value: Any) -> Any:
 def describe(tool: Tool, action: str | None = None) -> dict[str, Any]:
     commands = tool.commands()
     if action is not None:
+        action = tool.action_name(action)
         if action not in commands:
             raise ToolkitError("not_found", f"No action {action!r} on tool {tool.name!r}", 5)
         commands = {action: commands[action]}
@@ -90,6 +91,7 @@ async def execute(
     timeout = timeout if timeout is not None else tool.default_timeout
     if not math.isfinite(timeout) or timeout <= 0:
         raise ToolkitError("plugin_contract", "Tool default_timeout must be finite and positive", 3)
+    action_name = tool.action_name(action_name)
     action = tool.commands().get(action_name)
     if action is None:
         raise ToolkitError("not_found", f"No action {action_name!r} on {tool_name!r}", 5)
