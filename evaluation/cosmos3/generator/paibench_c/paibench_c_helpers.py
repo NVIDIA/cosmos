@@ -1212,6 +1212,20 @@ def load_tasks_by_id(tasks_file: Path | None = None) -> dict[str, dict]:
     return by_id
 
 
+def export_prompts(output_dir: Path) -> None:
+    """Extract the exact generation prompts shipped with this recipe, keyed by task ID."""
+    tasks = load_tasks_by_id(Path(__file__).resolve().parent / "assets" / "tasks.json")
+    for task_id, entry in tasks.items():
+        if not re.fullmatch(r"task_[0-9]{4}", task_id) or not isinstance(json.loads(entry["prompt"]), dict):
+            raise ValueError(f"Invalid task ID or structured prompt for {task_id!r}")
+
+    output_dir.mkdir(parents=True, exist_ok=False)
+    for task_id, entry in tasks.items():
+        task_dir = output_dir / task_id
+        task_dir.mkdir()
+        (task_dir / "prompt.json").write_text(entry["prompt"], encoding="utf-8")
+
+
 def is_lfs_pointer(path: Path) -> bool:
     try:
         if not path.is_file():
@@ -2807,6 +2821,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="PAI-Bench-C standalone helper CLI.")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
+    prompts_parser = subparsers.add_parser("export-prompts", help="Write each task's prompt.json without GPU setup.")
+    prompts_parser.add_argument("output_dir", type=Path, help="New directory for the per-task prompt files.")
+
     eval_parser = subparsers.add_parser("evaluate", help="Run full 600-task evaluation across modalities.")
     eval_parser.add_argument(
         "--modalities",
@@ -2819,6 +2836,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     subparsers.add_parser("validate-demo-eval", help="Validate demo evaluation provenance and upstream markers.")
 
     args = parser.parse_args(list(argv) if argv is not None else None)
+    if args.command == "export-prompts":
+        try:
+            export_prompts(args.output_dir)
+        except FileExistsError:
+            parser.error(f"{args.output_dir} already exists. Choose a new directory to preserve existing files.")
+        return 0
     if args.command == "evaluate":
         configure_environment(cli_root=Path(__file__).resolve().parent)
         run_standalone_full_evaluation(modalities=args.modalities)
