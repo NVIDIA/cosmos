@@ -189,11 +189,12 @@ The published examples default to 900 actions and 901 frames at 30 FPS. This
 is an example length, not a model limit; choose another aligned `T` for your
 own trajectory.
 
-The focused mixed AgiBot examples route 300 `agibotworld` rows, 300
-`camera_pose` rows, then 300 `agibotworld` rows. The checkpoint maps these
-domains to IDs 15, 2 and 15. Prepared values are already normalized and masked;
-inference only pads five zero channels to reach 64. Do not apply training
-normalization again. Read the
+For the mixed AgiBot examples, follow `domain_names` in the action sidecar
+row by row. The checkpoint maps `agibotworld` to ID 15 and `camera_pose` to
+ID 2. A sequence can start with camera motion and switch domains several
+times. The prepared actions are already normalized and masked. Keep the
+59 values unchanged. Inference pads them with five zeros to reach 64.
+Read the
 [action/data contract](references/input-contract.md)
 and [unified schema](references/unified-v1-action-schema.md)
 before preparing your own sidecar.
@@ -245,17 +246,33 @@ select the matching image, prompt, actions and domains without source edits.
 | Manifest                              | Contents                                                                                      |
 | ------------------------------------- | --------------------------------------------------------------------------------------------- |
 | `sim_bimanual_unifiedv1_hf.jsonl`     | Unified-action examples, including valid per-row domain routing                               |
-| `sim_bimanual_mixed_action_hf.jsonl`  | AgiBot robot/camera/robot routing examples; overlap with the combined manifest is intentional |
+| `sim_bimanual_mixed_action_hf.jsonl`  | AgiBot examples with per-row robot and camera routing, also in the combined manifest          |
 | `sim_bimanual_agibot_long60_hf.jsonl` | Focused 60-second AgiBot-scene rollout; also present in the combined manifest                 |
 
-`unifiedv1` names the normalized 59D action schema, not a scalar-routing-only
-subset. Do not remove a row merely because its action sidecar uses per-step
-robot/camera/robot domain routing. The focused mixed-action manifest exists to
-make that behavior easy to select and may repeat rows from the combined
-manifest.
+`unifiedv1` names the normalized 59D action schema. Keep the per-row
+domain names when using the combined or focused mixed-action manifest.
+To inspect a mixed AgiBot example, set `ACTION_PATH` to the downloaded
+JSON sidecar named in the row's `action_path`. This prints the consecutive
+runs in order, including short camera movements within a manipulation sequence.
+
+```bash
+python - "$ACTION_PATH" <<'PY'
+import json
+import sys
+from itertools import groupby
+from pathlib import Path
+
+sidecar = json.loads(Path(sys.argv[1]).read_text())
+names = sidecar["domain_names"]
+if not isinstance(names, list) or len(names) != len(sidecar["action"]):
+    raise ValueError("This mixed example requires one domain name per action row")
+for name, rows in groupby(names):
+    print(name, sum(1 for _ in rows))
+PY
+```
 
 Each manifest supplies one plain-text prompt per row with
-`format_prompt_as_json=false`; do not add duration or resolution text.
+`format_prompt_as_json=false`. Do not add duration or resolution text.
 
 Preserve `T` actions for `T+1` frames and the temporal-compression alignment:
 the action count is divisible by four. Check RGB/action timestamps, domains,

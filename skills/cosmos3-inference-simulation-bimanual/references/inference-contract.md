@@ -46,7 +46,7 @@ unified-schema and focused mixed-action manifests enumerated in the
 [inference Skill](../SKILL.md#hugging-face-hosted-examples). The checkpoint
 revision selects model weights and configuration; it does not pin the hosted
 examples. `unifiedv1` identifies the normalized 59D schema; its combined
-manifest may contain valid per-row robot/camera/robot routing. The focused
+manifest may mix robot and camera domains in the same sequence. The focused
 mixed-action manifest is an overlapping selection, not a mutually exclusive
 action schema. Follow the
 [native input preparation](../SKILL.md#2-prepare-the-data-contract-and-one-input-row)

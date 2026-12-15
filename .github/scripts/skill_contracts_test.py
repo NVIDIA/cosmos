@@ -164,3 +164,26 @@ class PayloadTest(unittest.TestCase):
                     data = json.loads(path.read_text())
                     for key in ("num_steps", "guidance", "shift"):
                         self.assertEqual(key in data, name == "t2i")
+
+
+class BimanualTest(unittest.TestCase):
+    def test_mixed_action_runs_follow_every_row(self):
+        guide = SKILLS / "cosmos3-inference-simulation-bimanual/SKILL.md"
+        (inspect,) = [cell for cell in blocks(guide, "bash") if 'python - "$ACTION_PATH"' in cell]
+        # The published mixed examples include camera lead-ins and extra switches after row 600.
+        camera, robot = "camera_pose", "agibotworld"
+        runs = [(camera, 52), (robot, 248), (camera, 300), (robot, 91), (camera, 33), (robot, 176)]
+        names = [domain for domain, count in runs for _ in range(count)]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "mixed actions.json"
+            env = dict(os.environ, ACTION_PATH=str(path))
+            data = {"domain_names": names, "action": [[0] * 59] * len(names)}
+            path.write_text(json.dumps(data))
+            result = subprocess.run(["bash", "-ec", inspect], env=env, check=True, capture_output=True, text=True)
+            self.assertEqual(result.stdout.splitlines(), [f"{domain} {count}" for domain, count in runs])
+
+            names.pop()
+            path.write_text(json.dumps(data))
+            result = subprocess.run(["bash", "-ec", inspect], env=env, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("one domain name per action row", result.stderr)
