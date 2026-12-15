@@ -230,6 +230,23 @@ class Vlm(Tool):
     reports_backend_requests = True
     name = "vlm"
     summary = "Send a single chat turn to a model endpoint"
+    help_epilog = """Cosmos Reasoner spatial prompts: request normalized 0-1000 coordinates
+    on each axis. The origin is top-left; x increases rightward and y downward.
+
+    Use bbox_2d: [x1, y1, x2, y2] (top-left, bottom-right) and point_2d: [x, y].
+    Convert to pixels using the actual image dimensions:
+    x_px = x / 1000 * width; y_px = y / 1000 * height.
+
+    Example prompt: Return the red object's bounding box as bbox_2d and center
+    as point_2d in JSON, using normalized 0-1000 coordinates.
+
+    These are prompting hints; prompts are sent unchanged and localization
+    accuracy must be checked against the image.
+
+    \b
+    Prompt guide:
+    https://github.com/NVIDIA/cosmos/blob/main/skills/cosmos3-inference-reasoning/references/prompt-guide.md#2d-grounding-and-pointing-coordinate-conventions
+    """
     Input = ChatInput
     Output = ChatOutput
     Settings = VlmSettings
