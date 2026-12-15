@@ -283,6 +283,7 @@ class Commands(click.Group):
         return click.Group(
             tool.name,
             help=tool.summary,
+            epilog=tool.help_epilog or None,
             params=[
                 human_option(),
                 *[

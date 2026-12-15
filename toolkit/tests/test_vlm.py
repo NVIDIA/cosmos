@@ -35,7 +35,10 @@ def test_coordinate_help_without_configuration_or_side_effects(invoke, runtime, 
         "point_2d: [x, y]",
         "x_px = x / 1000 * width",
         "y_px = y / 1000 * height",
-        "prompt-guide.md#2d-grounding-and-pointing-coordinate-conventions",
+        "Example prompt: Return the red object's bounding box",
+        "localization accuracy must be checked against the image",
+        "https://github.com/NVIDIA/cosmos/blob/main/skills/cosmos3-inference-reasoning/"
+        "references/prompt-guide.md#2d-grounding-and-pointing-coordinate-conventions",
     ):
         assert hint in help_text
     assert "bbox_2d" not in root.output
