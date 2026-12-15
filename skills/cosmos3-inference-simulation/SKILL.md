@@ -75,16 +75,16 @@ Each block covers the three paths of the README's "Notebooks" column: Framework,
 For a failure that is not specific to one model, README, verbatim:
 
 For environment problems shared by all models, use
-[`cosmos3-env-troubleshoot`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-env-troubleshoot/SKILL.md).
+[`cosmos3-env-troubleshoot`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-env-troubleshoot/SKILL.md).
 
 ## Shared prerequisites
 
 README "Prerequisites", verbatim. "Guide" and "notebooks" mean the block skills' reference files (see "Choose a
-model"). The skill for setting up the Framework checkout is [cosmos3-setup/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-setup/SKILL.md).
+model"). The skill for setting up the Framework checkout is [cosmos3-setup/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-setup/SKILL.md).
 
 - Linux with an NVIDIA GPU. GPU count and class differ by model, see each guide.
 - A Hugging Face token in `HF_TOKEN` with access to the model.
-- **Cosmos Framework:** a checkout set up with the [Framework setup guide](https://github.com/NVIDIA/cosmos-framework/blob/main/docs/setup.md).
+- **Cosmos Framework:** a checkout set up with the [Framework setup guide](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/docs/setup.md).
   The CUDA dependency groups (`cu130-train` on CUDA 13, `cu128-train` on CUDA 12.8)
   require Python 3.13 and include FlashAttention-4, which Sim-Auto needs.
   Bimanual and Sim-Transfer add model-specific setup steps in their guides.
@@ -122,13 +122,13 @@ model-specific checks:
 ## Post-training
 
 Post-training is outside this skill and its three blocks. Its entry skill is
-[cosmos3-post-train-simulation](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation/SKILL.md); it routes to the post-training skill of
+[cosmos3-post-train-simulation](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation/SKILL.md); it routes to the post-training skill of
 each model (Transfer-Auto and Sim-Auto are two sections of one skill):
 
-- [The Sim-Bimanual post-training skill](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-bimanual/SKILL.md)
-- [The Transfer-Auto post-training skill](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-auto/SKILL.md#fine-tune-transfer-auto)
-- [The Sim-Auto post-training skill](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-auto/SKILL.md#distill-sim-auto)
-- [The Sim-Transfer post-training skill](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-transfer/SKILL.md)
+- [The Sim-Bimanual post-training skill](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-bimanual/SKILL.md)
+- [The Transfer-Auto post-training skill](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-auto/SKILL.md#fine-tune-transfer-auto)
+- [The Sim-Auto post-training skill](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-auto/SKILL.md#distill-sim-auto)
+- [The Sim-Transfer post-training skill](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-transfer/SKILL.md)
 
 ## Reference files
 
@@ -140,8 +140,8 @@ each model (Transfer-Auto and Sim-Auto are two sections of one skill):
 
 | Skill                                    | When to use                                                                                     |
 | ---------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| [cosmos3-setup/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-setup/SKILL.md)              | Installation and environment setup of the Cosmos Framework checkout                             |
-| [cosmos3-env-troubleshoot/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-env-troubleshoot/SKILL.md)   | README: "environment problems shared by all models"                                             |
-| [cosmos3-inference/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-inference/SKILL.md)          | General Cosmos3 inference guidance: batch generation, serving, parallelism, sampling parameters |
+| [cosmos3-setup/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-setup/SKILL.md)              | Installation and environment setup of the Cosmos Framework checkout                             |
+| [cosmos3-env-troubleshoot/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-env-troubleshoot/SKILL.md)   | README: "environment problems shared by all models"                                             |
+| [cosmos3-inference/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-inference/SKILL.md)          | General Cosmos3 inference guidance: batch generation, serving, parallelism, sampling parameters |
 | [../cosmos3-inference-transfer/SKILL.md](../cosmos3-inference-transfer/SKILL.md) | README: "Generator Transfer", the transfer skill outside the Simulation family                  |
-| [cosmos3/README.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md)         | README "Related": "shared installation and backend guidance"                                    |
+| [cosmos3/README.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md)         | README "Related": "shared installation and backend guidance"                                    |

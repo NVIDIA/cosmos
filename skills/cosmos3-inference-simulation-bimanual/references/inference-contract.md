@@ -3,7 +3,7 @@
 ## Cosmos Framework
 
 Follow the [inference Skill](../SKILL.md) and its source,
-[Framework Bimanual inference](https://github.com/NVIDIA/cosmos-framework/blob/main/docs/inference_bimanual.md).
+[Framework Bimanual inference](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/docs/inference_bimanual.md).
 They provide the native install, HF download, input checker, generation command
 and output checks. Use the current default revision of
 `nvidia/Cosmos3-Nano-Sim-Bimanual` and run the checkpoint metadata preflight in

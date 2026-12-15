@@ -1,6 +1,6 @@
 # Input contract
 
-> **Skill note** — The geometry and timing sections come from the Sim-Bimanual post-training data contract at Cosmos Framework commit `45fecab`. The inference sidecar section includes examples for native inference and SGLang. For local training bundles, see the [post-training data contract](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-bimanual/references/data-contract.md).
+> **Skill note** — The geometry and timing sections come from the Sim-Bimanual post-training data contract at Cosmos Framework commit `45fecab`. The inference sidecar section includes examples for native inference and SGLang. For local training bundles, see the [post-training data contract](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-bimanual/references/data-contract.md).
 
 ## Geometry and action mapping
 

@@ -5,24 +5,24 @@ bash blocks were quoted there (layout change only; wording unchanged apart from 
 matrix that SKILL.md's floors table does not keep; § 2's `cache_ok` commands were added after eval 2026-11-08). Nothing in this
 file is a cookbook page's text unless it is quoted and
 names the page, and nothing in it is measured by this skill. The cookbook is
-[`cookbooks/cosmos3/nim/`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/nim/README.md). Read this file with SKILL.md before the first command.
+[`cookbooks/cosmos3/nim/`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/nim/README.md). Read this file with SKILL.md before the first command.
 
 ## 1. The example clients' inputs are git-LFS objects (SKILL.md "Read this first", item 4)
 
 The clients read their inputs from sibling cookbook directories, not from this skill: the `t2i`, `t2v`, `i2v`, `v2v` and
-`*_4step` clients from [`cookbooks/cosmos3/generator/audiovisual/assets/`](https://github.com/NVIDIA/cosmos-framework/tree/main/.agents/skills/cookbooks/cosmos3/generator/audiovisual/assets) (the JSON prompts and negative prompts are plain
+`*_4step` clients from [`cookbooks/cosmos3/generator/audiovisual/assets/`](https://github.com/NVIDIA/cosmos-framework/tree/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/generator/audiovisual/assets) (the JSON prompts and negative prompts are plain
 files; the JPEG images and MP4 video are git-LFS objects), the `reasoner`, `reasoner_responses` and `streaming` clients from
-[`cookbooks/cosmos3/reasoner/assets/`](https://github.com/NVIDIA/cosmos-framework/tree/main/.agents/skills/cookbooks/cosmos3/reasoner/assets) (every file there is a git-LFS object), the `action` client from
-[`cookbooks/cosmos3/generator/action/assets/`](https://github.com/NVIDIA/cosmos-framework/tree/main/.agents/skills/cookbooks/cosmos3/generator/action/assets), the `transfer` client from [`cookbooks/cosmos3/generator/transfer/assets/`](https://github.com/NVIDIA/cosmos-framework/tree/main/.agents/skills/cookbooks/cosmos3/generator/transfer/assets)
+[`cookbooks/cosmos3/reasoner/assets/`](https://github.com/NVIDIA/cosmos-framework/tree/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/reasoner/assets) (every file there is a git-LFS object), the `action` client from
+[`cookbooks/cosmos3/generator/action/assets/`](https://github.com/NVIDIA/cosmos-framework/tree/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/generator/action/assets), the `transfer` client from [`cookbooks/cosmos3/generator/transfer/assets/`](https://github.com/NVIDIA/cosmos-framework/tree/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/generator/transfer/assets)
 (plus the audiovisual car-driving video for derived controls). In a checkout made without git-lfs those media files are
 ~130-byte pointer files (first line `version https://git-lfs.github.com/spec/v1`), not media. Before running a client,
 materialise exactly the files it reads: `git lfs pull --include=<path from the repository root>` when git-lfs is installed,
-otherwise download the blob from `https://media.githubusercontent.com/media/NVIDIA/cosmos-framework/main/<path from the repository root>`
-(checked 2026-11-07 for [`cookbooks/cosmos3/reasoner/assets/robot_153.jpg`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/reasoner/assets/robot_153.jpg): the response is the file itself,
+otherwise download the blob from `https://media.githubusercontent.com/media/NVIDIA/cosmos-framework/2af37d506d47d9d8b6652ef174afffeda5cf316a/<path from the repository root>`
+(checked 2026-11-07 for [`cookbooks/cosmos3/reasoner/assets/robot_153.jpg`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/reasoner/assets/robot_153.jpg): the response is the file itself,
 `Content-Type: image/jpeg`, ETag = the pointer's `oid sha256`, length = the pointer's `size`). The clients write next to
 themselves ("Examples save outputs under the ignored `examples/outputs/` directory", README): that directory is created by
-the first client run (`OUTPUT.parent.mkdir(...)` in [`t2i.py`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/nim/examples/t2i.py), `output_dir.mkdir(parents=True, ...)`
-in [`reasoner.py`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/nim/examples/reasoner.py)) and is ignored by `.agents/skills/.gitignore`, so a fresh checkout has none — copy what a task asks for
+the first client run (`OUTPUT.parent.mkdir(...)` in [`t2i.py`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/nim/examples/t2i.py), `output_dir.mkdir(parents=True, ...)`
+in [`reasoner.py`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/nim/examples/reasoner.py)) and is ignored by `.agents/skills/.gitignore`, so a fresh checkout has none — copy what a task asks for
 to the location it names.
 
 ## 2. Headless additions for an unattended deployment (SKILL.md "Readiness and selection")
@@ -62,7 +62,7 @@ None of this is in deployment.md. The eval cells run unattended, from a containe
 ## 3. Output checks (SKILL.md "Verify the output")
 
 The tool commands are skill additions that use only the pinned client environment (`pillow==12.1.0`, `av==16.1.0` in
-[`cookbooks/cosmos3/nim/pyproject.toml`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/nim/pyproject.toml)) or the optional FFmpeg client tooling of prerequisites.md; run them from
+[`cookbooks/cosmos3/nim/pyproject.toml`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/nim/pyproject.toml)) or the optional FFmpeg client tooling of prerequisites.md; run them from
 `.agents/skills/cookbooks/cosmos3/nim`.
 
 - Image: `uv run python -c "from PIL import Image; p='examples/outputs/t2i_robot_draping.jpg'; Image.open(p).verify(); im=Image.open(p); print(im.format, im.size)"`
@@ -73,7 +73,7 @@ The tool commands are skill additions that use only the pinned client environmen
   FFmpeg client package includes `ffplay` for direct playback" — `ffplay examples/outputs/t2v_robot_kitchen.mp4`; "For a broadly
   compatible H.264 copy":
   `ffmpeg -i examples/outputs/t2v_robot_kitchen.mp4 -c:v libx264 -crf 18 -pix_fmt yuv420p examples/outputs/t2v_robot_kitchen-h264.mp4`.
-- Reasoner artifacts: [`reasoner.py`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/nim/examples/reasoner.py) writes `request.json`, `response.json`, `output.txt` (the answer from
+- Reasoner artifacts: [`reasoner.py`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/nim/examples/reasoner.py) writes `request.json`, `response.json`, `output.txt` (the answer from
   `message.content`), `validation.json` and `report.md` (its sections: the case header, "## Prompt", "## Final answer",
   "## Qualitative review") under `examples/outputs/reasoner_<case>/`, plus `output.json` and `annotated.png` for structured
   and spatial cases.
@@ -87,7 +87,7 @@ Do not install uv 0.11.29 for the client environment.
 
 ## 5. Hardware floors, as the support matrix states them (SKILL.md "Hardware floors")
 
-Quoted from [`support-matrix.md`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/nim/support-matrix.md) ("Generator Profiles", "Reasoner Profiles";
+Quoted from [`support-matrix.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/nim/support-matrix.md) ("Generator Profiles", "Reasoner Profiles";
 "Memory requirements use binary GiB: VRAM floors are per device, and system-memory floors are per host") — no figure here is
 measured by this skill. SKILL.md keeps the single-GPU rows; this table holds the remaining rows of the page's two tables (the
 `super` Generator rows "also apply to `super-t2i`, `super-t2i-4step`, `super-i2v`, and `super-i2v-4step`").

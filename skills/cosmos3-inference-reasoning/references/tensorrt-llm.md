@@ -9,14 +9,14 @@ Docker image. **Cosmos3-Edge** requires TensorRT-LLM >= [`v1.4.0rc2`](https://gi
 3. Sends image and video reasoning requests with the `openai` client.
 
 The notebook can serve `nvidia/Cosmos3-Nano` on one GPU, `nvidia/Cosmos3-Super` across
-4 GPUs with tensor parallelism, or `nvidia/Cosmos3-Edge` on one GPU. Every tier listens on host port **8001**.
+4 GPUs with tensor parallelism, or `nvidia/Cosmos3-Edge` on one GPU. Docker assigns a private loopback port for each launch.
 The query examples in the final section resolve the served model dynamically.
 
 > **Skill note (not in the source):** this file is the cookbook notebook `run_with_tensorrt_llm.ipynb` (retired into this skill from `.agents/skills/cookbooks/cosmos3/reasoner/run_with_tensorrt_llm.ipynb`, cosmos-framework `main` bbd4a67) adapted to the installed skill directory: every markdown cell and every code cell in the notebook's order, code cells fenced (`python`; `%%bash` cells as `bash` with the magic line removed), outputs omitted (the committed notebook has none). Bundled asset paths use the installed skill directory; the native runtime uses a separate Framework checkout.
 
 ## 1. Setup
 
-Nano and Super run in Docker, so no local Python environment is required for those tiers.
+Docker provides the model runtime. Use host Python 3 and curl for the launcher and a Python environment for the client.
 You need:
 
 - Docker with the NVIDIA Container Toolkit (`--runtime nvidia` / `--gpus`) for Nano, Super, and Edge.
@@ -37,6 +37,7 @@ hf auth login
 ```python
 from pathlib import Path
 import os
+import tempfile
 
 
 COSMOS_ROOT = Path(os.environ.get("SKILL_DIR", ".")).resolve()
@@ -47,6 +48,7 @@ COSMOS3_EDGE_TRTLLM_IMAGE = "nvcr.io/nvidia/tensorrt-llm/release:1.4.0rc2"
 assert COSMOS_REASONER_ASSETS.exists(), COSMOS_REASONER_ASSETS
 
 os.environ["COSMOS_ROOT"] = str(COSMOS_ROOT)
+os.environ["COSMOS3_SERVER_DIR"] = tempfile.mkdtemp(prefix="cosmos-reasoner-")
 os.environ["COSMOS_REASONER_ASSETS"] = str(COSMOS_REASONER_ASSETS)
 os.environ["COSMOS3_TRTLLM_IMAGE"] = str(COSMOS3_TRTLLM_IMAGE)
 os.environ["COSMOS3_EDGE_TRTLLM_IMAGE"] = str(COSMOS3_EDGE_TRTLLM_IMAGE)
@@ -88,12 +90,26 @@ docker pull "$COSMOS3_TRTLLM_IMAGE"
 
 ## 2. Launch a TensorRT-LLM server
 
-Choose one tier below. The commands are mutually exclusive. Nano, Super, and Edge use the container
-name `cosmos3-reasoner-trtllm` and publish the container's port 8000 to host port **8001**.
-That is the endpoint the query cells use.
+Choose one tier. The following skill adaptation uses the shared
+[Docker launcher](../../cosmos3-inference-generate-media/scripts/docker_server.py)
+for local Docker with Python 3 and curl. The setup cell creates a private
+`COSMOS3_SERVER_DIR` so the launch, client and shutdown cells share run state.
+For a shell script instead, run `COSMOS3_SERVER_DIR=$(mktemp -d)` and
+`export COSMOS3_SERVER_DIR` once alongside the § 1 exports. Use a fresh
+directory for each new launch and keep its path for § 4. For a single script
+that launches the model and sends the request, set this trap after startup
+so client errors also trigger shutdown.
 
-The first start downloads the weights and compiles CUDA graphs and can take several
-minutes; the readiness cell below polls `/health` and waits automatically.
+```bash
+trap 'python3 "$COSMOS_ROOT/../cosmos3-inference-generate-media/scripts/docker_server.py" stop' EXIT
+```
+
+Select the assigned GPU by UUID or index with `COSMOS3_GPU` (default `0`).
+The single-GPU cells check `mpi4py` in the serving container before starting
+the model. If initialization stalls on UCX, the launcher retries with
+`OMPI_MCA_pml=ob1` in this container alone. Both probes are bounded at 30 seconds
+plus five seconds of kill grace. A second failure stops startup. Super keeps
+its four-GPU MPI defaults. Each launch waits for readiness before returning.
 
 ### Cosmos3-Nano inference with TensorRT-LLM
 
@@ -104,26 +120,19 @@ set -euo pipefail
 : "${COSMOS_ROOT:?run the setup cell first}"
 : "${COSMOS3_TRTLLM_IMAGE:?run the setup cell first}"
 
-CONTAINER=cosmos3-reasoner-trtllm
-
-# Remove any existing notebook server first.
-docker rm -f "$CONTAINER" 2>/dev/null || true
-
-docker run -d --name "$CONTAINER" \
-  --runtime nvidia --gpus '"device=0"' \
+python3 "$COSMOS_ROOT/../cosmos3-inference-generate-media/scripts/docker_server.py" trt-single \
+  --runtime nvidia --gpus "device=${COSMOS3_GPU:-0}" \
   --ulimit memlock=-1 --ulimit stack=67108864 \
   -e HF_HOME=/root/.cache/huggingface \
   -e HF_TOKEN \
   -v "$HOME/.cache/huggingface:/root/.cache/huggingface" \
   -v "$COSMOS_ROOT:$COSMOS_ROOT" \
-  -p 8001:8000 --ipc=host \
-  "$COSMOS3_TRTLLM_IMAGE" \
+  --ipc=host \
+  -- "$COSMOS3_TRTLLM_IMAGE" \
   bash -lc 'python -m pip install --no-cache-dir opencv-python-headless && \
     exec trtllm-serve nvidia/Cosmos3-Nano \
       --host 0.0.0.0 --port 8000 \
       --max_num_tokens 32768'
-
-echo "Cosmos3-Nano starting in container '$CONTAINER' — run the readiness cell next."
 ```
 
 ### Cosmos3-Super inference with TensorRT-LLM
@@ -136,26 +145,19 @@ set -euo pipefail
 : "${COSMOS_ROOT:?run the setup cell first}"
 : "${COSMOS3_TRTLLM_IMAGE:?run the setup cell first}"
 
-CONTAINER=cosmos3-reasoner-trtllm
-
-# Remove any existing notebook server first.
-docker rm -f "$CONTAINER" 2>/dev/null || true
-
-docker run -d --name "$CONTAINER" \
+python3 "$COSMOS_ROOT/../cosmos3-inference-generate-media/scripts/docker_server.py" trt \
   --runtime nvidia --gpus all \
   --ulimit memlock=-1 --ulimit stack=67108864 \
   -e HF_HOME=/root/.cache/huggingface \
   -e HF_TOKEN \
   -v "$HOME/.cache/huggingface:/root/.cache/huggingface" \
   -v "$COSMOS_ROOT:$COSMOS_ROOT" \
-  -p 8001:8000 --ipc=host \
-  "$COSMOS3_TRTLLM_IMAGE" \
+  --ipc=host \
+  -- "$COSMOS3_TRTLLM_IMAGE" \
   bash -lc 'python -m pip install --no-cache-dir opencv-python-headless && \
     exec trtllm-serve nvidia/Cosmos3-Super \
       --host 0.0.0.0 --port 8000 --tensor_parallel_size 4 \
       --max_num_tokens 32768'
-
-echo "Cosmos3-Super starting in container '$CONTAINER' — run the readiness cell next."
 ```
 
 ### Cosmos3-Edge inference with TensorRT-LLM
@@ -177,26 +179,20 @@ set -euo pipefail
 : "${COSMOS_ROOT:?run the setup cell first}"
 : "${COSMOS3_EDGE_TRTLLM_IMAGE:?run the setup cell first}"
 
-CONTAINER=cosmos3-reasoner-trtllm
-
 docker pull "$COSMOS3_EDGE_TRTLLM_IMAGE"
-docker rm -f "$CONTAINER" 2>/dev/null || true
-
-docker run -d --name "$CONTAINER" \
-  --runtime nvidia --gpus '"device=0"' \
+python3 "$COSMOS_ROOT/../cosmos3-inference-generate-media/scripts/docker_server.py" trt-single \
+  --runtime nvidia --gpus "device=${COSMOS3_GPU:-0}" \
   --ulimit memlock=-1 --ulimit stack=67108864 \
   -e HF_HOME=/root/.cache/huggingface \
   -e HF_TOKEN \
   -v "$HOME/.cache/huggingface:/root/.cache/huggingface" \
   -v "$COSMOS_ROOT:$COSMOS_ROOT" \
-  -p 8001:8000 --ipc=host \
-  "$COSMOS3_EDGE_TRTLLM_IMAGE" \
+  --ipc=host \
+  -- "$COSMOS3_EDGE_TRTLLM_IMAGE" \
   bash -lc 'python -m pip install --no-cache-dir opencv-python-headless && \
     exec trtllm-serve nvidia/Cosmos3-Edge \
       --host 0.0.0.0 --port 8000 \
       --max_num_tokens 32768'
-
-echo "Cosmos3-Edge starting in container '$CONTAINER' — run the readiness cell next."
 ```
 
 ### Cosmos3-Edge-FP8 inference with TensorRT-LLM
@@ -204,7 +200,9 @@ echo "Cosmos3-Edge starting in container '$CONTAINER' — run the readiness cell
 > **Skill note (not in the source; verified on `nvcr.io/nvidia/tensorrt-llm/release:1.4.0rc4`, one RTX PRO 6000 Blackwell, November 2026):**
 > `nvidia/Cosmos3-Edge-FP8` is a separate Hugging Face repository (static FP8; its root `hf_quant_config.json` is read by the loader, so no
 > quantization flag and no `--revision`). Use `release:1.4.0rc4`, which contains the Cosmos3 static-FP8 path; `release:1.4.0rc2` (the Edge BF16 image above) is not tested
-> with this checkpoint. Two flags differ from the Edge BF16 cell: `TRTLLM_MEDIA_ALLOWED_LOCAL_PATH` and `--max_num_tokens 131072`.
+> with this checkpoint. The FP8 cell sets `TRTLLM_MEDIA_ALLOWED_LOCAL_PATH` and `--max_num_tokens 131072`.
+> - For this single-GPU `1.4.0rc4` caption server, `--num_serve_frontends 1` avoids
+>   a startup stall after weight loading when extra HTTP frontends fail to become ready.
 >
 > - Without `TRTLLM_MEDIA_ALLOWED_LOCAL_PATH` the server refuses every `file://` request in § 3 with HTTP 400
 >   `Local media paths are not accepted by this server`. The variable names the directory whose files may be read; the cell below uses `COSMOS3_MEDIA_ROOT` (the directory the vLLM and
@@ -222,79 +220,35 @@ echo "Cosmos3-Edge starting in container '$CONTAINER' — run the readiness cell
 set -euo pipefail
 : "${COSMOS_ROOT:?run the setup cell first}"
 
-CONTAINER=cosmos3-reasoner-trtllm
 COSMOS3_EDGE_FP8_TRTLLM_IMAGE=nvcr.io/nvidia/tensorrt-llm/release:1.4.0rc4
 
 docker pull "$COSMOS3_EDGE_FP8_TRTLLM_IMAGE"
-docker rm -f "$CONTAINER" 2>/dev/null || true
-
-docker run -d --name "$CONTAINER" \
-  --runtime nvidia --gpus '"device=0"' \
+python3 "$COSMOS_ROOT/../cosmos3-inference-generate-media/scripts/docker_server.py" trt-single \
+  --runtime nvidia --gpus "device=${COSMOS3_GPU:-0}" \
   --ulimit memlock=-1 --ulimit stack=67108864 \
   -e HF_HOME=/root/.cache/huggingface \
   -e HF_TOKEN \
   -e TRTLLM_MEDIA_ALLOWED_LOCAL_PATH="${COSMOS3_MEDIA_ROOT:-$COSMOS_ROOT}" \
   -v "$HOME/.cache/huggingface:/root/.cache/huggingface" \
   -v "$COSMOS_ROOT:$COSMOS_ROOT" \
-  -p 8001:8000 --ipc=host \
-  "$COSMOS3_EDGE_FP8_TRTLLM_IMAGE" \
+  --ipc=host \
+  -- "$COSMOS3_EDGE_FP8_TRTLLM_IMAGE" \
   bash -lc 'python -m pip install --no-cache-dir opencv-python-headless && \
     exec trtllm-serve nvidia/Cosmos3-Edge-FP8 \
       --host 0.0.0.0 --port 8000 \
-      --max_num_tokens 131072'
-
-echo "Cosmos3-Edge-FP8 starting in container '$CONTAINER' — run the readiness cell next."
+      --num_serve_frontends 1 --max_num_tokens 131072'
 ```
 
 ### Wait for the server to be ready
 
-Run this after launching one tier. It streams the server log and polls `/health`
-until the server is ready, allowing up to 30 minutes on the first run while the weights
-download and CUDA graphs compile.
+The launcher polls `/health` for HTTP 200 for up to 30 minutes on the
+Docker-assigned loopback port. It checks for early exit, saves the last 1,000
+log lines to `server.log` and removes its container on startup failure.
+Read the URL **after** successful startup in the client process. The file
+also works across notebook cells where shell exports would be lost.
 
-```bash
-set -uo pipefail
-
-CONTAINER=cosmos3-reasoner-trtllm
-EDGE_LOG=/tmp/cosmos3-edge-reasoner-trtllm.log
-EDGE_PID_FILE=/tmp/cosmos3-edge-reasoner-trtllm.pid
-
-echo "Waiting for http://127.0.0.1:8001/health ..."
-if docker ps -q -f "name=^${CONTAINER}$" 2>/dev/null | grep -q .; then
-  docker logs -f "$CONTAINER" 2>&1 &
-  LOGPID=$!
-  trap 'kill "$LOGPID" 2>/dev/null || true' EXIT
-elif [[ -f "$EDGE_LOG" ]]; then
-  tail -n +1 -f "$EDGE_LOG" &
-  LOGPID=$!
-  trap 'kill "$LOGPID" 2>/dev/null || true' EXIT
-fi
-
-for _ in $(seq 1 1800); do
-  if curl -fsS "http://127.0.0.1:8001/health" >/dev/null 2>&1; then
-    echo
-    echo "TensorRT-LLM server is ready."
-    exit 0
-  fi
-  if docker ps -aq -f "name=^${CONTAINER}$" 2>/dev/null | grep -q .; then
-    if ! docker ps -q -f "name=^${CONTAINER}$" 2>/dev/null | grep -q .; then
-      echo
-      echo "Container exited early; inspect the logs above."
-      exit 1
-    fi
-  elif [[ -f "$EDGE_PID_FILE" ]]; then
-    edge_pid="$(cat "$EDGE_PID_FILE")"
-    if ! kill -0 "$edge_pid" 2>/dev/null; then
-      echo
-      echo "Edge server exited early; inspect $EDGE_LOG."
-      exit 1
-    fi
-  fi
-  sleep 2
-done
-
-echo "Timed out waiting for the TensorRT-LLM server."
-exit 1
+```python
+TRTLLM_URL = (Path(os.environ["COSMOS3_SERVER_DIR"]) / "url").read_text().strip() + "/v1"
 ```
 
 ## 3. Query the model
@@ -305,7 +259,7 @@ exit 1
 import openai
 from IPython.display import Image, display
 
-client = openai.OpenAI(api_key="EMPTY", base_url="http://localhost:8001/v1")
+client = openai.OpenAI(api_key="EMPTY", base_url=TRTLLM_URL)
 MODEL = client.models.list().data[0].id
 
 image_path = asset_path("robot_153.jpg")
@@ -343,7 +297,7 @@ video_path = str(asset_path("video_caption.mp4"))
 # file:// URL used for the model request
 video_url = Path(video_path).resolve().as_uri()
 
-client = openai.OpenAI(api_key="EMPTY", base_url="http://localhost:8001/v1")
+client = openai.OpenAI(api_key="EMPTY", base_url=TRTLLM_URL)
 
 response = client.chat.completions.create(
     model=client.models.list().data[0].id,
@@ -402,7 +356,7 @@ Provide the result in json format with 'seconds' for time depiction for each eve
 )
 video_url = asset_url("temporal_localization_1.mp4")
 
-client = openai.OpenAI(api_key="EMPTY", base_url="http://localhost:8001/v1")
+client = openai.OpenAI(api_key="EMPTY", base_url=TRTLLM_URL)
 
 response = client.chat.completions.create(
     model=client.models.list().data[0].id,
@@ -443,7 +397,7 @@ prompt = (
 )
 video_url = asset_url("temporal_localization_2.mp4")
 
-client = openai.OpenAI(api_key="EMPTY", base_url="http://localhost:8001/v1")
+client = openai.OpenAI(api_key="EMPTY", base_url=TRTLLM_URL)
 
 response = client.chat.completions.create(
     model=client.models.list().data[0].id,
@@ -468,7 +422,7 @@ print(response.choices[0].message.content)
 ```python
 import openai
 
-client = openai.OpenAI(api_key="EMPTY", base_url="http://localhost:8001/v1")
+client = openai.OpenAI(api_key="EMPTY", base_url=TRTLLM_URL)
 
 prompt = """When is "A man in a white sweater walks out of a room carrying a box, closes the door behind him, walks on the floor, and turns left at the end near the wall." depicted in the video? Please provide the result in json format with 'mm:ss.ff' format for time depiction for the event. Use keywords 'start', 'end' in the json output."""
 
@@ -495,7 +449,7 @@ print(response.choices[0].message.content)
 ```python
 import openai
 
-client = openai.OpenAI(api_key="EMPTY", base_url="http://localhost:8001/v1")
+client = openai.OpenAI(api_key="EMPTY", base_url=TRTLLM_URL)
 
 prompt = "What happened between 00:05.64 and 00:17.49?"
 response = client.chat.completions.create(
@@ -532,7 +486,7 @@ video_path = str(asset_path("robotics_next_action.mp4"))
 # file:// URL used for the model request
 video_url = Path(video_path).resolve().as_uri()
 
-client = openai.OpenAI(api_key="EMPTY", base_url="http://localhost:8001/v1")
+client = openai.OpenAI(api_key="EMPTY", base_url=TRTLLM_URL)
 
 response = client.chat.completions.create(
     model=client.models.list().data[0].id,
@@ -569,7 +523,7 @@ video_path = str(asset_path("drive_scene_next_action.mp4"))
 # file:// URL used for the model request
 video_url = Path(video_path).resolve().as_uri()
 
-client = openai.OpenAI(api_key="EMPTY", base_url="http://localhost:8001/v1")
+client = openai.OpenAI(api_key="EMPTY", base_url=TRTLLM_URL)
 
 response = client.chat.completions.create(
     model=client.models.list().data[0].id,
@@ -602,7 +556,7 @@ from pathlib import Path
 from PIL import Image as PILImage, ImageDraw
 from IPython.display import display
 
-client = openai.OpenAI(api_key="EMPTY", base_url="http://localhost:8001/v1")
+client = openai.OpenAI(api_key="EMPTY", base_url=TRTLLM_URL)
 MODEL = client.models.list().data[0].id
 
 image_path = str(asset_path("robot_planning.png"))
@@ -651,7 +605,7 @@ video_path = str(asset_path("assisted_task_next_action.mp4"))
 # file:// URL used for the model request
 video_url = Path(video_path).resolve().as_uri()
 
-client = openai.OpenAI(api_key="EMPTY", base_url="http://localhost:8001/v1")
+client = openai.OpenAI(api_key="EMPTY", base_url=TRTLLM_URL)
 
 response = client.chat.completions.create(
     model=client.models.list().data[0].id,
@@ -695,7 +649,7 @@ video_path = str(asset_path("common_sense_reasoning.mp4"))
 # file:// URL used for the model request
 video_url = Path(video_path).resolve().as_uri()
 
-client = openai.OpenAI(api_key="EMPTY", base_url="http://localhost:8001/v1")
+client = openai.OpenAI(api_key="EMPTY", base_url=TRTLLM_URL)
 
 response = client.chat.completions.create(
     model=client.models.list().data[0].id,
@@ -728,7 +682,7 @@ from pathlib import Path
 from PIL import Image as PILImage, ImageDraw
 from IPython.display import display
 
-client = openai.OpenAI(api_key="EMPTY", base_url="http://localhost:8001/v1")
+client = openai.OpenAI(api_key="EMPTY", base_url=TRTLLM_URL)
 MODEL = client.models.list().data[0].id
 
 image_path = str(asset_path("grounding_2d.png"))
@@ -816,7 +770,7 @@ from pathlib import Path
 from PIL import Image as PILImage, ImageDraw
 from IPython.display import display
 
-client = openai.OpenAI(api_key="EMPTY", base_url="http://localhost:8001/v1")
+client = openai.OpenAI(api_key="EMPTY", base_url=TRTLLM_URL)
 MODEL = client.models.list().data[0].id
 
 image_path = str(asset_path("describe_anything.png"))
@@ -856,7 +810,7 @@ from pathlib import Path
 from PIL import Image as PILImage, ImageDraw
 from IPython.display import display
 
-client = openai.OpenAI(api_key="EMPTY", base_url="http://localhost:8001/v1")
+client = openai.OpenAI(api_key="EMPTY", base_url=TRTLLM_URL)
 MODEL = client.models.list().data[0].id
 
 image_path = str(asset_path("action_cot_trajectory.png"))
@@ -929,7 +883,7 @@ from pathlib import Path
 from PIL import Image as PILImage, ImageDraw
 from IPython.display import display
 
-client = openai.OpenAI(api_key="EMPTY", base_url="http://localhost:8001/v1")
+client = openai.OpenAI(api_key="EMPTY", base_url=TRTLLM_URL)
 MODEL = client.models.list().data[0].id
 
 image_path = str(asset_path("robot_planning.png"))
@@ -997,7 +951,7 @@ display(preview)
 import openai
 from pathlib import Path
 from IPython.display import Video, display
-client = openai.OpenAI(api_key="EMPTY", base_url="http://localhost:8001/v1")
+client = openai.OpenAI(api_key="EMPTY", base_url=TRTLLM_URL)
 MODEL = client.models.list().data[0].id
 video_path = str(asset_path("action_cot_driving_scene.mp4"))
 video_url = Path(video_path).resolve().as_uri()
@@ -1034,7 +988,7 @@ print(response.choices[0].message.content)
 import openai
 from pathlib import Path
 from IPython.display import Video, display
-client = openai.OpenAI(api_key="EMPTY", base_url="http://localhost:8001/v1")
+client = openai.OpenAI(api_key="EMPTY", base_url=TRTLLM_URL)
 MODEL = client.models.list().data[0].id
 video_path = str(asset_path("physical_plausibility.mp4"))
 video_url = Path(video_path).resolve().as_uri()
@@ -1067,7 +1021,7 @@ print(response.choices[0].message.content)
 import openai
 from pathlib import Path
 from IPython.display import Video, display
-client = openai.OpenAI(api_key="EMPTY", base_url="http://localhost:8001/v1")
+client = openai.OpenAI(api_key="EMPTY", base_url=TRTLLM_URL)
 MODEL = client.models.list().data[0].id
 video_path = str(asset_path("situation_understanding.mp4"))
 video_url = Path(video_path).resolve().as_uri()
@@ -1093,51 +1047,14 @@ print(response.choices[0].message.content)
 
 ## 4. Shut down the server
 
-Stop whichever server this notebook started. Nano, Super, and Edge run in the `cosmos3-reasoner-trtllm` container. This cell removes that container when Docker is available. It also stops a leftover host Edge process when a PID file still points at `trtllm-serve nvidia/Cosmos3-Edge`, and waits for that process to exit.
+Run this even when the request fails. Restore `COSMOS3_SERVER_DIR` if the
+shell changed. The launcher checks the recorded full container ID and run
+label, retains the latest logs and verifies absence, including stopped containers.
+If the container remains while its GPU process exits, cleanup waits 20 seconds
+and retries once. An unresolved Docker error fails the command. Leave unrelated containers and host processes
+alone. For a native source build, stop the process in its launching terminal.
 
 ```bash
 set -euo pipefail
-
-PID_FILE=/tmp/cosmos3-edge-reasoner-trtllm.pid
-
-edge_server_pid() {
-  local pid="$1"
-  [[ "$pid" =~ ^[0-9]+$ ]] || return 1
-  [[ -r "/proc/${pid}/cmdline" ]] || return 1
-  local cmd
-  cmd="$(tr '\0' ' ' < "/proc/${pid}/cmdline")"
-  [[ "$cmd" == *trtllm-serve* && "$cmd" == *nvidia/Cosmos3-Edge* ]]
-}
-
-if command -v docker >/dev/null 2>&1; then
-  docker rm -f cosmos3-reasoner-trtllm >/dev/null 2>&1 || true
-  echo "Removed container cosmos3-reasoner-trtllm if it was running."
-else
-  echo "Docker is not available. Skipped the container shutdown."
-fi
-
-if [[ ! -f "$PID_FILE" ]]; then
-  echo "No Cosmos3-Edge PID file."
-  exit 0
-fi
-
-pid="$(tr -d '[:space:]' < "$PID_FILE")"
-if ! edge_server_pid "$pid"; then
-  echo "PID file does not point at trtllm-serve nvidia/Cosmos3-Edge (pid ${pid}). Left that process running."
-  rm -f "$PID_FILE"
-  exit 0
-fi
-
-echo "Stopping Cosmos3-Edge server pid ${pid}."
-kill "$pid" 2>/dev/null || true
-for _ in $(seq 1 60); do
-  if ! kill -0 "$pid" 2>/dev/null; then
-    rm -f "$PID_FILE"
-    echo "Cosmos3-Edge server stopped."
-    exit 0
-  fi
-  sleep 1
-done
-echo "Cosmos3-Edge server pid ${pid} did not exit."
-exit 1
+python3 "$COSMOS_ROOT/../cosmos3-inference-generate-media/scripts/docker_server.py" stop
 ```

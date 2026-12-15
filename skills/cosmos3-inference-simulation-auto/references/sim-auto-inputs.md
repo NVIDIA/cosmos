@@ -40,8 +40,8 @@ hand the request to [inference](../SKILL.md#sim-auto). Record physical
 camera IDs, selected bounds, caption files and unresolved alignment checks.
 
 For training, use
-[target-grounded captions](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-auto/references/data-contract.md#training-captions)
-and the [Sim training-data contract](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-simulation-auto/references/sim-auto-data.md), not a WSM-only
+[target-grounded captions](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-auto/references/data-contract.md#training-captions)
+and the [Sim training-data contract](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-auto/references/sim-auto-data.md), not a WSM-only
 appearance-generation prompt as a label for recorded RGB.
 
 ## Request fields

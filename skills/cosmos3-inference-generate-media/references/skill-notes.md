@@ -107,7 +107,7 @@ the understanding tower).
   shell; only the NIM runs as a non-root user (uid 1000), so only its mount needs the
   preflight of Variant 7.
 - **NIM (Variant 7, `nvcr.io/nim/nvidia/cosmos3:2.2.0`)**: the detailed pages are in the Framework NIM cookbook
-  ([`cookbooks/cosmos3/nim/`](https://github.com/NVIDIA/cosmos-framework/tree/main/.agents/skills/cookbooks/cosmos3/nim)); what this skill adds to them — launch detached without `--rm` (as the cookbook does) and save
+  ([`cookbooks/cosmos3/nim/`](https://github.com/NVIDIA/cosmos-framework/tree/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/nim)); what this skill adds to them — launch detached without `--rm` (as the cookbook does) and save
   `docker logs` to `<OUT>/cosmos3_generator_nim/container.log` before `docker rm` (a stopped container still holds the name); the
   uid-1000 cache preflight above (the first 1.0.0 launches failed with `ManifestDownloadError … Permission denied (os error 13)`
   when the daemon created the mount root-owned); selectors `NIM_MODEL_VARIANT` / `NIM_PRECISION` / `NIM_PERF_PROFILE` checked by the
@@ -138,8 +138,13 @@ the understanding tower).
 
 ## 6. uv version detail (SKILL.md "Read this first", item 3)
 
-Do NOT install uv 0.11.29 for Variants 1, 5 and 6 (standalone venvs): it cannot resolve tensorrt_llm's
-pre-release dependency `nvidia-cutlass-dsl==4.8.0.dev0` without `--prerelease=allow`,
-which then also pulls `mpmath 1.5.0a1` and breaks the import (`ImportError: cannot
-import name 'bitcount' from 'mpmath.libmp'`; eval run 2026-10-24) — 0.11.29 is for
-`uv sync` in Variant 2 only.
+The [standalone installer](../scripts/install-standalone.sh) runs uv 0.13.15 with
+`--no-config`. This version recognizes the Diffusers `cu130` backend and resolves the
+Route A wheel's development and beta requirements. It uses the host uv to run the
+pinned tool, or `python3 -m pip` in a temporary directory if uv is absent. It leaves
+Framework's uv 0.11.29 unchanged.
+
+Keep prerelease overrides specific to CUTLASS DSL and FlashAttention in Route A.
+A global `--prerelease=allow` previously pulled `mpmath 1.5.0a1` and broke
+`from mpmath.libmp import bitcount`. The installer gives large wheels 600 seconds by
+default. Set `UV_HTTP_TIMEOUT` to override that timeout.

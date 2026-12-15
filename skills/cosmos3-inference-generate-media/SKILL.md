@@ -20,6 +20,10 @@ variants that share the same model family, prompt format and bundled assets.
 
 From the directory containing this `SKILL.md`, run `export SKILL_DIR="$(pwd -P)"`. Use that directory for bundled assets and reference examples. For the native Framework backend, set `COSMOS_FRAMEWORK_ROOT` to the absolute path of a separate [Framework checkout](https://github.com/NVIDIA/cosmos-framework). The native examples call it `COSMOS3_REPO`.
 
+For native Framework inference, use `COSMOS_FRAMEWORK_ROOT=/app/worktrees/repo` in the evaluation sandbox. Elsewhere choose an absolute path at least three directories deep after symlink resolution. The validated Framework revision indexes `parents[7]` when importing LiDAR support.
+
+Use [the single-GPU launcher](../run-framework.sh) for native Edge or Nano text-to-image requests. It checks the pinned checkout, syncs dependencies if needed and runs cache preflight in the process that launches inference. If logging with `tee`, pipe the entire launcher command with `set -o pipefail`. A separately piped `source` loses shell exports.
+
 Before the first command of any variant — including a single-image smoke:
 
 1. Read the variant's reference file (linked under its heading, with the
@@ -35,9 +39,10 @@ Before the first command of any variant — including a single-image smoke:
    `pyproject.toml` pins `[tool.uv] required-version = "==0.11.29"`, and uv applies
    that pin from any cwd under the checkout. Variant 1 (standalone diffusers venv)
    → pass `--no-config`; Variant 2 (`uv sync` in the checkout) → `uv` must be
-   exactly 0.11.29 (payloads.md § 2.4; [`cosmos3-setup/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-setup/SKILL.md) step 3).
-   Variants 1, 5 and 6 (standalone venvs) keep the stock uv (0.13+) and pass
-   `--no-config`; do NOT install uv 0.11.29 for them (why: `references/skill-notes.md` § 6).
+   exactly 0.11.29 (payloads.md § 2.4; [`cosmos3-setup/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-setup/SKILL.md) step 3).
+   Variants 1, 5 and 6 use the [standalone installer](scripts/install-standalone.sh).
+   It runs uv 0.13.15 with `--no-config` alongside the system uv and leaves the Framework pin intact.
+   See `references/skill-notes.md` § 6.
 4. After a failure, go back to the reference section that covers the failing
    step before improvising a fix. Do not look for the original notebooks; the
    reference files replace them.
@@ -53,7 +58,7 @@ Before the first command of any variant — including a single-image smoke:
 - Use to choose a serving backend (in-process vs server) and a model size
   that fits the available GPU
 - For Reasoner (image/video understanding) inference this is the wrong skill
-- For environment setup problems, hand off to [`cosmos3-env-troubleshoot/`](https://github.com/NVIDIA/cosmos-framework/tree/main/.agents/skills/cosmos3-env-troubleshoot)
+- For environment setup problems, hand off to [`cosmos3-env-troubleshoot/`](https://github.com/NVIDIA/cosmos-framework/tree/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-env-troubleshoot)
   (CUDA / import / server failures; TensorRT-LLM installation is in Variant 5)
 
 ## Bundled assets
@@ -101,35 +106,23 @@ the first command (Quickstart; § 7 `get_pipe` / `run_diffusers_payload`; use-ca
 The notebook's venv, with the torch backend matching the driver's CUDA major
 version (13.x → `cu130`, 12.x → `cu128`; check `nvidia-smi`), plus the setup guide's
 headless OpenCV swap. For Cosmos3-Edge on an Intel GPU, set
-`COSMOS3_TORCH_BACKEND=xpu` (see the [validated Diffusers setup](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md#diffusers)). XPU
+`COSMOS3_TORCH_BACKEND=xpu` (see the [validated Diffusers setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#diffusers)). XPU
 is Edge-only; Nano, Super, and the distilled checkpoints stay on CUDA.
 
+Run this Bash block from the skill directory or export its absolute path as `SKILL_DIR`.
+The installer checks the backend, installs the headless OpenCV wheel and imports the pipeline
+before any checkpoint download. Use a writable absolute venv path and run the block together.
+
 ```bash
+set -euo pipefail
 export COSMOS3_DIFFUSERS_VENV="${COSMOS3_DIFFUSERS_VENV:-$PWD/.venv-cosmos3-diffusers}"
 export COSMOS3_TORCH_BACKEND="${COSMOS3_TORCH_BACKEND:-cu130}"
-# --no-config also supports running from a separate Framework checkout, whose
-# pyproject.toml pins uv ==0.11.29 for its own venv. UV_* environment variables still apply.
-uv venv "$COSMOS3_DIFFUSERS_VENV" --python 3.13 --seed --managed-python --allow-existing --no-config
+bash "${SKILL_DIR:-$PWD}/scripts/install-standalone.sh" diffusers
 source "$COSMOS3_DIFFUSERS_VENV/bin/activate"
-# The export and the activation above exist only in the shell that ran them. Run this block as ONE shell call; a line
-# re-run in a separate call needs the export line again. Every uv/python line below therefore names the venv itself
-# (--python "$COSMOS3_DIFFUSERS_VENV", "$COSMOS3_DIFFUSERS_VENV/bin/python"): with the variable set it targets this venv
-# whether or not it is activated, with the variable unset it stops ("No virtual environment found") instead of
-# installing elsewhere (eval run 2026-10-26: `uv pip install` run in a later call without the export/activation went
-# into the evaluator's own venv, and the import check then ran against that interpreter).
-# Cosmos3OmniPipeline imports cosmos_guardrail -> cv2 at import time, also with enable_safety_checker=False;
-# cosmos_guardrail pulls the GUI opencv-python wheel (needs libxcb/libGL). The headless swap (setup guide,
-# TensorRT-LLM section) is part of this install step — one compound command, so the import check below cannot
-# run before it (eval run 2026-10-24: an agent ran the check before the separate swap lines -> libxcb ImportError).
-uv pip install --no-config --python "$COSMOS3_DIFFUSERS_VENV" --torch-backend="$COSMOS3_TORCH_BACKEND" \
-  "diffusers @ git+https://github.com/huggingface/diffusers.git" \
-  accelerate av cosmos_guardrail huggingface_hub imageio imageio-ffmpeg \
-  torch torchvision transformers \
-  "nvidia-modelopt==0.44.0" \
-  && uv pip uninstall --no-config --python "$COSMOS3_DIFFUSERS_VENV" opencv-python \
-  && uv pip install --no-config --python "$COSMOS3_DIFFUSERS_VENV" opencv-python-headless==5.0.0.93
-"$COSMOS3_DIFFUSERS_VENV/bin/python" -c "import cv2; from diffusers import Cosmos3OmniPipeline; print('pipeline import OK')"   # must pass before any checkpoint download
 ```
+
+For a new shell, set `COSMOS3_DIFFUSERS_VENV` again and call its Python by absolute path.
+For background runs, put the exports and generation command in the same shell.
 
 Notes: `references/diffusers.md` § 8.1 (headless servers — the apt fallback). Text-to-image: run § 8.2 of
 `references/diffusers.md` (the Nano snippet) as ONE file with `"$COSMOS3_DIFFUSERS_VENV/bin/python"`, verbatim, from this
@@ -146,17 +139,17 @@ Reference: [`references/cosmos-framework.md`](references/cosmos-framework.md) �
 read it before the first command (§ 2 Configure Paths and Environment, § 4
 Install, the use-case table's `--checkpoint-path` column; payloads.md § 9.2).
 
-Requires a framework checkout set up per [`cosmos3-setup/`](https://github.com/NVIDIA/cosmos-framework/tree/main/.agents/skills/cosmos3-setup) (its step 3 installs uv
+Requires a framework checkout set up per [`cosmos3-setup/`](https://github.com/NVIDIA/cosmos-framework/tree/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-setup) (its step 3 installs uv
 0.11.29). The inference input
 is a full payload JSON — the prompt assets are NOT payloads by themselves; wrap
 them as the notebook's `create_payload` does: absolute asset paths (`asset_path()`),
-written under `<OUT>/pytorch/payloads/<use_case>/` (§ 4.1–4.2) before `cd "$COSMOS3_REPO"`:
+written under `<OUT>/pytorch/payloads/<use_case>/` (§ 4.1–4.2). Set `OUT` to the same absolute directory for payload creation and inference. For Nano, use `"name": "t2i"` and `"resolution": "720"` in the payload and set `COSMOS3_CHECKPOINT_PATH=Cosmos3-Nano` when launching.
 
 ```python
 import json, os
 from pathlib import Path
-SKILL = Path.cwd().resolve()                               # run from this skill directory (the one with assets/)
-OUT = Path(os.environ.get("OUT", "outputs")).resolve()     # payloads.md § 4.1
+SKILL = Path(os.environ["SKILL_DIR"]).resolve()
+OUT = Path(os.environ.get("OUT", SKILL / "outputs")).resolve()     # payloads.md § 4.1
 compact = lambda p: json.dumps(json.load(open(p)), ensure_ascii=True, separators=(",", ":"))
 # create_payload("t2i_edge", backend="pytorch"): FIXED_SAMPLING + text2image rules + "resolution": "480" (Nano `t2i`: "720").
 # Video cases: "text2video", the text2video prompt asset, negative_prompt = compact(<neg asset>), 189 frames (`t2v_edge_noaudio`: "480", 121).
@@ -170,32 +163,20 @@ payload_path.parent.mkdir(parents=True, exist_ok=True)
 payload_path.write_text(json.dumps(payload, indent=2) + "\n")
 ```
 
+For these one-GPU image cases, the launcher runs `uv 0.11.29` with `sync --locked --all-extras` and the driver’s dependency group (`cu130-train` by default, `COSMOS3_UV_GROUP=cu128-train` for CUDA 12.8). It uses `UV_PROJECT_ENVIRONMENT` or the checkout’s `.venv`, clears `LD_LIBRARY_PATH` for preflight and torchrun, and sets `--nproc-per-node=1`. Keep the same environment overrides and Hugging Face login across calls. Allow space for a private download if the shared cache contains incompatible blobs.
+
 ```bash
-# Environment, as in the notebook's "Configure Paths and Environment" cell: run from the
-# framework checkout root; the dependency group follows the driver's CUDA version
-# (cu130-train for CUDA 13, cu128-train for CUDA 12.8); UV_PROJECT_ENVIRONMENT is
-# respected when set, otherwise the checkout's .venv is used.
-export OUT="${OUT:-$PWD/outputs}"                                   # still in the skill directory
-export COSMOS3_REPO="${COSMOS3_REPO:-${COSMOS_FRAMEWORK_ROOT:?set the absolute Framework checkout path}}"
-cd "$COSMOS3_REPO"
-export COSMOS3_UV_GROUP="${COSMOS3_UV_GROUP:-cu130-train}"
-export UV_PROJECT_ENVIRONMENT="${UV_PROJECT_ENVIRONMENT:-$PWD/.venv}"
-export COSMOS3_UV_ENV="$UV_PROJECT_ENVIRONMENT"
-# The framework pins [tool.uv] required-version (==0.11.29 today); any other uv aborts `uv sync`.
-# `uv self update` only works for a standalone-installer uv, so install the pinned version side-by-side.
-REQ_UV="$(sed -n 's/^required-version = "==\(.*\)"/\1/p' pyproject.toml)"; REQ_UV="${REQ_UV:-0.11.29}"
-if [ "$(uv --version 2>/dev/null | awk '{print $2}')" != "$REQ_UV" ]; then
-  curl -LsSf "https://astral.sh/uv/$REQ_UV/install.sh" | env UV_INSTALL_DIR="$HOME/.local/uv-$REQ_UV" INSTALLER_NO_MODIFY_PATH=1 sh
-  export PATH="$HOME/.local/uv-$REQ_UV:$PATH"
-  # this PATH change is for `uv sync` in the checkout only — do not reuse this uv for Variants 1/5/6
-fi
-GIT_LFS_SKIP_SMUDGE=1 uv sync --all-extras --group="$COSMOS3_UV_GROUP"
-[ -x "$COSMOS3_UV_ENV/bin/python" ] || { echo "uv sync completed, but $COSMOS3_UV_ENV/bin/python is missing; check UV_PROJECT_ENVIRONMENT"; exit 1; }
-LD_LIBRARY_PATH= "$COSMOS3_UV_ENV/bin/torchrun" --nproc-per-node=1 \
-  -m cosmos_framework.scripts.inference --parallelism-preset=throughput \
-  --no-guardrails --checkpoint-path "Cosmos3-Edge" --seed=0 \
-  -i "$OUT/pytorch/payloads/t2i_edge/t2i_edge.json" -o "$OUT/pytorch/t2i_edge"
+set -euo pipefail
+OUT="${OUT:-$SKILL_DIR/outputs}"
+checkpoint="${COSMOS3_CHECKPOINT_PATH:-Cosmos3-Edge}"
+name=t2i_edge
+if [[ $checkpoint == Cosmos3-Nano ]]; then name=t2i; fi
+bash "$SKILL_DIR/../run-framework.sh" image "$COSMOS_FRAMEWORK_ROOT" \
+  --parallelism-preset=throughput --no-guardrails --checkpoint-path "$checkpoint" --seed=0 \
+  -i "$OUT/pytorch/payloads/$name/$name.json" -o "$OUT/pytorch/$name"
 ```
+
+The launcher also accepts a local checkpoint directory and arbitrary payload and output paths. Pass those directly as `--checkpoint-path`, `-i` and `-o` in the last command. The original notebook workflow for other tasks and multi-GPU launches is in the reference.
 
 Notes: `references/cosmos-framework.md` § 8.1 (install-free `uv sync`), § 8.2 (`--checkpoint-path` names, where `view_run` finds
 the output, Edge / Super / 4-Step run settings).
@@ -309,6 +290,12 @@ For the published FP8 revisions of Nano, Super and the two distilled Super
 four-step checkpoints, use the [FP8 TensorRT-LLM reference](references/fp8-trt-llm.md).
 It includes the offline generation commands, output checks and base FP8 Reasoner examples.
 
+**Edge-FP8 on one GPU** — skip Routes A and B. Use the Docker block in the
+`Cosmos3-Edge-FP8` subsection of `references/trt-llm.md` § 2. It checks MPI before serving,
+waits for `/health` and exports `COSMOS3_TRTLLM_BASE_URL` and `COSMOS3_TRTLLM_EDGE_BASE_URL`
+for its assigned loopback port. Keep those exports for the Edge request below and run
+the block’s `stop` command afterward, including on failure.
+
 **Route A (default: bare GPU host, no Docker)** — the `tensorrt_llm==1.3.0rc27` wheel (§ 7.1 of `references/trt-llm.md`: why
 that pin): run § 7.2 of `references/trt-llm.md` as ONE shell call, verbatim (save it as a script: its preflights `exit 1`); do not
 compose an install command from the prose. § 7.3: why the pin is fetched as a SHA and the checkout is YAML source only.
@@ -317,29 +304,30 @@ compose an install command from the prose. § 7.3: why the pin is fetched as a S
 call inside the devel container, verbatim. § 7.5: why the `TRTLLM_USE_PRECOMPILED=1` shortcut must not be used on this
 checkout. § 7.6: only if you keep guardrails on (not the smoke path). Edge-FP8 (`nvidia/Cosmos3-Edge-FP8`) is not a § 7.7 line and not a Route A/B install: use the Docker form in the `Cosmos3-Edge-FP8` subsection of § 2 in `references/trt-llm.md` (`release:1.4.0rc4`, a `--visual_gen_args` YAML with `torch_compile_config.enable: false`, `TRTLLM_DISABLE_COSMOS3_GUARDRAILS=1` for the smoke path), then the Edge request below.
 
-Serve: run the Edge or Nano line of § 7.7 of `references/trt-llm.md`, verbatim, from the Route A venv — in the same shell call, first repeat the
-`TRTLLM_VENV` export, the `source "$TRTLLM_VENV/bin/activate"` and the `CUDA_HOME` export of § 7.2 (a new shell call has none of them; Route B's
-devel container has the install and `CUDA_HOME` already); § 7.7 itself sets only `TRTLLM_ROOT` and `TRTLLM_DISABLE_COSMOS3_GUARDRAILS=1`. Do not
-compose a serve command from the prose. § 7.8: the explicit `trtllm-serve serve` form, the Nano YAML fits 80 GB (memory is set by the `--visual_gen_args` YAML; `compilation_config` for smaller GPUs); headless launch / teardown: `references/skill-notes.md` § 4.
+For Route A, run the environment block of § 7.3 from the install workspace immediately
+before the Edge or Nano line of § 7.7. Route B already provides `CUDA_HOME` and the server.
+§ 7.8: the explicit `trtllm-serve serve` form, the Nano YAML fits 80 GB (memory is set by the `--visual_gen_args` YAML; `compilation_config` for smaller GPUs); headless launch / teardown: `references/skill-notes.md` § 4.
 
 "TensorRT-LLM exposes `/health` when the server is ready": the notebook's
 `check_trtllm_server` polls `GET <server root>/health` until 200 (up to 1800 s, every
 10 s). Image-route facts (rc26 diagnosis, `output_type`, sampling per model): `references/trt-llm.md` § 7.9.
 Requests carry `Authorization: Bearer $COSMOS3_TRTLLM_API_KEY` (default
 `tensorrt_llm`); the base URL is `COSMOS3_TRTLLM_BASE_URL` (`http://localhost:8000`).
-Nano/Super t2i: the same body as below with `"size": "1280x720", "num_inference_steps": 35, "guidance_scale": 6.0`
-(`FIXED_SAMPLING`, payloads.md § 6.1; `num_frames` / `fps` stay omitted) — verified 1280x720
-PNG in 6.3 s (eval run). The notebook's `build_trtllm_image_body` for `t2i_edge`, with `use_guardrails` set
-to `false` (`TRTLLM_EXTRA_PARAMS` sends `true`; § 1 names the per-request switch):
+For Edge, Edge-FP8 and Nano text-to-image, use the [request builder](scripts/trtllm_image.py)
+with the model served by the endpoint. The smoke example uses the bundled
+`assets/prompts/text2image/robot_draping.json` and the per-request guardrail setting
+from § 1. The default without `--no-guardrails` is the notebook's `use_guardrails=true`.
 
-```json
-{"prompt": "<compact JSON of assets/prompts/text2image/robot_draping.json>",
- "size": "640x640", "format": "png", "response_format": "b64_json",
- "max_sequence_length": 4096, "seed": 0, "num_inference_steps": 50, "guidance_scale": 4.0,
- "extra_params": {"use_resolution_template": false, "use_duration_template": false,
-                  "use_system_prompt": false, "use_guardrails": false, "enable_audio": false,
-                  "output_type": "image"}}
+```bash
+python3 "$SKILL_DIR/scripts/trtllm_image.py" request edge-fp8 --no-guardrails > request.json
 ```
+
+Choose `edge` or `edge-fp8` for 640×640, 50 steps and guidance 4.0, or `nano` for
+1280×720, 35 steps and guidance 6.0. Send the file directly using `--data-binary @request.json`.
+The API requires `prompt` to be a **string** containing compact JSON. Interpolating
+the asset as an object causes HTTP 422. See [the shell example](references/trt-llm.md#image-requests-from-bash)
+for submission and PNG checks. Super uses the notebook's `build_trtllm_image_body`
+with the same sampling as Nano.
 
 ## Variant 6 — distilled TensorRT-LLM (4-step Super students)
 
@@ -392,12 +380,12 @@ script refuses to start otherwise. Notes: `references/distilled-trt-llm.md` § 7
 
 ## Variant 7 — NIM (packaged container)
 
-Reference: the Cosmos3 NIM cookbook in the Framework checkout, [`cookbooks/cosmos3/nim/`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/nim/README.md) —
-[deployment.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/nim/deployment.md) (How Selection Works, profile preflight, Launch Generator, Wait for
-Readiness, Verify the Selection), [generation.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/nim/generation.md) (Image-to-Video; Choose Resolution,
-Frames, and FPS), [api-reference.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/nim/api-reference.md), [operations.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/nim/operations.md) —
+Reference: the Cosmos3 NIM cookbook in the Framework checkout, [`cookbooks/cosmos3/nim/`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/nim/README.md) —
+[deployment.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/nim/deployment.md) (How Selection Works, profile preflight, Launch Generator, Wait for
+Readiness, Verify the Selection), [generation.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/nim/generation.md) (Image-to-Video; Choose Resolution,
+Frames, and FPS), [api-reference.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/nim/api-reference.md), [operations.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/nim/operations.md) —
 and its skill [`cosmos3-inference-nim`](../cosmos3-inference-nim/SKILL.md); read deployment.md and
-generation.md before the first command. Upstream replaced `run_with_nim.ipynb` with this cookbook and its example scripts ([`cookbooks/cosmos3/nim/examples/`](https://github.com/NVIDIA/cosmos-framework/tree/main/.agents/skills/cookbooks/cosmos3/nim/examples))
+generation.md before the first command. Upstream replaced `run_with_nim.ipynb` with this cookbook and its example scripts ([`cookbooks/cosmos3/nim/examples/`](https://github.com/NVIDIA/cosmos-framework/tree/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/nim/examples))
 (cosmos-framework #296), so this skill keeps only the README quickstart, the request it sends from the bundled assets, and its own additions (marked).
 The Framework cookbook and this example pin `nvcr.io/nim/nvidia/cosmos3:2.2.0`.
 
@@ -439,7 +427,7 @@ curl -fsS "http://127.0.0.1:${NIM_PORT}/v1/metadata" | python3 -m json.tool   # 
 Request (api-reference.md): one JSON object to `POST /v1/infer`; "Every request must set `model_mode`" and the server "rejects
 unknown fields" (HTTP 422, strict JSON types). Image-to-Video is `model_mode` `image2video` plus `input_reference` as a data URL
 (generation.md). The skill's request from the bundled assets (compact-JSON `prompt` / `negative_prompt` as for the other backends,
-payloads.md § 9.1) is the request of the cookbook's [`cookbooks/cosmos3/nim/examples/i2v.py`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/nim/examples/i2v.py) at smoke size (`"256"` / 25 frames are a skill choice; cookbook
+payloads.md § 9.1) is the request of the cookbook's [`cookbooks/cosmos3/nim/examples/i2v.py`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/nim/examples/i2v.py) at smoke size (`"256"` / 25 frames are a skill choice; cookbook
 defaults `720` / 189). Run it from this skill directory (the one with `assets/`) as ONE script call with a long timeout — the first
 request may include compilation (`NIM_ENABLE_TORCH_COMPILE` default `true`, configuration.md); do not retry a quiet connection (generation.md):
 
@@ -485,7 +473,7 @@ The full cookbook content for a backend (every model size, text-to-video, image/
 conditioning, audio, multi-GPU, the complete request contracts and helper code) lives in
 `references/`, migrated 1:1 from the notebooks — read the matching file and
 `references/payloads.md` before the first command (see the top). Do not look for the notebooks; these files replace them
-(Variant 7: the NIM cookbook in [`cookbooks/cosmos3/nim/`](https://github.com/NVIDIA/cosmos-framework/tree/main/.agents/skills/cookbooks/cosmos3/nim) replaced that notebook upstream — see its row).
+(Variant 7: the NIM cookbook in [`cookbooks/cosmos3/nim/`](https://github.com/NVIDIA/cosmos-framework/tree/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/nim) replaced that notebook upstream — see its row).
 
 | File                                                              | Backend                                                                                                                                                     |
 | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -498,7 +486,7 @@ conditioning, audio, multi-GPU, the complete request contracts and helper code) 
 | `references/trt-llm.md`                                           | Variant 5 — TensorRT-LLM                                                                                                                                    |
 | [`references/fp8-trt-llm.md`](references/fp8-trt-llm.md)          | TensorRT-LLM FP8 — base Nano/Super and distilled Super Text2Image-4Step and Image2Video-4Step                                                               |
 | `references/distilled-trt-llm.md`                                 | Variant 6 — distilled 4-step students                                                                                                                       |
-| [`cookbooks/cosmos3/nim/`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/nim/README.md) | Variant 7 — NIM: the Cosmos3 NIM cookbook (deployment, generation, api-reference, operations); its skill is `cosmos3-inference-nim`; not part of this skill |
+| [`cookbooks/cosmos3/nim/`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/nim/README.md) | Variant 7 — NIM: the Cosmos3 NIM cookbook (deployment, generation, api-reference, operations); its skill is `cosmos3-inference-nim`; not part of this skill |
 
 Origin: the `.agents/skills/cookbooks/cosmos3/generator/audiovisual` notebooks and README of the public cosmos-framework
 repository (Variant 7: the `cosmos3/nim/` cookbook pages); superseded by this skill.
@@ -507,8 +495,8 @@ repository (Variant 7: the `cosmos3/nim/` cookbook pages); superseded by this sk
 
 | Skill                                  | When to use                           |
 | -------------------------------------- | ------------------------------------- |
-| [`cosmos3-setup/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-setup/SKILL.md)            | Framework environment for Variant 2   |
-| [`cosmos3-inference/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-inference/SKILL.md)        | Framework-native inference reference  |
-| [`cosmos3-env-troubleshoot/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-env-troubleshoot/SKILL.md) | CUDA/import/server failures           |
-| [`cosmos3-skill-authoring/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-skill-authoring/SKILL.md)  | Editing this skill's eval cases       |
+| [`cosmos3-setup/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-setup/SKILL.md)            | Framework environment for Variant 2   |
+| [`cosmos3-inference/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-inference/SKILL.md)        | Framework-native inference reference  |
+| [`cosmos3-env-troubleshoot/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-env-troubleshoot/SKILL.md) | CUDA/import/server failures           |
+| [`cosmos3-skill-authoring/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-skill-authoring/SKILL.md)  | Editing this skill's eval cases       |
 | `../cosmos3-inference-nim/SKILL.md`    | Operating the Cosmos3 NIM (Variant 7) |

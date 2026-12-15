@@ -30,7 +30,7 @@ From the directory containing this `SKILL.md`, set these once in the shell that 
 Use an absolute path to your separate [Cosmos Framework checkout](https://github.com/NVIDIA/cosmos-framework) for Framework inference, pose helpers or the larger cookbook datasets.
 
 In the evaluation sandbox the skill lives in `/app/cosmos/skills/`. For a case requiring Framework, set `COSMOS_FRAMEWORK_ROOT=/app/repo` and clone a fresh runtime there if needed:
-`git clone --depth 1 https://github.com/NVIDIA/cosmos-framework.git "$COSMOS_FRAMEWORK_ROOT"`. Use your own checkout path outside the sandbox.
+`git clone --filter=blob:none https://github.com/NVIDIA/cosmos-framework.git "$COSMOS_FRAMEWORK_ROOT" && git -C "$COSMOS_FRAMEWORK_ROOT" checkout 2af37d506d47d9d8b6652ef174afffeda5cf316a` (the cosmos-framework revision this skill was validated with). Use your own checkout path outside the sandbox.
 
 ```bash
 export SKILL_DIR="$(pwd -P)"
@@ -55,7 +55,7 @@ Before the first command of any variant:
 2. Check the GPU with `nvidia-smi`. Variants 1–4 run on one GPU (Variant 1 `CUDA_VISIBLE_DEVICES=0`, Variants 2–3 `--gpus '"device=0"'`,
    Variant 4 "on the target GPU"); Variant 5 runs as the guide launches it (`--runtime nvidia`, no device restriction; the docs page adds a
    two-rank `--cfg-parallel` launch). The driver's CUDA major version picks Variant 1's torch backend (`COSMOS3_TORCH_BACKEND=cu130` for
-   13.x, `cu128` for 12.x — setup guide [cookbooks/cosmos3/README.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md), "CUDA driver and the `cuXXX` backend").
+   13.x, `cu128` for 12.x — setup guide [cookbooks/cosmos3/README.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md), "CUDA driver and the `cuXXX` backend").
 3. All policy variants use the DROID LeRobot example from the Framework cookbook. Materialize its three Git LFS clips using **Bundled assets** below before inference.
 4. The policy clients and servers that import `cosmos_framework` use `COSMOS3_REPO` from the path setup above.
 5. Run each notebook's Python cells as ONE script, in notebook order, with one interpreter: the later cells use variables of the earlier ones
@@ -74,7 +74,7 @@ Before the first command of any variant:
 - Forward dynamics (video from a given action trajectory) → `../cosmos3-inference-action-forward-dynamics/SKILL.md`;
   inverse dynamics (actions from a video) → `../cosmos3-inference-action-inverse-dynamics/SKILL.md`; the row's README,
   Action Definition and shared assets → `../cosmos3-inference-action/SKILL.md`
-- Audiovisual generation is `../cosmos3-inference-generate-media/SKILL.md`; environment problems → [cosmos3-env-troubleshoot/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-env-troubleshoot/SKILL.md)
+- Audiovisual generation is `../cosmos3-inference-generate-media/SKILL.md`; environment problems → [cosmos3-env-troubleshoot/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-env-troubleshoot/SKILL.md)
 
 ## Bundled assets
 
@@ -248,25 +248,25 @@ steps, `guidance_scale=1.0`, `use_system_prompt=False`, seed 0 — "it passes no
 Reference: [`references/vllm-omni.md`](references/vllm-omni.md) — read it before the first command (Prerequisites,
 "Start vLLM-Omni for One-Shot Policy Rollout", "Prepare a DROID Policy Input", "Run One-Shot Policy Inference").
 
-"Choose either the Cosmos3-Nano or Cosmos3-Edge DROID checkpoint and start it in a terminal from the cookbook root
-(`.agents/skills`). Before running it, set `COSMOS3_REPO` to the root of a local checkout of the **cosmos-framework**
+"Choose either the Cosmos3-Nano or Cosmos3-Edge DROID checkpoint and start it from this skill directory.
+Before running it, set `COSMOS3_REPO` to the root of a local checkout of the **cosmos-framework**
 repository" (`export COSMOS3_REPO="$COSMOS_FRAMEWORK_ROOT"`). "The server container mounts this checkout at
-`/workspace/cosmos-framework`." "They publish the container's port `8000` to host port `8001`, matching the default
-`http://localhost:8001` endpoint." The Edge launch (the Nano block differs only in the model name,
+`/workspace/cosmos-framework`." The Edge launch (the Nano block differs only in the model name,
 `nvidia/Cosmos3-Nano-Policy-DROID`):
 
 ```bash
-docker rm -f cosmos3-vllm-omni-policy-notebook 2>/dev/null || true
-
-docker run -d --name cosmos3-vllm-omni-policy-notebook \
-  --runtime nvidia --gpus '"device=0"' \
+set -euo pipefail
+COSMOS3_SERVER_DIR=$(mktemp -d)
+export COSMOS3_SERVER_DIR
+python3 "$SKILL_DIR/../cosmos3-inference-generate-media/scripts/docker_server.py" vllm \
+  --runtime nvidia --gpus "device=${COSMOS3_GPU:-0}" \
   -e CUDA_DEVICE_ORDER=PCI_BUS_ID \
   -e PYTHONPATH=/workspace/cosmos-framework \
   -e HF_TOKEN \
   -v "$COSMOS3_REPO:/workspace/cosmos-framework" \
   -v "${HF_HOME:-$HOME/.cache/huggingface}:/root/.cache/huggingface" \
-  -p 8001:8000 --ipc=host \
-  vllm/vllm-omni:cosmos3 \
+  --ipc=host \
+  -- vllm/vllm-omni:cosmos3 \
   vllm serve nvidia/Cosmos3-Edge-Policy-DROID \
     --no-guardrails \
     --omni \
@@ -274,15 +274,19 @@ docker run -d --name cosmos3-vllm-omni-policy-notebook \
     --allowed-local-media-path / \
     --port 8000 \
     --init-timeout 1800
-
-# Wait until this returns model metadata before running the inference cells.
-curl http://localhost:8001/v1/models
+COSMOS3_VLLM_BASE_URL=$(cat "$COSMOS3_SERVER_DIR/url")
+export COSMOS3_VLLM_BASE_URL
 ```
 
-Readiness (skill note: the block's last `curl` runs while the model still loads and returns `curl: (52) Empty reply` — poll instead:
-`timeout 600 bash -c 'until curl -sf localhost:8001/v1/models; do sleep 10; done' || docker logs cosmos3-vllm-omni-policy-notebook`; ~80–95 s to ready for Edge on one H100, eval 2026-11-08): the notebook's `check_vllm_server()` polls `GET /v1/models` every 10 s for up to 600 s and returns the first
-model id ("Check `docker logs -f cosmos3-vllm-omni-policy-notebook`" on timeout). Skill notes: the `-e HF_TOKEN` and Hugging Face cache `-v` lines are skill additions (the notebook's launch has neither; the setup guide's Prerequisites require Hugging Face access to the gated
-checkpoints); when done, keep the logs before removing the container — `docker logs cosmos3-vllm-omni-policy-notebook > <OUT>/vllm-server.log 2>&1; docker stop cosmos3-vllm-omni-policy-notebook; docker rm cosmos3-vllm-omni-policy-notebook`.
+The shared launcher waits up to 30 minutes for `/v1/models` to return a
+model ID on a Docker-assigned loopback port. Start the client from this shell
+so it inherits `COSMOS3_VLLM_BASE_URL`. In a separate shell restore the printed
+`COSMOS3_SERVER_DIR` and read `url` again. After the request, even on failure,
+run `python3 "$SKILL_DIR/../cosmos3-inference-generate-media/scripts/docker_server.py" stop`.
+This saves the last 1,000 log lines and checks removal of this run’s container.
+
+The client’s `check_vllm_server()` also checks model metadata before a request.
+The skill forwards `HF_TOKEN` and mounts the host cache for gated checkpoint downloads.
 
 Client: run the notebook's three Python cells (paths; "Prepare a DROID Policy Input"; "Run One-Shot Policy Inference
 Through `/v1/videos`") as ONE script from this skill directory; the "Inspect" cell is the viewer. The cells name
@@ -363,12 +367,16 @@ Second request, `submit_forward_dynamics_rollout`: `POST /v1/videos` with `extra
 
 Reference: [`references/trt-edge-llm.md`](references/trt-edge-llm.md) — read it before the first command (intro, § 1
 Setup paths, § 2 Build the policy engines, § 3 Prepare a DROID observation, § 4 Run the policy); setup guide
-[cookbooks/cosmos3/README.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md), section "TensorRT-Edge-LLM".
+[cookbooks/cosmos3/README.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md), section "TensorRT-Edge-LLM".
 
 Setup guide: "On-device **TensorRT** path … builds engines on the target (Jetson Thor/Orin, DRIVE, DGX Spark, or an x86
 developer build). Policy on v0.11.0 builds engines with the direct builder." "Use TensorRT-Edge-LLM **v0.11.0**. Complete
 the upstream Installation guide first (Python package on the host; C++ runtime on the device). Policy examples need
 `-DBUILD_EXPERIMENTAL_MODELS=ON` so `cosmos3_policy_inference` exists, and `-DENABLE_CUTE_DSL=ALL` for `tensorrt-edgellm-build`."
+
+Run the [§ 2 builder check](references/trt-edge-llm.md#2-build-the-policy-engines) in the
+builder environment before downloading weights. Verify `INetworkDefinition.add_rotary_embedding`
+and use matching TensorRT Python and native libraries.
 Notebook: a v0.11.0 checkout built with those flags "and a Python environment with `pip install -e ".[builder]"`"; "Run this
 on the target GPU". Skill note: the C++ runtime build needs a CUDA toolkit and a v0.11.0-qualified TensorRT (10.16.0.72 or 11.0.0.114 on x86 —
 `tensorrt_edgellm/_native/dependencies.py`) on the build host; the eval's task container has neither, so build inside a CUDA development container (e.g.
@@ -425,7 +433,7 @@ conditions on the most recent frame. Optional: `--steps` (denoise steps) and `--
 ## Variant 5 — Cosmos Framework policy server + RoboLab client (guide; no eval case)
 
 Reference: [`references/cosmos-framework.md`](references/cosmos-framework.md) — the cookbook guide
-`run_policy_with_cosmos_framework.md`, copied verbatim. The framework docs page [docs/action_policy_droid_server.md](https://github.com/NVIDIA/cosmos-framework/blob/main/docs/action_policy_droid_server.md)
+`run_policy_with_cosmos_framework.md`, copied verbatim. The framework docs page [docs/action_policy_droid_server.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/docs/action_policy_droid_server.md)
 is a near-duplicate that adds "Two-rank CFG parallelism" (`OMP_NUM_THREADS=16 torchrun --nproc-per-node=2 … --cfg-parallel`);
 it is linked, not copied.
 
@@ -447,7 +455,7 @@ Omit `--guidance-interval` to apply guidance at every denoising step."). Client:
 `./docker/build_docker.sh latest`, `./docker/run_docker.sh latest`, then `python policies/cosmos3/run.py --task BananaInBowlTask`
 (viewer window) or `--num-envs 10 --headless`. Skill note: this variant needs a second container and a simulator and has
 no bundled input, so it has no eval case; the NIM's policy client for the same DROID sample is the cookbook's
-[cookbooks/cosmos3/nim/action.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/nim/action.md) ("Do not copy its payload" into the vLLM-Omni flow).
+[cookbooks/cosmos3/nim/action.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/nim/action.md) ("Do not copy its payload" into the vLLM-Omni flow).
 
 ## Verify the output
 
@@ -481,9 +489,9 @@ re-pointed at the sibling block skills.
 | `references/vllm-omni.md`                                 | Variant 2 — `run_policy_with_vllm_omni.ipynb`                                                                                                 |
 | `references/sglang.md`                                    | Variant 3 — `run_policy_with_sglang.ipynb`                                                                                                    |
 | `references/trt-edge-llm.md`                              | Variant 4 — `run_policy_with_trt_edge_llm.ipynb`                                                                                              |
-| `references/cosmos-framework.md`                          | Variant 5 — `run_policy_with_cosmos_framework.md` (guide); near-duplicate with CFG parallelism: [docs/action_policy_droid_server.md](https://github.com/NVIDIA/cosmos-framework/blob/main/docs/action_policy_droid_server.md) |
+| `references/cosmos-framework.md`                          | Variant 5 — `run_policy_with_cosmos_framework.md` (guide); near-duplicate with CFG parallelism: [docs/action_policy_droid_server.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/docs/action_policy_droid_server.md) |
 | `../cosmos3-inference-action/references/action-readme.md` | The row's README (Overview, Action Definition, per-backend quickstarts, Post-Train pointer) — entry skill, not part of this block             |
-| [cookbooks/cosmos3/README.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md)                          | The shared environment setup guide (Diffusers, vLLM-Omni, TensorRT-Edge-LLM, Cosmos Framework sections)                                       |
+| [cookbooks/cosmos3/README.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md)                          | The shared environment setup guide (Diffusers, vLLM-Omni, TensorRT-Edge-LLM, Cosmos Framework sections)                                       |
 
 Origin: the `run_policy_with_*` notebooks and `run_policy_with_cosmos_framework.md` of `.agents/skills/cookbooks/cosmos3/generator/action`
 in the public cosmos-framework repository (`main` bbd4a67); superseded by this skill. Eval cases: `eval/eval.config` (one per notebook; the guide has none).
@@ -495,8 +503,8 @@ in the public cosmos-framework repository (`main` bbd4a67); superseded by this s
 | `../cosmos3-inference-action/SKILL.md`                  | Entry point of the Action row: README, Action Definition, vendored sample assets                                                                                                     |
 | `../cosmos3-inference-action-forward-dynamics/SKILL.md` | Forward dynamics: future video from a start image plus an action trajectory                                                                                                          |
 | `../cosmos3-inference-action-inverse-dynamics/SKILL.md` | Inverse dynamics: ego-motion / end-effector trajectories from a video                                                                                                                |
-| [cosmos3-setup/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-setup/SKILL.md)                             | Framework checkout and venv (`COSMOS3_REPO`, Variant 5's `uv sync`)                                                                                                                  |
-| [cosmos3-env-troubleshoot/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-env-troubleshoot/SKILL.md)                  | CUDA / import / container failures                                                                                                                                                   |
+| [cosmos3-setup/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-setup/SKILL.md)                             | Framework checkout and venv (`COSMOS3_REPO`, Variant 5's `uv sync`)                                                                                                                  |
+| [cosmos3-env-troubleshoot/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-env-troubleshoot/SKILL.md)                  | CUDA / import / container failures                                                                                                                                                   |
 | `../cosmos3-inference-generate-media/SKILL.md`          | Same server images (vLLM-Omni, SGLang) for audiovisual generation; headless-server pattern and guardrail switches in `../cosmos3-inference-generate-media/references/skill-notes.md` |
-| [cosmos3-quantization/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-quantization/SKILL.md)                      | Quantizing your own checkpoint (no policy source documents an FP8 route; the row's FP8 pointer is in the entry skill)                                                                |
-| [cosmos3-skill-authoring/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-skill-authoring/SKILL.md)                   | Editing this skill's eval cases and running the eval                                                                                                                                 |
+| [cosmos3-quantization/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-quantization/SKILL.md)                      | Quantizing your own checkpoint (no policy source documents an FP8 route; the row's FP8 pointer is in the entry skill)                                                                |
+| [cosmos3-skill-authoring/SKILL.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-skill-authoring/SKILL.md)                   | Editing this skill's eval cases and running the eval                                                                                                                                 |

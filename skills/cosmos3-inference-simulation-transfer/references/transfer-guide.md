@@ -38,10 +38,9 @@ in the same Bash session:
 2. [Download and prepare example2](hf-sample.md#download-and-prepare-example2)
    to create four requests under your chosen `SIM_TRANSFER_OUTPUT` directory.
 3. [Select the matched inference checkpoint](../SKILL.md#1-select-the-matched-inference-checkpoint).
-   Run that section's HF download and array definitions for
-   `SIM_TRANSFER_CHECKPOINT_ARGS` and `SIM_TRANSFER_RESOURCE_OVERRIDES`.
-   They bind the release to its local HF tokenizer and video VAE and select
-   BF16 K/V cache storage with one latent per autoregressive step.
+   Run that section's HF download and the `SIM_TRANSFER_CHECKPOINT_ARGS`
+   array definition. The release directory carries its own tokenizer, video
+   VAE, BF16 K/V cache storage and one latent per autoregressive step.
 
 ### Prepare the input
 
@@ -79,7 +78,7 @@ Keep `prompt_upsampling: false` when the caption is already prepared.
 
 ### Run inference
 
-With the prepared requests and checkpoint/resource arrays from the steps above:
+With the prepared requests and the checkpoint array from the steps above:
 
 ```bash
 cd "$FRAMEWORK_DIR"
@@ -90,7 +89,6 @@ python -m cosmos_framework.scripts.inference \
   -i "$SIM_TRANSFER_OUTPUT/requests/depth.json" \
   -o "$SIM_TRANSFER_OUTPUT/generated/depth" \
   "${SIM_TRANSFER_CHECKPOINT_ARGS[@]}" \
-  --experiment-overrides "${SIM_TRANSFER_RESOURCE_OVERRIDES[@]}" \
   --defaults-file "$SIM_TRANSFER_SKILL/assets/sample_args.json" \
   --autoregressive=True \
   --cp-size 1 --cfgp-size 1 --dp-shard-size 1 --dp-replicate-size 1 \
@@ -270,4 +268,4 @@ four generated videos inline.
 - [Cosmos3-Nano-Transfer-Auto](../../cosmos3-inference-simulation-auto/references/transfer-auto-guide.md) — multi-camera driving generation.
 - [Cosmos3-Nano-Sim-Auto](../../cosmos3-inference-simulation-auto/references/sim-auto-cosmos-framework.md) — autoregressive
   multi-camera driving generation.
-- [Cosmos3 cookbook environment setup](https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md)
+- [Cosmos3 cookbook environment setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md)
