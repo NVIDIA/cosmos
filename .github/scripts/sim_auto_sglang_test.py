@@ -22,8 +22,9 @@ class SampleTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.output = Path(tmp.name) / "outputs"
-        self.snapshot = Path(tmp.name) / "snapshots" / ("a" * 40)
+        root = Path(tmp.name).resolve()
+        self.output = root / "outputs"
+        self.snapshot = root / "snapshots" / ("a" * 40)
         self.root = self.snapshot / "assets/sample_data"
         with patch.object(sys, "path", [str(AUTO / "scripts"), *sys.path]):
             from helpers import daytime_sample
