@@ -24,13 +24,16 @@ MODEL_ID = "nvidia/Cosmos3-Nano-Sim-Auto"
 def load_request(
     path: Path, sample_root: Path, *, control_dir: Path | None = None,
     caption_folder: str | None = "captions_with_timestamp", lidar_output: Path | None = None,
+    caption_files: list[Path] | None = None,
 ) -> dict:
     """Resolve media and captions under ``sample_root``; optionally take WSM controls from ``control_dir``.
 
     ``control_dir`` must hold one ``<camera_key>.mp4`` control per camera, for example a
     different WSM render of the same scene.
     """
-    manifest = resolve_request(path, sample_root, caption_folder=caption_folder, lidar_output=lidar_output)
+    manifest = resolve_request(
+        path, sample_root, caption_folder=caption_folder, lidar_output=lidar_output, caption_files=caption_files
+    )
     if control_dir is not None:
         for view in manifest["multiview"]["views"]:
             view["control_path"] = str((Path(control_dir).expanduser() / Path(view["control_path"]).name).resolve())
