@@ -89,6 +89,10 @@ for the negative caption" (README). The README's table, with what ships in this 
 | Multi-control        | `assets/multi_control/`       | `vision_path` + multiple hints (Framework example) | 93 frames @ 16 FPS           | `framework-specs/multi_control.json` | `prompt.json` vendored (the folder's only file); the source video is the spec's `vision_path` URL — § 19: "computed on-the-fly via `vision_path`. No pre-computed control files are needed." |
 | Negative caption     | `assets/negative_prompt.json` | every spec's `negative_prompt_file`                | —                            | —                                    | vendored                                                                                                                                                                                     |
 
+The duration column describes the expected Framework output. Keep the bundled specs unchanged even when FFprobe reports a different input rate or frame count.
+The [WSM spec](framework-specs/wsm.json) uses a 101-frame chunk for the 100-frame clip. Framework pads the control and emits 100 frames at 10 FPS.
+The [depth spec](framework-specs/depth.json) requests 30 FPS for a 29.97 FPS control. See the [spec field reference](references/transfer-readme.md#spec-field-reference).
+
 Skill note (not in the source): `framework-specs/*.json` are byte-identical copies of the cookbook's `specs/` (which stays in the cookbook for the framework
 tests), kept next to `assets/` so the specs' relative `control_path`, `prompt_path` and `negative_prompt_file` values (one directory up, into
 `assets/`) resolve exactly as in the cookbook — the framework validates a spec inside the spec's own folder, and the notebooks' `resolve_spec_path`
@@ -487,9 +491,10 @@ What the notebooks' viewer cells check, then verify the file yourself:
 - vLLM-Omni and SGLang: `view_transfer(control, output)` raises `missing output: … (run <control> transfer first)` unless `output_path.is_file()`, then
   previews control and output the same way.
 - TensorRT-LLM: `run_transfer` itself verifies the response — non-empty, `video/mp4` content type, `ftyp` at bytes 4–8.
-- Expected facts from the sources: edge, blur, depth and segmentation "121 frames @ 30 FPS", WSM "100 frames @ 10 FPS" (README table; `framework-specs/wsm.json`
-  carries `num_frames: 101`), multi-control "93 frames @ 16 FPS"; "`720` + `16,9` → 1280 × 720" (Spec field reference) — blur is 4:3 (`framework-specs/blur.json`:
-  `"aspect_ratio": "4,3"`; TensorRT-LLM `1104x832`). "Output frame count and geometry come from the control video" (README).
+- For Framework, check edge, blur, depth and segmentation for 121 frames at 30 FPS, WSM for 100 frames at 10 FPS, and multi-control for 93 frames at 16 FPS.
+  The 720 tier uses 1280 × 720 for 16:9 and 1104 × 832 for the 4:3 blur example.
+  For other backends, record the request and decoded output separately. The Diffusers, vLLM-Omni and SGLang examples read 101 frames from the WSM spec.
+  TensorRT-LLM requests 100 frames directly.
 - Skill note (not in the source) — tool commands:
   `ffprobe -v error -select_streams v:0 -count_frames -show_entries stream=codec_name,width,height,r_frame_rate,nb_read_frames,duration -of default=nw=1 <file>`;
   where there is no ffprobe (the framework notebook's § 4 installs `ffmpeg` with apt; the diffusers venv has `av` and `imageio-ffmpeg`, which ships only

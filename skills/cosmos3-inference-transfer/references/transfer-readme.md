@@ -37,10 +37,12 @@ The vLLM-Omni path uses `POST /v1/videos/sync` and passes one or more hint keys 
 `depth`, `seg`, or `wsm`) inside `extra_params`. Cosmos Framework accepts pre-computed
 control videos (`control_path`) or derives active controls from a raw source video
 (`vision_path`). With vLLM-Omni, pass pre-computed controls through `control_path`; edge
-and blur controls can also be derived from an uploaded `input_reference`. Output frame
-count and geometry come from the control video; see the spec field reference for how
-`fps` and `aspect_ratio` are resolved. All examples share `assets/negative_prompt.json`
-for the negative caption.
+and blur controls can also be derived from an uploaded `input_reference`. All examples
+share `assets/negative_prompt.json` for the negative caption.
+
+The table gives expected Cosmos Framework output lengths and rates. See the
+[spec field reference](#spec-field-reference) for how control media and request
+settings determine the output.
 
 | Control              | Asset folder            | Inference input                                    | Generation duration |
 | -------------------- | ----------------------- | -------------------------------------------------- | ------------------- |
@@ -271,8 +273,9 @@ rather than a server-local `control_path`. When neither output dimension is
 specified, TensorRT-LLM chooses the nearest supported bucket from the source or
 first precomputed control's aspect ratio. The checked-in blur example explicitly
 requests its native 4:3 bucket, 1104×832; the other examples request
-1280×720. All preserve their native frame count/fps, and WSM uses 100 frames
-at 10 fps. `/v1/videos/generations` remains only as a deprecated alias of the
+1280×720. The TensorRT-LLM example requests 121 frames at 30 FPS for edge,
+blur, depth and segmentation, and 100 frames at 10 FPS for WSM.
+`/v1/videos/generations` remains only as a deprecated alias of the
 canonical blocking `/v1/videos/sync` route.
 
 ### TensorRT-LLM notebook walkthrough
@@ -396,9 +399,12 @@ Key fields:
 
 - **`aspect_ratio`** — aspect ratio of the control video; together with `resolution` determines the spatial dimensions (e.g. `720` + `16,9` → 1280 × 720).
 
-- **`fps`** — frame rate of the input video. Keep it equal to the native fps of the control/input video. Cosmos Framework Transfer takes the output frame rate from the video itself and uses `fps` only for image inputs; the Diffusers notebook reads it from the spec.
+- **`fps`** — Cosmos Framework uses the source video's frame rate when `vision_path` supplies a video.
+  With only precomputed controls at `control_path`, the output rate depends on `transfer_resize_mode`.
+  The default `center_crop` uses the spec's `fps`. With `direct_resize`, Framework uses the decoded control video's frame rate.
+  For the bundled [depth spec](../framework-specs/depth.json), that gives 30 FPS with `center_crop` and 29.97 FPS with `direct_resize`.
 
-- **`num_frames`** — number of video frames. Keep it equal to the control/input video's frame count. Cosmos Framework Transfer takes the output length from the video (capped by `max_frames`); the Diffusers notebook reads it from the spec.
+- **`num_frames`** — requested frame count. Cosmos Framework takes the output length from the decoded control frames, capped by `max_frames` when set. The [WSM spec](../framework-specs/wsm.json) sets both `num_frames` and `num_video_frames_per_chunk` to 101. Framework repeats the last control frame to fill the chunk, then trims the result to the original 100 frames. The Diffusers, vLLM-Omni and SGLang examples pass the spec's frame count to their backends.
 
 ### Cookbook entrypoints
 
