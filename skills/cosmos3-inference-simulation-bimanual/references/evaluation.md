@@ -27,13 +27,21 @@ and preprocessing. Fully decode both files before scoring.
 
 ### Score generated videos
 
-Set `PREDICTIONS_DIR` to the directory passed to inference with `-o`, `GT_DIR`
-to the aligned target directory, and `EVAL_OUTPUT` to a new directory.
-For example, if the native run writes `$PREDICTIONS_DIR/selected/sample/vision.mp4`,
-place the aligned RGB target at `$GT_DIR/sample.mp4`. Keep the generated files
-and `sample_args.json` in place. The scorer also accepts numbered outputs such
-as `selected/sample/0/vision.mp4` and `selected/sample/1/vision.mp4` and scores
-each separately against the same target.
+Set `GT_DIR` to the aligned target directory and `EVAL_OUTPUT` to a new
+directory. For a native prediction at `selected/sample/vision.mp4`, place
+the target at `$GT_DIR/sample.mp4`.
+
+- The [pinned Framework](../../framework-env.sh) expects numbered outputs.
+  For a single output, copy the generated video into a fresh scoring tree
+  at `selected/sample/0/vision.mp4` and set `PREDICTIONS_DIR` to that tree's root.
+- With [Framework #493](https://github.com/NVIDIA/cosmos-framework/pull/493),
+  set `PREDICTIONS_DIR` directly to the inference `-o` directory. Keep
+  `sample_args.json` in place to distinguish numeric sample names from indices.
+  If a rerun left both layouts for one sample, add
+  `--predictions-glob 'selected/sample/vision.mp4'` to select the single output.
+
+Numbered outputs such as `selected/sample/0/vision.mp4` and
+`selected/sample/1/vision.mp4` are scored separately against the same target.
 
 ```bash
 : "${PREDICTIONS_DIR:?set the generated inference output directory}"
