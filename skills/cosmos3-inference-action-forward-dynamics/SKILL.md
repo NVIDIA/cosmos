@@ -47,7 +47,14 @@ The small sample media live under `$COSMOS_ACTION_SKILL/assets/`. The larger dat
 Use this path when Generate already points to a vLLM-Omni server that supports forward dynamics.
 Run `cosmos action --check` and confirm readiness and a layout of 16 steps by 10 values for your domain.
 See the [toolkit instructions](../../toolkit/README.md) for plugin installation and server configuration.
-For LeRobot data, use the Framework environment from Variant 1 with LeRobot and Pillow installed.
+Keep the toolkit environment active for `cosmos`. Use the Framework Python from Variant 1 for
+preparation. It needs PyAV and Pillow for the MP4 example and LeRobot for raw episodes.
+If that environment lives elsewhere, set `prep_python` to its Python executable.
+
+```bash
+prep_python="$COSMOS_FRAMEWORK_ROOT/.venv/bin/python"
+```
+
 Choose one input below, then follow [Submit and verify](#submit-and-verify).
 
 ### Bridge video with prepared actions
@@ -62,7 +69,7 @@ Pillow. It checks the timestamps of all 17 frames and uses only the first frame 
 
 ```bash
 run="$(mktemp -d)/bridge"
-python scripts/prepare_bridge.py "$pair/bridge_20260501_0.mp4" "$run" \
+"$prep_python" scripts/prepare_bridge.py "$pair/bridge_20260501_0.mp4" "$run" \
   --prepared-actions "$pair/bridge_20260501_0.json" \
   --prompt "Put the pot to the left of the purple item." --seed 0 --num-inference-steps 35
 ```
@@ -77,7 +84,7 @@ Use `--start-index` to select another complete window within the episode.
 
 ```bash
 run="$(mktemp -d)/bridge"
-PYTHONPATH="$COSMOS_FRAMEWORK_ROOT${PYTHONPATH:+:$PYTHONPATH}" python scripts/prepare_bridge.py \
+PYTHONPATH="$COSMOS_FRAMEWORK_ROOT${PYTHONPATH:+:$PYTHONPATH}" "$prep_python" scripts/prepare_bridge.py \
   "$COSMOS_ACTION_SKILL/assets/bridge_lerobot_example" "$run" --seed 0 --num-inference-steps 35
 ```
 
@@ -96,7 +103,7 @@ normalization). The statistics file covers two arms. The loader uses the right a
 
 ```bash
 run="$(mktemp -d)/umi"
-PYTHONPATH="$COSMOS_FRAMEWORK_ROOT${PYTHONPATH:+:$PYTHONPATH}" python scripts/prepare_umi.py \
+PYTHONPATH="$COSMOS_FRAMEWORK_ROOT${PYTHONPATH:+:$PYTHONPATH}" "$prep_python" scripts/prepare_umi.py \
   "$COSMOS_ACTION_SKILL/assets/umi_lerobot_example" "$run" --seed 0 --num-inference-steps 35
 ```
 
@@ -124,17 +131,30 @@ offset, and keep the request IDs. A completed sequence can still show drift.
 ### Submit and verify
 
 After preparation succeeds, check `request.json` and `provenance.json` in `$run` against the recording.
-Pass `actions.json` unchanged, with its matching `observation.png`.
+Pass `actions.json` unchanged, with its matching `observation.png`. Use the same run directory
+and idempotency key to recover an interrupted submission. Save the job ID before waiting.
+These commands use `jq` to read the CLI's JSON.
 
 ```bash
-cosmos action forward-dynamics --json "$(cat "$run/request.json")" > "$run/result.json"
+cosmos action forward-dynamics --json "$(cat "$run/request.json")" \
+  --async --idempotency-key "forward-$run" > "$run/submit.json" &&
+  jq -er '.job.job_id' "$run/submit.json" > "$run/job_id"
 ```
 
-If the harness limits how long a command can run, add `--async` to the submission and save its job ID.
-Use `cosmos jobs wait JOB_ID` to retrieve the result. If the wait times out, check the same job with
-`cosmos jobs get JOB_ID` before considering another submission.
+Once the job ID is saved, wait for that job. If the wait times out, run the same wait again or
+check `cosmos jobs get "$job_id"`. The original job continues running.
 
-Compare `submitted_actions` and, when available, `reported_actions` in the result with the saved array.
+```bash
+job_id="$(cat "$run/job_id")"
+cosmos jobs wait "$job_id" --timeout 300 > "$run/job.json" &&
+  jq -e '.result.status == "completed"' "$run/job.json" &&
+  jq '.result.result' "$run/job.json" > "$run/result.json"
+```
+
+`ok: true` means the wait succeeded. For `failed`, `cancelled` or `unknown`, stop and inspect
+the job record. Check the backend request ID before considering a retry for an uncertain outcome.
+Only after `result.status` is `completed`, compare `submitted_actions` and, when available,
+`reported_actions` in `result.json` with the saved array.
 When `capabilities.video_validation` is true, check `observed` and `warnings` for the saved file
 and each chunk. Expect one more frame than action rows at the prepared rate and input resolution.
 If `observed` is null, report that the file was not verified automatically. Investigate warnings
