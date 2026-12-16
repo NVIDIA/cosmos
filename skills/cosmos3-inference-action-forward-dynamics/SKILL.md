@@ -2,7 +2,7 @@
 name: cosmos3-inference-action-forward-dynamics
 description: >
   Run Cosmos3 action forward dynamics: a start image plus an action trajectory (AV ego poses, camera poses,
-  DROID or UMI gripper actions, 57D human hand pose) rolled out into a future video with Cosmos3-Nano (Edge /
+  Bridge, DROID or UMI gripper actions, 57D human hand pose) rolled out into a future video with Cosmos3-Nano (Edge /
   Super where a notebook offers them) through cosmos_framework, diffusers, TensorRT-LLM, vLLM-Omni or SGLang.
   Use when the user asks to "predict future frames from actions", "run forward dynamics with Cosmos3",
   "generate a driving video from ego poses or a trajectory", "roll out a DROID or UMI action chunk
@@ -42,12 +42,53 @@ export COSMOS_ROOT="$COSMOS_FRAMEWORK_ROOT/.agents/skills"
 The small sample media live under `$COSMOS_ACTION_SKILL/assets/`. The larger datasets live under
 `$COSMOS_ROOT/cookbooks/cosmos3/generator/action/assets/` and need Git LFS. Set the variant’s output and venv paths to a writable workspace when using a read-only installation.
 
-## Run one recorded UMI chunk with the Action plugin
+## Run UMI or Bridge with the Action plugin
 
 Use this path when Generate already points to a vLLM-Omni server that supports forward dynamics.
-Run `cosmos action --check` and confirm readiness and a UMI layout of 16 steps by 10 values.
+Run `cosmos action --check` and confirm readiness and a layout of 16 steps by 10 values for your domain.
 See the [toolkit instructions](../../toolkit/README.md) for plugin installation and server configuration.
-For local preparation, use the Framework environment from Variant 1 with LeRobot and Pillow installed.
+Keep the toolkit environment active for `cosmos`. Use the Framework Python from Variant 1 for
+preparation. It needs PyAV and Pillow for the MP4 example and LeRobot for raw episodes.
+If that environment lives elsewhere, set `prep_python` to its Python executable.
+
+```bash
+prep_python="$COSMOS_FRAMEWORK_ROOT/.venv/bin/python"
+```
+
+Choose one input below, then follow [Submit and verify](#submit-and-verify).
+
+### Bridge video with prepared actions
+
+Use the supplied MP4, matching normalized JSON and task text together. Check their source against the
+[published Bridge example](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/inputs/omni/action_forward_dynamics_robot.json).
+Shape alone cannot identify a domain or match a recording. Verify the source before submitting.
+Keep the supplied values unchanged, even when a bundled episode has the same task.
+
+From this skill directory, set `pair` to the directory with the two files. This path uses PyAV and
+Pillow. It checks the timestamps of all 17 frames and uses only the first frame to condition the model.
+
+```bash
+run="$(mktemp -d)/bridge"
+"$prep_python" scripts/prepare_bridge.py "$pair/bridge_20260501_0.mp4" "$run" \
+  --prepared-actions "$pair/bridge_20260501_0.json" \
+  --prompt "Put the pot to the left of the purple item." --seed 0 --num-inference-steps 35
+```
+
+### Bridge LeRobot episode
+
+Use this path for the bundled raw episode. The [Bridge loader](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/cosmos_framework/data/generator/action/datasets/bridge_orig_lerobot_dataset.py#L104-L154)
+uses `image_0` in `ego_view` at the recording rate (5 Hz here). Each action combines the relative
+flange translation (metres), six rotation values and the **current** row's gripper command.
+The loader normalizes all ten channels once using quantiles. Preserve values outside [-1, 1].
+Use `--start-index` to select another complete window within the episode.
+
+```bash
+run="$(mktemp -d)/bridge"
+PYTHONPATH="$COSMOS_FRAMEWORK_ROOT${PYTHONPATH:+:$PYTHONPATH}" "$prep_python" scripts/prepare_bridge.py \
+  "$COSMOS_ACTION_SKILL/assets/bridge_lerobot_example" "$run" --seed 0 --num-inference-steps 35
+```
+
+### UMI LeRobot episode
 
 The bundled **cup arrangement** episode records the right wrist camera and robot state at 60 Hz.
 The **mouse arrangement** example in `$COSMOS_ACTION_SKILL/assets/actions/umi.json` already contains prepared actions at
@@ -62,23 +103,66 @@ normalization). The statistics file covers two arms. The loader uses the right a
 
 ```bash
 run="$(mktemp -d)/umi"
-PYTHONPATH="$COSMOS_FRAMEWORK_ROOT${PYTHONPATH:+:$PYTHONPATH}" python scripts/prepare_umi.py \
+PYTHONPATH="$COSMOS_FRAMEWORK_ROOT${PYTHONPATH:+:$PYTHONPATH}" "$prep_python" scripts/prepare_umi.py \
   "$COSMOS_ACTION_SKILL/assets/umi_lerobot_example" "$run" --seed 0 --num-inference-steps 35
 ```
 
-After preparation succeeds, check `request.json` and `provenance.json` in `$run` against the recording.
 The helper checks the dataset width against the UMI domain registry. To verify the native loader,
 read `_load_actions` in `$COSMOS_FRAMEWORK_ROOT/cosmos_framework/inference/action.py`. It checks the
-raw width before padding internally. Stop on a mismatch. Pass `actions.json` unchanged, with its
-matching `observation.png`.
+raw width before padding internally. Stop on a mismatch.
+
+### Predict a longer recording
+
+For a longer LeRobot prediction, pass `--steps N` to the preparation command above.
+Keep the default of 16 for a single clip or the supplied Bridge MP4 and JSON.
+The helper checks the entire interval and sets `chain` in the request for longer sequences.
+Check that the user wants the full sequence before submitting multiple model requests.
+The [chaining instructions](../../toolkit/README.md#longer-action-sequences) cover FFmpeg and timeouts.
+
+| Bundled recording | Preparation option | Model calls | Expected output |
+|---|---|---|---|
+| Bridge episode 46137 | `--steps 28` | 2 | 29 frames at 5 fps |
+| UMI cup | `--steps 416` | 26 | 417 frames at 60 fps |
+
+Only the first recorded image goes to the model. Each later call uses a predicted frame.
+Inspect the joins, compare each `chunks` report with the matching rows from its `start`
+offset, and keep the request IDs. A completed sequence can still show drift.
+
+### Submit and verify
+
+After preparation succeeds, check `request.json` and `provenance.json` in `$run` against the recording.
+Pass `actions.json` unchanged, with its matching `observation.png`. Use the same run directory
+and idempotency key to recover an interrupted submission. Save the job ID before waiting.
+These commands use `jq` to read the CLI's JSON.
 
 ```bash
-cosmos action forward-dynamics --json "$(cat "$run/request.json")" > "$run/result.json"
+cosmos action forward-dynamics --json "$(cat "$run/request.json")" \
+  --async --idempotency-key "forward-$run" > "$run/submit.json" &&
+  jq -er '.job.job_id' "$run/submit.json" > "$run/job_id"
 ```
 
-Compare `submitted_actions` and, when available, `reported_actions` in the result with the saved array.
+Once the job ID is saved, wait for that job. If the wait times out, run the same wait again or
+check `cosmos jobs get "$job_id"`. The original job continues running.
+
+```bash
+job_id="$(cat "$run/job_id")"
+cosmos jobs wait "$job_id" --timeout 300 > "$run/job.json" &&
+  jq -e '.result.status == "completed"' "$run/job.json" &&
+  jq '.result.result' "$run/job.json" > "$run/result.json"
+```
+
+`ok: true` means the wait succeeded. For `failed`, `cancelled` or `unknown`, stop and inspect
+the job record. Check the backend request ID before considering a retry for an uncertain outcome.
+Only after `result.status` is `completed`, compare `submitted_actions` and, when available,
+`reported_actions` in `result.json` with the saved array.
+When `capabilities.video_validation` is true, check `observed` and `warnings` for the saved file
+and each chunk. Expect one more frame than action rows at the prepared rate and input resolution.
+If `observed` is null, report that the file was not verified automatically. Investigate warnings
+before resubmitting a job. Keep the backend's `effective` values separate from file measurements.
+
 Keep the inputs and provenance alongside `vision.mp4`. Inspect the starting frame, timing and predicted
-motion in the video before reporting success.
+motion in the video before reporting success. For the Bridge pot task, report pickup and final
+placement separately. If the clip ends with the pot still raised, placement remains unverified.
 
 ## Read this first
 

@@ -188,16 +188,16 @@ the deployment allows URL inputs. Unreported settings remain null in `effective`
 
 ## Predict video from actions
 
-The optional `action` plugin predicts one clip from a starting image and a prepared action sequence.
+The optional `action` plugin predicts video from a starting image and a prepared action sequence.
 It requires toolkit 0.1.1 or later in the 0.1 series to read actions from the
 completed job. It uses the `generate image2video` server and credentials. The plugin
 selects the asynchronous `/v1/videos` route even if `configure` chose the synchronous
 route for Generate. It leaves the saved configuration unchanged.
 
-Tested with Cosmos3-Nano on vLLM-Omni. Use the model ID or alias served by your
-deployment. `cosmos action --check` verifies that the server lists the configured
-model. To verify forward dynamics support, run a prediction and check the action
-report and the video.
+Tested with Cosmos3-Nano and Cosmos3-Edge on vLLM-Omni. Use the model ID or alias
+served by your deployment. `cosmos action --check` verifies that the server lists the
+configured model. To verify forward dynamics support, run a prediction and check
+the action report and the video.
 
 From the repository root, activate the toolkit environment and substitute your server
 URL below. Skip `configure` if Generate already points to that server.
@@ -248,6 +248,50 @@ starts at 3.20 s. Compare `submitted_actions` with
 `reported_actions` in the result. A missing or malformed action report gives
 `null`. A matching report confirms the values reached the server. Check the
 video separately to judge whether the predicted motion completes the task.
+
+### Longer action sequences
+
+By default the command accepts exactly one chunk. Pass `--chain` only when you want
+one model request per 16 steps, rounded up. This requires system FFmpeg with PNG and
+MPEG-4 support. The plugin checks the codecs before it submits the first request.
+The original single-call path works without FFmpeg.
+
+```bash
+cosmos action forward-dynamics --domain umi --image "$assets/images/umi.png" \
+  --actions "$assets/actions/umi.json" --prompt "mouse arrangement" --seed 0 \
+  --chain --output "$work/long.mp4"
+```
+
+Each call starts from a predicted frame. If the last chunk would be short, the plugin
+moves its start back to use a full window. A 28-step trajectory uses actions 0–15,
+then 12–27 from predicted frame 12. The output keeps frames 0–12 of the first clip
+and 1–16 of the second, giving 29 frames. No padding or later recorded images are used.
+
+For multiple calls, `chunks` lists each zero-based action offset, backend request ID,
+model, effective settings and action report. The local MP4 has no single request ID
+or backend settings. A missing report or disagreement in the overlap makes the combined
+`reported_actions` null. The job records each backend ID even if a later call fails.
+Use `--async` and set `--timeout` for the entire sequence. Retrying the whole command
+can repeat completed requests.
+
+### Check the saved video
+
+For automatic checks, install the optional `video` plugin with the `probe` action in
+the same environment and put ffprobe 4.4 or later on PATH. Run `cosmos action --check`.
+When `capabilities.video_validation` is true, Action inspects each downloaded clip
+and the final MP4. Without the plugin or ffprobe, predictions still work and
+`observed` stays null.
+
+| Result field | What to check |
+|---|---|
+| `effective` | Settings reported by the server. Missing values stay null. |
+| `observed` | Decoded frame count, average fps and resolution of the saved file. |
+| `warnings` | Differences from the request or server report, or a failed inspection. |
+
+For a chained run, inspect `chunks` for the individual results. The top-level
+`observed` describes the joined file. A warning preserves the video and does
+not trigger another model call. A clip with the wrong frame count cannot seed a
+reliable join, so chaining stops in that case. Inspect the motion separately.
 
 ## Harness skill
 

@@ -2,14 +2,25 @@
 # SPDX-License-Identifier: OpenMDW-1.1
 """Action-conditioned video through the configured Generate client."""
 
+from pathlib import Path
+
 from PIL import Image
 from pydantic import Field
 
 from cosmos_toolkit import Action, Context, Empty, Tool, ToolkitError
-from cosmos_toolkit.generate import GENERATE_TOOL, Generated, ImageToVideo, Settings, generate_video
+from cosmos_toolkit.generate import (
+    GENERATE_TOOL,
+    Effective,
+    Generated,
+    ImageToVideo,
+    Settings,
+    generate_video,
+)
 from cosmos_toolkit.outputs import source_file
 
+from .chain import Chunk, can_chain, chain_video
 from .trajectory import DOMAINS, Domain, ForwardInput, Trajectory, caption
+from .verification import Observed, Verification, verify, video_probe
 
 BACKEND = "openai.video.async"
 
@@ -37,10 +48,11 @@ def binding(ctx: Context, overrides: Overrides) -> Settings:
     return settings.model_copy(update={"backend": BACKEND})
 
 
-class Prediction(Generated):
+class Prediction(Generated, Verification):
     domain: Domain
     submitted_actions: Trajectory
     reported_actions: Trajectory | None
+    chunks: list[Chunk] = Field(default_factory=list)
 
 
 async def predict(ctx: Context, inputs: ForwardInput, settings: Overrides) -> Prediction:
@@ -54,6 +66,8 @@ async def predict(ctx: Context, inputs: ForwardInput, settings: Overrides) -> Pr
     config = DOMAINS[inputs.domain]
     layout = config.layout
     fps = inputs.fps or config.default_fps
+    if inputs.output and inputs.output.expanduser().resolve() == image.resolve():
+        raise ToolkitError("invalid_input", "Input and output must be different files", 2)
     request = ImageToVideo(
         image=str(image),
         prompt=caption(inputs, width, height, fps),
@@ -70,27 +84,55 @@ async def predict(ctx: Context, inputs: ForwardInput, settings: Overrides) -> Pr
             "domain_name": inputs.domain,
             "action_chunk_size": layout.steps,
             "image_size": config.image_size,
-            "action": inputs.actions,
         },
     )
-    reported = None
 
-    def completed(job):
-        nonlocal reported
-        action = job.get("action")
-        if isinstance(action, dict):
-            try:
-                reported = layout.validate(action.get("data"))
-            except ValueError:
-                # Preserve the completed video if the optional report is malformed.
-                return
+    probe = video_probe(ctx)
+    expected = Observed(frames=layout.steps + 1, fps=fps, resolution=request.size)
 
-    video = await generate_video(ctx, request, server, on_completed=completed)
+    async def generate(image: Path, rows: Trajectory, output: Path | None):
+        reported = None
+
+        def completed(job):
+            nonlocal reported
+            action = job.get("action")
+            if isinstance(action, dict):
+                try:
+                    reported = layout.validate(action.get("data"))
+                except ValueError:
+                    # Preserve the completed video if the optional report is malformed.
+                    return
+
+        part = request.model_copy(
+            update={
+                "image": str(image),
+                "output": output,
+                "extra_params": {**request.extra_params, "action": rows},
+            }
+        )
+        video = await generate_video(ctx, part, server, on_completed=completed)
+        return video, reported, await verify(ctx, probe, video, expected)
+
+    chunks = []
+    if len(inputs.actions) > layout.steps:
+        media, chunks, reported = await chain_video(ctx, inputs, image, layout.steps, fps, generate)
+        # The aggregate is a local file. Only its constituent videos have backend reports.
+        video = Generated(**media.model_dump(), effective=Effective())
+        full = expected.model_copy(update={"frames": len(inputs.actions) + 1})
+        validation = await verify(ctx, probe, video, full)
+        for chunk in chunks:
+            validation.warnings.extend(
+                f"Chunk at step {chunk.start}. {warning}" for warning in chunk.warnings
+            )
+    else:
+        video, reported, validation = await generate(image, inputs.actions, inputs.output)
     return Prediction(
         **video.model_dump(),
         domain=inputs.domain,
         submitted_actions=inputs.actions,
         reported_actions=reported,
+        chunks=chunks,
+        **validation.model_dump(),
     )
 
 
@@ -109,6 +151,8 @@ class ActionTool(Tool):
             "domains": list(DOMAINS),
             "layouts": {name: config.describe() for name, config in DOMAINS.items()},
             "backends": [BACKEND],
+            "chain": can_chain(),
+            "video_validation": video_probe(ctx) is not None,
         }
         try:
             server = binding(ctx, settings)
