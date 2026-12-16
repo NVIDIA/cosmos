@@ -6,6 +6,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -32,12 +33,24 @@ class PinTest(unittest.TestCase):
                 for prefix in (
                     "github.com/NVIDIA/cosmos-framework/blob/",
                     "github.com/NVIDIA/cosmos-framework/tree/",
+                    "github.com/nvidia/cosmos-framework/blob/",
                     "media.githubusercontent.com/media/NVIDIA/cosmos-framework/",
                     "raw.githubusercontent.com/NVIDIA/cosmos-framework/",
                 ):
                     with self.subTest(prefix=prefix):
                         path.write_text(f"COSMOS_FRAMEWORK_REV={pin}\nhttps://{prefix}main/docs/evaluation.md")
                         with self.assertRaisesRegex(SystemExit, "guide.md:2"):
+                            pins.check()
+
+    def test_moving_checkout_default_rejected_even_with_a_pinned_link(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "framework-env.sh"
+            with patch.object(pins, "ROOT", Path(tmp)), patch.object(pins, "skill_files", return_value=[path]):
+                for value in ("main", '"${COSMOS_FRAMEWORK_REV:-main}"'):
+                    with self.subTest(value=value):
+                        path.write_text(f"# https://github.com/NVIDIA/cosmos-framework/tree/{'f' * 40}\n"
+                                        f"COSMOS_FRAMEWORK_REV={value}\n")
+                        with self.assertRaisesRegex(SystemExit, "framework-env.sh:2"):
                             pins.check()
 
 
@@ -135,6 +148,31 @@ fi
                                 self.assertIn("++model.config._auto_camera_fps=null", args)
                             else:
                                 self.assertFalse(any("model.config." in word for word in args))
+
+
+class WalkthroughTest(unittest.TestCase):
+    def test_bash_cells_parse_and_docker_keeps_tokens_out_of_argv(self):
+        for guide in [*SKILLS.glob("*/SKILL.md"), *SKILLS.glob("*/references/*.md")]:
+            for index, cell in enumerate(blocks(guide, "bash")):
+                with self.subTest(guide=guide.name, skill=guide.parent, cell=index):
+                    result = subprocess.run(["bash", "-n"], input=cell, text=True, capture_output=True)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertNotRegex(cell, r"(?:-e|--env)\s+HF_TOKEN=.*\$")
+
+    def test_reasoner_quickstart_finds_bundled_image_in_a_separate_checkout(self):
+        skill = SKILLS / "cosmos3-inference-reasoning"
+        cells = blocks(skill / "references/reasoner-readme.md", "bash")
+        (prepare,) = [cell for cell in cells if "robot_image.json" in cell and "robot_153.jpg" in cell]
+        with tempfile.TemporaryDirectory(prefix="Framework checkout ") as tmp:
+            python = Path(tmp) / ".venv/bin/python"
+            python.parent.mkdir(parents=True)
+            python.symlink_to(sys.executable)
+            env = dict(os.environ, SKILL_DIR=str(skill), COSMOS3_REPO=tmp)
+            subprocess.run(["bash", "-ec", prepare], env=env, cwd=skill, check=True)
+            request = json.loads((Path(tmp) / "outputs/cookbooks/cosmos3/reasoner/inputs/robot_image.json").read_text())
+            self.assertEqual(Path(request["vision_path"]), skill / "assets/robot_153.jpg")
+            self.assertEqual(request["model_mode"], "reasoner")
+            self.assertIs(request["enable_sound"], False)
 
 
 class PayloadTest(unittest.TestCase):

@@ -125,7 +125,7 @@ docker run --runtime nvidia --gpus all \
 FP8 checkpoints are available for Cosmos3-Nano, Cosmos3-Super, and Cosmos3-Edge. You can either:
 
 - Download a prebuilt FP8 checkpoint from Hugging Face: `nvidia/Cosmos3-Nano-FP8`, `nvidia/Cosmos3-Super-FP8`, or `nvidia/Cosmos3-Edge-FP8`.
-- Quantize a checkpoint yourself by following the [quantization guide](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cosmos3-quantization/SKILL.md).
+- Quantize a checkpoint yourself by following the [quantization guide](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-quantization/SKILL.md).
 
 To serve a prebuilt checkpoint, pass its Hugging Face ID to `--model-path`:
 

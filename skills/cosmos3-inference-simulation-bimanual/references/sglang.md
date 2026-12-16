@@ -42,7 +42,7 @@ mkdir -p "$SGLANG_HF_CACHE"
 chmod 777 "$SGLANG_HF_CACHE"
 docker run --init --runtime nvidia --gpus all \
   -v $SGLANG_HF_CACHE:/root/.cache/huggingface \
-  -e HF_TOKEN=$HF_TOKEN \
+  -e HF_TOKEN \
   -p 30000:30000 \
   --ipc=host \
   lmsysorg/sglang:dev \

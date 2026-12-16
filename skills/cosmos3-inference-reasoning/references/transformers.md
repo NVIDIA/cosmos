@@ -371,4 +371,4 @@ print(output)
   by changing the prompt and asset — see the
   [Reasoner Prompt Guide](./prompt-guide.md).
 - Need an OpenAI-compatible server instead of in-process Python? See
-  [`run_with_vllm.ipynb`](./vllm.md) or the [Cosmos3 NIM](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cookbooks/cosmos3/nim/reasoning.md).
+  [`run_with_vllm.ipynb`](./vllm.md) or the [Cosmos3 NIM](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cookbooks/cosmos3/nim/reasoning.md).

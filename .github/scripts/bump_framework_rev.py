@@ -23,9 +23,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SKILLS = ROOT / "skills"
 SHA = r"[0-9a-f]{40}"
-DEFAULT = re.compile(rf'COSMOS_FRAMEWORK_REV(?:=|:-)({SHA})')
+DEFAULT = re.compile(r"""COSMOS_FRAMEWORK_REV(?:=["']?(?!\$)|:-)([^"'\s}]+)""")
 FRAMEWORK_URL = (
-    r"(?:github\.com/NVIDIA/cosmos-framework/(?:blob|tree)|"
+    r"(?i:github\.com/NVIDIA/cosmos-framework/(?:blob|tree)|"
     r"media\.githubusercontent\.com/media/NVIDIA/cosmos-framework|"
     r"raw\.githubusercontent\.com/NVIDIA/cosmos-framework)"
 )

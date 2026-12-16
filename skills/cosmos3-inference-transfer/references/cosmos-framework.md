@@ -84,7 +84,7 @@ print(f"HF_TOKEN: {'set' if HF_TOKEN else 'not set — using existing hf login s
 
 Run this **before** install (§6) or inference (§9+). If it fails, fix GPU allocation or driver setup before continuing.
 
-> **Skill note (not in the source):** this cell and the `%%bash` cells of § 6, § 9 and § 19 clear `LD_LIBRARY_PATH` (`os.environ.pop`, `unset`, `env -u`) — the notebook's shortcut for NGC PyTorch images. On a host whose driver relies on the container's `cuda-compat` directory that breaks CUDA initialisation (`docs/setup.md`, "Do not clear LD_LIBRARY_PATH unconditionally"): run the cells with those lines removed after SKILL.md § 3's filtered export (drops only the torch / cudnn / nccl / tensorrt / triton package dirs) and check `python -c 'import torch; torch.cuda.init()'`.
+> **Driver compatibility.** Keep required CUDA compatibility directories on `LD_LIBRARY_PATH`. If an inherited container library shadows the Framework installation, remove only the conflicting entry. After § 6, check the driver with `.venv/bin/python -c 'import torch; torch.cuda.init()'`.
 
 ```python
 from pathlib import Path
@@ -166,8 +166,6 @@ def default_cache_path(name: str) -> str:
 
 os.environ["UV_CACHE_DIR"] = os.environ.get("COSMOS3_UV_CACHE_DIR", default_cache_path("uv"))
 os.environ["HF_HOME"] = os.environ.get("COSMOS3_HF_HOME", default_cache_path("huggingface"))
-# NGC PyTorch images: clear bundled libtorch from LD_LIBRARY_PATH before inference.
-os.environ.pop("LD_LIBRARY_PATH", None)
 # Default CUDA_VISIBLE_DEVICES to all detected GPUs so both Nano and Super cells work.
 _all_gpus = ",".join(str(i) for i in range(int(COSMOS3_NUM_GPUS)))
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", _all_gpus)
@@ -207,7 +205,7 @@ echo "OK: ${GPU_COUNT} GPU(s) visible on $(hostname)"
 
 Framework guardrails and previews need **ffmpeg**, **git-lfs**, and graphics libraries (`libxcb1`, `libgl1`, …). On hosts with `apt-get` (NGC PyTorch container, many training images), run the next cell to install them.
 
-If `apt-get` is unavailable, install the same packages with your OS package manager — see [Cosmos3 cookbooks README — System packages](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cookbooks/cosmos3/README.md#system-packages-required-for-framework-guardrails).
+If `apt-get` is unavailable, install the same packages with your OS package manager — see [Cosmos3 cookbooks README — System packages](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cookbooks/cosmos3/README.md#system-packages-required-for-framework-guardrails).
 
 ```bash
 set -euo pipefail
@@ -376,7 +374,7 @@ if result.returncode != 0:
     )
 ```
 
-> **Skill note (not in the source):** § 7 does not exercise Transformer Engine. If the § 9 run dies at import with `RuntimeError: cudart shared object not found` (toolkit-free host, `cu128-train` wheels — eval 2026-11-08: 2 of 4 first runs, while the two runs on `cu130-train` passed), set `COSMOS3_UV_GROUP=cu130-train` (CUDA 13 driver; the setup guide's default), re-run § 6 with `COSMOS3_FORCE_UV_SYNC=1`, then § 7 and § 9. The loader mechanism is inferred from the agents' traces, not verified against the Transformer Engine source; the fix rests on that 4-of-4 correlation plus the setup guide's driver-to-tag rule. Keep `unset LD_LIBRARY_PATH` (source text in every cell; both passing runs kept it).
+> **Skill note (not in the source):** § 7 does not exercise Transformer Engine. If the § 9 run dies at import with `RuntimeError: cudart shared object not found` (toolkit-free host, `cu128-train` wheels — eval 2026-11-08: 2 of 4 first runs, while the two runs on `cu130-train` passed), set `COSMOS3_UV_GROUP=cu130-train` (CUDA 13 driver; the setup guide's default), re-run § 6 with `COSMOS3_FORCE_UV_SYNC=1`, then § 7 and § 9. The loader mechanism is inferred from the agents' traces, not verified against the Transformer Engine source; the fix rests on that 4-of-4 correlation plus the setup guide's driver-to-tag rule.
 
 ## 8. Input Specs and Preview Helpers
 
@@ -435,7 +433,6 @@ Precomputed edge control (`control_edge.mp4`) + caption. Output:
 
 ```bash
 set -euo pipefail
-unset LD_LIBRARY_PATH
 CONTROL=edge
 SPEC="$COSMOS3_SPECS_DIR/${CONTROL}.json"
 OUT_DIR="$COSMOS3_TRANSFER_OUTPUT_ROOT/Cosmos3-Nano"
@@ -477,7 +474,6 @@ Blurred-reference control (`control_blur.mp4`) + caption. Output:
 
 ```bash
 set -euo pipefail
-unset LD_LIBRARY_PATH
 CONTROL=blur
 SPEC="$COSMOS3_SPECS_DIR/${CONTROL}.json"
 OUT_DIR="$COSMOS3_TRANSFER_OUTPUT_ROOT/Cosmos3-Nano"
@@ -519,7 +515,6 @@ Depth map control (`control_depth.mp4`) + caption. Output:
 
 ```bash
 set -euo pipefail
-unset LD_LIBRARY_PATH
 CONTROL=depth
 SPEC="$COSMOS3_SPECS_DIR/${CONTROL}.json"
 OUT_DIR="$COSMOS3_TRANSFER_OUTPUT_ROOT/Cosmos3-Nano"
@@ -561,7 +556,6 @@ Segmentation map control (`control_seg.mp4`) + caption. Output:
 
 ```bash
 set -euo pipefail
-unset LD_LIBRARY_PATH
 CONTROL=seg
 SPEC="$COSMOS3_SPECS_DIR/${CONTROL}.json"
 OUT_DIR="$COSMOS3_TRANSFER_OUTPUT_ROOT/Cosmos3-Nano"
@@ -603,7 +597,6 @@ World-scenario map control (`control_wsm.mp4`) + caption. Output:
 
 ```bash
 set -euo pipefail
-unset LD_LIBRARY_PATH
 CONTROL=wsm
 SPEC="$COSMOS3_SPECS_DIR/${CONTROL}.json"
 OUT_DIR="$COSMOS3_TRANSFER_OUTPUT_ROOT/Cosmos3-Nano"
@@ -649,7 +642,6 @@ Precomputed edge control (`control_edge.mp4`) + caption. Output:
 
 ```bash
 set -euo pipefail
-unset LD_LIBRARY_PATH
 CONTROL=edge
 SPEC="$COSMOS3_SPECS_DIR/${CONTROL}.json"
 OUT_DIR="$COSMOS3_TRANSFER_OUTPUT_ROOT/Cosmos3-Super"
@@ -695,7 +687,6 @@ Blurred-reference control (`control_blur.mp4`) + caption. Output:
 
 ```bash
 set -euo pipefail
-unset LD_LIBRARY_PATH
 CONTROL=blur
 SPEC="$COSMOS3_SPECS_DIR/${CONTROL}.json"
 OUT_DIR="$COSMOS3_TRANSFER_OUTPUT_ROOT/Cosmos3-Super"
@@ -741,7 +732,6 @@ Depth map control (`control_depth.mp4`) + caption. Output:
 
 ```bash
 set -euo pipefail
-unset LD_LIBRARY_PATH
 CONTROL=depth
 SPEC="$COSMOS3_SPECS_DIR/${CONTROL}.json"
 OUT_DIR="$COSMOS3_TRANSFER_OUTPUT_ROOT/Cosmos3-Super"
@@ -787,7 +777,6 @@ Segmentation map control (`control_seg.mp4`) + caption. Output:
 
 ```bash
 set -euo pipefail
-unset LD_LIBRARY_PATH
 CONTROL=seg
 SPEC="$COSMOS3_SPECS_DIR/${CONTROL}.json"
 OUT_DIR="$COSMOS3_TRANSFER_OUTPUT_ROOT/Cosmos3-Super"
@@ -833,7 +822,6 @@ World-scenario map control (`control_wsm.mp4`) + caption. Output:
 
 ```bash
 set -euo pipefail
-unset LD_LIBRARY_PATH
 CONTROL=wsm
 SPEC="$COSMOS3_SPECS_DIR/${CONTROL}.json"
 OUT_DIR="$COSMOS3_TRANSFER_OUTPUT_ROOT/Cosmos3-Super"
@@ -886,7 +874,6 @@ The framework also saves the intermediate control signals alongside the output:
 
 ```bash
 set -euo pipefail
-unset LD_LIBRARY_PATH
 SPEC="$COSMOS3_SPECS_DIR/multi_control.json"
 OUT_DIR="$COSMOS3_TRANSFER_OUTPUT_ROOT/Cosmos3-Nano"
 mkdir -p "$OUT_DIR"

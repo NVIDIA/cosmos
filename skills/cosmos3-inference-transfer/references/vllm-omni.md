@@ -53,7 +53,7 @@ support video-to-video transfer. Use `nvidia/Cosmos3-Nano-FP8` below.
 Published [Nano FP8](https://huggingface.co/nvidia/Cosmos3-Nano-FP8) and
 [Super FP8](https://huggingface.co/nvidia/Cosmos3-Super-FP8) checkpoints can be
 downloaded to a local directory. Or use an output from the
-[quantization walkthrough](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cosmos3-quantization/SKILL.md).
+[quantization walkthrough](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-quantization/SKILL.md).
 Serve that directory with the original `--served-model-name` so the request
 cells keep their existing model IDs. Do not select FP8 with `--revision` alone:
 the Cosmos3 vLLM-Omni pipeline must receive a materialized local checkpoint.

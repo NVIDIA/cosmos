@@ -5,9 +5,16 @@ and its generated media. `sample_outputs.json` records the request status and
 lists output files; a successful generation has `status: success`. The run's
 `setup_args.json` records setup options.
 
-Re-running the same request regenerates the video and overwrites matching
-files, including successful outputs. Use a fresh output directory to retain
-previous results for comparison.
+By default, repeating a request regenerates the video and replaces matching
+files. To continue an interrupted run, add `--resume` to the inference command
+with the same inputs, settings, checkpoint and output directory. Framework
+reuses successful samples only when their `sample_outputs.json` receipt
+matches the run and all listed files exist and are nonempty. It retries
+failed samples and missing outputs.
+
+If the request changed or a legacy receipt lacks `resume_key`, regenerate
+without `--resume`. Use a fresh directory for comparisons and scoring so older
+outputs cannot enter the new evaluation. Timing runs always execute.
 
 With the walkthrough's `transfer_output_size: model`, `vision.mp4` is the
 generated RGB video:

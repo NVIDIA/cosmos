@@ -162,7 +162,7 @@ Overall, the video showcases the capabilities of modern robotic technology in ha
 
 Media:
 
-[View video](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cookbooks/cosmos3/reasoner/assets/temporal_localization_1.mp4)
+[View video](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cookbooks/cosmos3/reasoner/assets/temporal_localization_1.mp4)
 
 User Prompt:
 
@@ -226,7 +226,7 @@ Model Answer:
 
 Media:
 
-[View video](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cookbooks/cosmos3/reasoner/assets/temporal_localization_2.mp4)
+[View video](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cookbooks/cosmos3/reasoner/assets/temporal_localization_2.mp4)
 
 User Prompt:
 
@@ -277,7 +277,7 @@ Model Answer:
 
 Media:
 
-[View video](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cookbooks/cosmos3/reasoner/assets/temporal_localization_2.mp4)
+[View video](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cookbooks/cosmos3/reasoner/assets/temporal_localization_2.mp4)
 
 User Prompt:
 
@@ -300,7 +300,7 @@ Model Answer:
 
 Media:
 
-[View video](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cookbooks/cosmos3/reasoner/assets/temporal_localization_2.mp4)
+[View video](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cookbooks/cosmos3/reasoner/assets/temporal_localization_2.mp4)
 
 User Prompt:
 
@@ -350,7 +350,7 @@ The robot arm places the smart charger into the cardboard box, positioning it se
 
 Media:
 
-[View video](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cookbooks/cosmos3/reasoner/assets/drive_scene_next_action.mp4)
+[View video](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cookbooks/cosmos3/reasoner/assets/drive_scene_next_action.mp4)
 
 User Prompt:
 

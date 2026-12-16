@@ -74,4 +74,4 @@ initial-scene-only prompt. Keep this policy fixed across checkpoints and save
 the exact prompt with every output.
 
 For training captions, continue with the
-[caption guide](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cosmos3-post-train-simulation-bimanual/references/caption-guide.md).
+[caption guide](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-post-train-simulation-bimanual/references/caption-guide.md).
