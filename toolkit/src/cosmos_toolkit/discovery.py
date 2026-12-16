@@ -202,7 +202,6 @@ def validate(tool: Any, name: str) -> Tool:
         "probe",
         "human",
         "json",
-        "settings_json",
         "asynchronous",
         "idempotency_key",
         "timeout",

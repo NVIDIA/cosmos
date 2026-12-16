@@ -12,9 +12,19 @@ import tempfile
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from types import UnionType
-from typing import Annotated, Any, Union, get_args, get_origin
+from typing import Annotated, Any, BinaryIO, Union, get_args, get_origin
 
-from pydantic import BaseModel, ConfigDict, Field, SecretBytes, SecretStr, ValidationError
+import httpx
+import yaml
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretBytes,
+    SecretStr,
+    TypeAdapter,
+    ValidationError,
+)
 
 from .contracts import Tool, ToolkitError
 
@@ -27,25 +37,39 @@ class PluginState(BaseModel):
     distribution: str | None = None
 
 
+class MediaConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    dir: Path | None = None
+
+
 class Config(BaseModel):
     model_config = ConfigDict(extra="forbid")
     catalog: str | None = None
     endpoints: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    media: MediaConfig = Field(default_factory=MediaConfig)
     plugins: dict[str, PluginState] = Field(default_factory=dict)
+    # What `cosmos configure` read from each server, by /v1 base URL; --help and jobs show it.
+    servers: dict[str, dict[str, Any]] = Field(default_factory=dict)
     settings: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
 
-def atomic_write(path: Path, text: str) -> None:
+@contextlib.contextmanager
+def atomic_writer(path: Path) -> Iterator[BinaryIO]:
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
     try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
-            stream.write(text)
+        with os.fdopen(descriptor, "wb") as stream:
+            yield stream
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temporary, path)
     finally:
         Path(temporary).unlink(missing_ok=True)
+
+
+def atomic_write(path: Path, text: str) -> None:
+    with atomic_writer(path) as stream:
+        stream.write(text.encode("utf-8"))
 
 
 def secret_type(annotation: Any, seen: frozenset[type] = frozenset()) -> bool:
@@ -128,6 +152,61 @@ def _env_value(annotation: Any, raw: str) -> Any:
         return raw
 
 
+def _origin(value: Any) -> str | None:
+    """A URL's scheme://host[:port] as httpx connects to it; a default port is left out."""
+    try:
+        url = httpx.URL(str(value))
+    except httpx.InvalidURL:
+        return None
+    return f"{url.scheme}://{url.netloc.decode('ascii')}" if url.scheme and url.netloc else None
+
+
+def _check_secret_origin(
+    tool: Tool, configured: dict[str, Any], overrides: dict[str, Any], settings: BaseModel
+) -> None:
+    """A secret from config.yaml goes only to the origin of the endpoint config.yaml gives it.
+
+    An endpoint from a flag or COSMOS_<TOOL>_ENDPOINT on another origin (scheme, host or port)
+    is refused, unless the call sets each such secret itself as COSMOS_<TOOL>_<FIELD>.
+    """
+    prefix = f"COSMOS_{tool.name}_".upper().replace("-", "_")
+    field = tool.Settings.model_fields.get("endpoint")
+    if field is None or ("endpoint" not in overrides and prefix + "ENDPOINT" not in os.environ):
+        return
+    secrets = [
+        name
+        for name, info in tool.Settings.model_fields.items()
+        if secret_type(info.annotation)
+        and configured.get(name) is not None
+        and name not in overrides
+        and prefix + name.upper() not in os.environ
+    ]
+    if not secrets:
+        return
+    # The file's endpoint is validated as the call's was, so one server has one spelling.
+    try:
+        bound = TypeAdapter(field.annotation).validate_python(configured.get("endpoint"))
+    except ValidationError:
+        bound = None
+    home = _origin(bound) if bound is not None else None
+    target = _origin(settings.endpoint)
+    if target is not None and target == home:
+        return
+    shown = target or "that endpoint"
+    where = (
+        f"is for {home}, not {shown}"
+        if home
+        else f"has no endpoint beside it, so it is not sent to {shown}"
+    )
+    variables = " and ".join(prefix + name.upper() for name in secrets)
+    raise ToolkitError(
+        "configuration",
+        f"The {' and '.join(secrets)} in config.yaml {where}: set {variables} for this call, "
+        "empty for none, or bind the endpoint in config.yaml",
+        3,
+    )
+
+
 class Runtime:
     def __init__(self, home: Path | None = None, catalog: str | None = None):
         self.home = home or Path(os.environ.get("COSMOS_HOME", "~/.cosmos")).expanduser()
@@ -141,15 +220,27 @@ class Runtime:
             self._jobstore = JobStore(self.home / "jobs.sqlite3")
         return self._jobstore
 
-    def snapshot_settings(self, tool: Tool, bound: BaseModel) -> dict[str, Any]:
+    def snapshot_settings(
+        self, tool: Tool, overrides: dict[str, Any], action: str = ""
+    ) -> dict[str, Any]:
+        """A job's record of a call's settings, with each secret's reference, never its value.
+
+        One read of config.yaml gives the settings and the references. A second read could find
+        the action bound to another server, and pair that server's key with this endpoint.
+        """
         from .dispatch import public
 
-        snapshot = public(bound)
+        configured = self.configured(tool, action) if tool.settings_from_config else {}
+        snapshot = public(self.settings(tool, overrides, action, configured=configured))
         for name, field in tool.Settings.model_fields.items():
             if secret_type(field.annotation):
                 variable = f"COSMOS_{tool.name}_{name}".upper().replace("-", "_")
-                source = "env" if variable in os.environ else "config"
-                snapshot[name] = {"$cosmos_secret": {"field": name, "source": source}}
+                marker: dict[str, Any] = {"field": name, "source": "env"}
+                if variable not in os.environ:
+                    marker = {"field": name, "source": "config"}
+                    if name in configured:
+                        marker["reference"] = configured[name]
+                snapshot[name] = {"$cosmos_secret": marker}
         return snapshot
 
     def restore_settings(self, tool: Tool, snapshot: dict[str, Any]) -> BaseModel:
@@ -160,21 +251,19 @@ class Runtime:
                 continue
             variable = f"COSMOS_{tool.name}_{name}".upper().replace("-", "_")
             # Jobs created before this setting was declared have no saved source.
-            source = (
-                values[name]["$cosmos_secret"]["source"]
-                if name in values
-                else ("env" if variable in os.environ else "config")
-            )
+            marker = values[name]["$cosmos_secret"] if name in values else {}
+            source = marker.get("source") or ("env" if variable in os.environ else "config")
             if source == "env":
                 if variable not in os.environ:
                     raise ToolkitError("configuration", f"Missing secret reference {variable}", 3)
                 values[name] = _env_value(field.annotation, os.environ[variable])
+            elif "reference" in marker:
+                # What the file set when the job was submitted, null included.
+                values[name] = _config_value(field.annotation, marker["reference"], read=True)
             else:
-                configured = self.config().settings.get(tool.name, {})
-                if name in configured:
-                    values[name] = _config_value(field.annotation, configured[name], read=True)
-                else:
-                    values.pop(name, None)
+                # The file set none, or the job is from before the setting was declared. The file
+                # is not read now: the action may be bound to another server since.
+                values.pop(name, None)
         try:
             return tool.Settings.model_validate(values, by_name=True, by_alias=False)
         except ValidationError as exc:
@@ -184,21 +273,60 @@ class Runtime:
 
     @property
     def config_path(self) -> Path:
-        return self.home / "config.json"
+        return self.home / "config.yaml"
 
     def config(self) -> Config:
+        # config.json is the earlier format: read while there is no config.yaml, then left as is.
+        legacy = self.home / "config.json"
+        path = legacy if legacy.exists() and not self.config_path.exists() else self.config_path
         try:
-            return Config.model_validate_json(self.config_path.read_text(encoding="utf-8"))
+            text = path.read_text(encoding="utf-8")
+            data = json.loads(text) if path == legacy else yaml.safe_load(text)
+            return Config.model_validate({} if data is None else data)
         except FileNotFoundError:
             return Config()
-        except (OSError, ValueError) as exc:
-            raise ToolkitError("configuration", f"Cannot read {self.config_path}", 3) from exc
+        except (OSError, ValueError, yaml.YAMLError) as exc:
+            raise ToolkitError("configuration", f"Cannot read {path}", 3) from exc
 
     def save(self, config: Config) -> None:
+        text = yaml.safe_dump(
+            config.model_dump(mode="json", exclude_defaults=True), sort_keys=False
+        )
         try:
-            atomic_write(self.config_path, config.model_dump_json(indent=2) + "\n")
+            atomic_write(self.config_path, text)
         except OSError as exc:
             raise ToolkitError("configuration", f"Cannot write {self.config_path}", 3) from exc
+
+    def action_settings(
+        self, tool: Tool, config: Config | None = None
+    ) -> dict[str, dict[str, Any]]:
+        """settings.<tool>.actions: the actions the file gives settings of their own."""
+        if "actions" in tool.Settings.model_fields:  # the tool's own setting
+            return {}
+        if config is None:
+            config = self.config()
+        actions = config.settings.get(tool.name, {}).get("actions") or {}
+        if not actions:
+            return {}
+        # A tool without actions runs one command, named "": it takes no action settings.
+        if not isinstance(actions, dict) or set(actions) - (set(tool.commands()) - {""}):
+            raise ToolkitError("configuration", f"Unknown actions in settings.{tool.name}", 3)
+        # An action written with nothing under it, or {}, has no settings of its own.
+        actions = {name: own for name, own in actions.items() if own not in (None, {})}
+        if not all(isinstance(own, dict) for own in actions.values()):
+            raise ToolkitError("configuration", f"Invalid settings.{tool.name}.actions", 3)
+        return actions
+
+    def configured(self, tool: Tool, action: str = "") -> dict[str, Any]:
+        """The file's settings.<tool>, with settings.<tool>.actions.<action> over them.
+
+        Both come from one read of the file.
+        """
+        config = self.config()
+        block = dict(config.settings.get(tool.name, {}))
+        if "actions" not in tool.Settings.model_fields:
+            block.pop("actions", None)
+        return block | self.action_settings(tool, config).get(action, {})
 
     @contextlib.contextmanager
     def locked(self) -> Iterator[None]:
@@ -222,10 +350,18 @@ class Runtime:
             finally:
                 fcntl.flock(stream, fcntl.LOCK_UN)
 
-    def settings(self, tool: Tool, overrides: dict[str, Any]) -> BaseModel:
-        values = (
-            dict(self.config().settings.get(tool.name, {})) if tool.settings_from_config else {}
-        )
+    def settings(
+        self,
+        tool: Tool,
+        overrides: dict[str, Any],
+        action: str = "",
+        *,
+        configured: dict[str, Any] | None = None,
+    ) -> BaseModel:
+        """Overrides over the environment over configured, the file's block (read when None)."""
+        if configured is None:
+            configured = self.configured(tool, action) if tool.settings_from_config else {}
+        values = dict(configured)
         for field in tool.Settings.model_fields:
             variable = f"COSMOS_{tool.name}_{field}".upper().replace("-", "_")
             annotation = tool.Settings.model_fields[field].annotation
@@ -241,8 +377,11 @@ class Runtime:
         if set(values) - tool.Settings.model_fields.keys():
             raise ToolkitError("configuration", f"Unknown settings for {tool.name!r}", 3)
         try:
-            return tool.Settings.model_validate(values, by_name=True, by_alias=False)
+            settings = tool.Settings.model_validate(values, by_name=True, by_alias=False)
         except ValidationError as exc:
             # ValidationError strings may contain raw credentials.
             fields = ", ".join(".".join(map(str, e["loc"])) for e in exc.errors())
             raise ToolkitError("configuration", f"Invalid settings fields: {fields}", 3) from exc
+        # Checked on the validated endpoint, the URL the call connects to.
+        _check_secret_origin(tool, configured, overrides, settings)
+        return settings

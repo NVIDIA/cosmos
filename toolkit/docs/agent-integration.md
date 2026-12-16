@@ -70,8 +70,13 @@ authentication and the advertised model ID, without following redirects or sendi
 inference. It distinguishes secret, authentication, endpoint and model blockers.
 `inference_verified: false` is intentional: metadata does not prove inference.
 
-Endpoint profiles are connection metadata in `config.json` under `endpoints.local`
+Endpoint profiles are connection metadata in `config.yaml` under `endpoints.local`
 or `endpoints.default`. They do not silently override arbitrary plugin settings.
+For the built-in `vlm` and `generate` tools, `cosmos configure --endpoint URL` reads
+the server's metadata routes and binds the functions it serves in their settings. A base
+URL takes an action bound to another server only when its model is known to run it, the
+server is a NIM, or the model bound there is known not to run it; the result lists the
+others under `skipped`. A full route URL binds only the functions that post to it.
 The onboarding agent inspects the selected model plugin's actual settings schema,
 binds the endpoint/model using that contract, runs its check/probe and executes
 the first task. No inference plugin ships in PR #409 or this change.
@@ -87,8 +92,41 @@ Readiness returns `tool`, `ready`, `versions`, `capabilities` and `blockers`.
 Each blocker identifies a code, message and next action. The plugin's `check`
 implementation owns endpoint, model, media and dependency checks; core does not
 invent these from arbitrary settings. Capability values and their provenance
-belong in the hook result; core reports no guessed model limits. Help, check and
-probe write no jobs or call traces. Check must not send inference; probe may.
+belong in the hook result; core reports no guessed model limits. A tool with
+several actions is not ready, and runs no probe, when `capabilities[action]` is
+false for every action its check covers. Help, check and probe write no jobs or
+call traces. Check must not send inference; probe may.
+
+The built-in `vlm` and `generate` checks report the status of the configured functions, with
+no discovery: they read the endpoint's `/v1/models` and nothing else. For each function they
+give its endpoint, model and backend; whether the endpoint answers, accepts the API key and
+serves the model; the model's `max_model_len` when the server gives it; and the server's name
+and version as `cosmos configure` stored them. When `config.yaml` gives generate actions
+settings of their own, as `cosmos configure` writes them, `generate --check` checks each
+configured action, lists them under `functions` and sets `capabilities[action]` to whether
+that action's binding has no blocker, its model is not known unable to run it and the call
+does not refuse its backend; actions
+with the same settings share one request. An action with neither settings of its own nor an
+endpoint set for the whole tool is not configured and is left out; any other whose settings
+do not resolve is a blocker. Otherwise the check covers one binding, as does
+`cosmos generate <action> --check`, which checks that action with its setting flags. An
+endpoint is
+blocked when its path has no `/v1` and is a server root or a prefix the server lists models
+under (calls post to it as given), does not answer, rejects or requires an API key, gives no
+model list, or does not serve the model. The `nim` backend sends no model, so its check takes
+the NIM's own. A check sends nothing to the function's route, so it cannot tell that the
+server serves that route: a chat endpoint set for `generate` passes. Blockers name the
+config file; flags and `COSMOS_<TOOL>_<FIELD>` override the file. `generate` capabilities
+come from the Cosmos3 workflows in `docs/reference/models.md`: no checkpoint edits images, the
+single-purpose text-to-image and image-to-video checkpoints run only their own action, and
+Cosmos3-Edge does not run `transfer`. `image-edit` with a Cosmos3 model is refused before the
+request, and `cosmos generate <action> --check` is not ready for an action its model is known
+not to run or whose call refuses its backend. Their jobs
+record the server `cosmos configure` stored for their endpoint, with no request: its name,
+version, the model, whether `configure` bound that model (unknown for another), `max_model_len`
+and revision, as a `server` observation, so
+each result names what it ran against. A job on an endpoint `configure` never read records
+none.
 
 ## Durable calls
 
@@ -118,8 +156,12 @@ A key identifies one intended call across processes. Repeating the key with the
 same resolved input/settings, implementation and deadline duration returns the
 existing job. A different snapshot is rejected. Keys are retained for the life of
 the database; they are global to this Cosmos home. Non-secret settings are frozen
-at submission. Typed secrets are stored as references to their original environment
-or configuration source and resolved when the runner starts.
+at submission. Typed secrets are stored as references, never values: the environment
+variable, or the reference `config.yaml` held for the call at submission, from the same read
+of the file as the call's other settings. They are resolved when the runner starts; a job
+that recorded no reference reads none from `config.yaml` later. A plugin's `ctx.vlm` client
+is the exception: it reads the `vlm` settings when the job first calls the model, not at
+submission.
 
 | Event | Durable status |
 |---|---|

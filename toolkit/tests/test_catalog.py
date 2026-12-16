@@ -198,3 +198,72 @@ def test_search_and_info_work_without_installation(index, invoke, monkeypatch):
     result = invoke("--catalog", str(file), "plugin", "info", "--name", "sample")
     assert result.exit_code == 0
     assert json.loads(result.stdout)["result"]["tools"] == {"echo": "unit_echo:Echo"}
+
+
+def test_plugin_check_reports_the_catalog_it_loads(index, invoke):
+    file, _ = index
+    for command in (["plugin", "--check"], ["plugin", "search", "--check"]):
+        result = invoke("--catalog", str(file), *command)
+        assert result.exit_code == 0, result.output
+        report = json.loads(result.stdout)["result"]
+        assert report["ready"] is True
+        assert report["catalog"] == str(file.resolve())
+        assert report["cached_at"] is None
+        assert report["plugins"] == ["sample"]
+
+
+def test_plugin_check_is_not_ready_when_the_catalog_cannot_load(tmp_path, invoke, monkeypatch):
+    client_mock(monkeypatch, lambda request: httpx.Response(404))
+    for source, message in (
+        ("https://example.com/catalog.json", "Catalog returned HTTP 404"),
+        (str(tmp_path / "missing.json"), "Cannot read the local catalog"),
+    ):
+        # Every action's check makes the tool's check, even one that reads no catalog.
+        for command in (["plugin", "--check"], ["plugin", "list", "--check"]):
+            result = invoke("--catalog", source, *command)
+            assert result.exit_code == 3, result.output
+            report = json.loads(result.stdout)["result"]
+            assert report["ready"] is False
+            assert report["catalog"] == source
+            assert [blocker["message"] for blocker in report["blockers"]] == [message]
+
+
+def test_plugin_check_names_no_source_it_refused(invoke, runtime):
+    result = invoke(
+        "--catalog", "https://user:secret@example.com/catalog.json", "plugin", "--check"
+    )
+    assert result.exit_code == 3, result.output
+    assert "secret" not in result.output
+    report = json.loads(result.stdout)["result"]
+    assert "catalog" not in report
+    assert report["blockers"][0]["code"] == "configuration"
+    # An unreadable config.yaml gets the catalog's next action, not one for plugin settings.
+    runtime.home.mkdir(parents=True, exist_ok=True)
+    runtime.config_path.write_text("[", encoding="utf-8")
+    result = invoke("plugin", "--check")
+    assert result.exit_code == 3, result.output
+    report = json.loads(result.stdout)["result"]
+    assert "catalog" not in report
+    [blocker] = report["blockers"]
+    assert blocker["message"] == f"Cannot read {runtime.config_path}"
+    assert "--catalog, COSMOS_CATALOG" in blocker["next_action"]
+
+
+def test_plugin_check_names_the_published_default_when_it_is_missing(invoke, monkeypatch):
+    # An installed wheel before the catalog is published on main.
+    published = "https://raw.githubusercontent.com/NVIDIA/cosmos/main/toolkit/catalog.json"
+    monkeypatch.setattr(catalog, "default_source", lambda: catalog.DEFAULT_URL)
+    requested: list[str] = []
+
+    def missing(request: httpx.Request) -> httpx.Response:
+        requested.append(str(request.url))
+        return httpx.Response(404)
+
+    client_mock(monkeypatch, missing)
+    result = invoke("plugin", "--check")
+    assert result.exit_code == 3, result.output
+    report = json.loads(result.stdout)["result"]
+    assert requested == [published]
+    assert report["catalog"] == published
+    assert report["blockers"][0]["code"] == "catalog"
+    assert report["blockers"][0]["message"] == "Catalog returned HTTP 404"

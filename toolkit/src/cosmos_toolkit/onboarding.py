@@ -27,8 +27,8 @@ SERVING = FRAMEWORK + "/blob/main/.agents/skills/cookbooks/cosmos3/README.md"
 HOSTS = {"codex": ".agents", "claude-code": ".claude"}
 
 
-def endpoint_check(url: str, model: str | None, api_key_env: str | None = None) -> dict[str, Any]:
-    """Metadata only: no prompt, inference, model download, secret or job record."""
+def endpoint_url(url: str) -> None:
+    """Refuse a URL that is not HTTP(S) or carries credentials, a query or a fragment."""
     parsed = urlsplit(url)
     if (
         parsed.scheme not in {"http", "https"}
@@ -43,6 +43,11 @@ def endpoint_check(url: str, model: str | None, api_key_env: str | None = None) 
         raise ToolkitError(
             "invalid_input", "Endpoint cannot contain query parameters or fragments", 2
         )
+
+
+def endpoint_check(url: str, model: str | None, api_key_env: str | None = None) -> dict[str, Any]:
+    """Metadata only: no prompt, inference, model download, secret or job record."""
+    endpoint_url(url)
     headers = {}
     if api_key_env:
         if not os.environ.get(api_key_env):

@@ -10,13 +10,16 @@ from typing import Any, Literal
 import httpx
 from pydantic import BaseModel, Field, HttpUrl, PositiveInt, SecretStr, ValidationError
 
-from . import media
+from . import endpoint_info, media
 from .backend_errors import backend_error
 from .contracts import Context, Empty, Tool, ToolkitError
+from .generate_http import openai_url
 
 
 class VlmSettings(Empty):
-    endpoint: HttpUrl
+    endpoint: HttpUrl = Field(
+        description="OpenAI-compatible base URL ending in /v1, or the full chat completions URL"
+    )
     model: str = Field(min_length=1)
     api_key: SecretStr | None = None
     backend: Literal["openai", "vllm", "cosmos_reason_nim"] = "openai"
@@ -40,6 +43,8 @@ class ChatInput(Empty):
     image: str | None = Field(None, min_length=1, description="Local image path or HTTP(S) URL")
     video: str | None = Field(None, min_length=1, description="Local video path or HTTP(S) URL")
     fps: PositiveInt | None = Field(None, description="Requested video sampling rate in frames/s")
+    max_tokens: PositiveInt | None = Field(None, description="Most tokens the answer may use")
+    seed: int | None = Field(None, description="Random seed for sampling")
     messages: list[dict[str, Any]] = Field(default_factory=list)
     tools: list[FunctionTool] = Field(default_factory=list)
 
@@ -160,6 +165,7 @@ class VlmClient:
             if not media.scheme(url):
                 blocks[index][tag]["url"] = media.resolve(url, tag.removesuffix("_url"), budget)
         body = {"model": settings.model, "messages": history}
+        body |= turn.model_dump(include={"max_tokens", "seed"}, exclude_none=True)
         if turn.tools:
             body["tools"] = [tool.model_dump(exclude_none=True) for tool in turn.tools]
         if turn.fps is not None:
@@ -171,7 +177,7 @@ class VlmClient:
                 if self._before_request is not None:
                     self._before_request()
                 response = await client.post(
-                    str(settings.endpoint),
+                    openai_url(settings.endpoint, "/chat/completions"),
                     headers=headers,
                     json=body,
                 )
@@ -228,7 +234,14 @@ class Vlm(Tool):
     Output = ChatOutput
     Settings = VlmSettings
 
+    async def check(self, ctx: Context, settings: VlmSettings) -> dict[str, Any]:
+        """The configured binding's status; server-side --fps needs vllm or cosmos_reason_nim."""
+        info = await endpoint_info.describe(settings.endpoint, settings.api_key, settings.model)
+        capabilities = {"fps": settings.backend != "openai"}
+        return endpoint_info.report(ctx, "vlm", settings, info, capabilities)
+
     async def execute(self, ctx: Context, inputs: ChatInput, settings: VlmSettings) -> ChatOutput:
+        endpoint_info.record(ctx, settings.endpoint, settings.model)
         return await ctx.vlm.chat(**inputs.model_dump(), settings=settings)
 
 

@@ -6,10 +6,12 @@ from .contracts import Tool
 
 
 def builtin_tools() -> dict[str, Tool]:
+    from .generate import GENERATE_TOOL
     from .management import PLUGIN_TOOL
     from .vlm import VLM_TOOL
 
     return {
+        GENERATE_TOOL.name: GENERATE_TOOL,
         PLUGIN_TOOL.name: PLUGIN_TOOL,
         VLM_TOOL.name: VLM_TOOL,
     }

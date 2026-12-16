@@ -17,6 +17,7 @@ from pydantic import BaseModel
 
 from . import __version__
 from .builtins import builtin_tools
+from .configure import configure_command, summary
 from .contracts import Action, Tool, ToolkitError
 from .discovery import discover, resolve
 from .dispatch import execute, secret_type
@@ -110,7 +111,6 @@ def _options(model: type[BaseModel], *, settings: bool = False) -> list[click.Op
             raise ToolkitError("plugin_contract", "Secret input fields are not CLI arguments", 3)
         if name in {
             "json",
-            "settings_json",
             "help",
             "human",
             "check",
@@ -144,8 +144,25 @@ def command(runtime: Runtime, tool: Tool, name: str, action: Action) -> click.Co
         asynchronous = values.pop("asynchronous", False)
         idempotency_key = values.pop("idempotency_key", None)
         timeout = values.pop("timeout", None)
+        raw_inputs = values.pop("json", None)
+        inputs = _mapping(raw_inputs, "--json")
+        overrides: dict[str, Any] = {}
+        if timeout is not None and "timeout" in tool.Settings.model_fields:
+            values["timeout"] = timeout
+        flags = {key: value for key, value in values.items() if value is not None}
+        if raw_inputs is not None and flags.keys() & action.Input.model_fields.keys():
+            raise ToolkitError("invalid_input", "Use --json or input flags, not both", 2)
+        for key, raw in flags.items():
+            model = action.Input if key in action.Input.model_fields else tool.Settings
+            destination = inputs if model is action.Input else overrides
+            destination[key] = (
+                _value(raw, model.model_fields[key].annotation) if isinstance(raw, str) else raw
+            )
         if checking or probing:
-            result = await check(runtime, tool, probe=probing)
+            # Per-call setting flags count, so a check matches the call it precedes.
+            result = await check(
+                runtime, tool, probe=probing, overrides=overrides, action=name or None
+            )
             if not result["ready"]:
                 emit(
                     {
@@ -159,23 +176,6 @@ def command(runtime: Runtime, tool: Tool, name: str, action: Action) -> click.Co
                 )
                 raise click.exceptions.Exit(3)
             return {"ok": True, "result": result}
-        raw_inputs = values.pop("json", None)
-        raw_settings = values.pop("settings_json", None)
-        inputs = _mapping(raw_inputs, "--json")
-        overrides = _mapping(raw_settings, "--settings-json")
-        if timeout is not None and "timeout" in tool.Settings.model_fields:
-            values["timeout"] = timeout
-        flags = {key: value for key, value in values.items() if value is not None}
-        if raw_inputs is not None and flags.keys() & action.Input.model_fields.keys():
-            raise ToolkitError("invalid_input", "Use --json or input flags, not both", 2)
-        for key, raw in flags.items():
-            model = action.Input if key in action.Input.model_fields else tool.Settings
-            destination = inputs if model is action.Input else overrides
-            if key in destination:
-                raise ToolkitError("invalid_input", f"Duplicate field {key!r}", 2)
-            destination[key] = (
-                _value(raw, model.model_fields[key].annotation) if isinstance(raw, str) else raw
-            )
         result = await execute(
             runtime,
             tool.name,
@@ -215,7 +215,6 @@ def command(runtime: Runtime, tool: Tool, name: str, action: Action) -> click.Co
                 help="Execution deadline in seconds",
             ),
             click.Option(["--json"], help="Input object as JSON; replaces input flags"),
-            click.Option(["--settings-json"], help="Non-secret settings overrides as JSON"),
             *_options(action.Input),
             *_options(tool.Settings, settings=True),
         ],
@@ -226,9 +225,9 @@ def tools() -> list[dict[str, Any]]:
     """A metadata-only capability list remains available even with broken plugin imports/config."""
     snapshot = discover()
     builtins = builtin_tools()
-    result = [
-        {"name": tool.name, "summary": tool.summary, "plugin": None} for tool in builtins.values()
-    ]
+    # Keep the management command first in both human and machine discovery.
+    names = sorted(builtins, key=lambda name: (name != "plugin", name))
+    result = [{"name": name, "summary": builtins[name].summary, "plugin": None} for name in names]
     for name in sorted({name for p in snapshot.plugins for name in p.tools} - builtins.keys()):
         owners = snapshot.owners(name)
         result.append(
@@ -248,10 +247,17 @@ class Commands(click.Group):
         return [item["name"] for item in tools()] + list(self.commands)
 
     def format_commands(self, ctx: click.Context, formatter: click.HelpFormatter) -> None:
+        runtime = ctx.ensure_object(Runtime)
+        rows = []
+        for item in tools():
+            # What cosmos configure bound for the tool: its functions, model and server.
+            bound = summary(runtime, item["name"])
+            rows.append(
+                (item["name"], item["summary"] + (f". Configured: {bound}" if bound else ""))
+            )
         with formatter.section("Tools"):
             formatter.write_dl(
-                [(item["name"], item["summary"]) for item in tools()]
-                + [(name, cmd.get_short_help_str()) for name, cmd in self.commands.items()]
+                rows + [(name, cmd.get_short_help_str()) for name, cmd in self.commands.items()]
             )
 
     def get_command(self, ctx: click.Context, cmd_name: str) -> click.Command | None:
@@ -363,6 +369,7 @@ def cli(ctx: click.Context, describe_tools: bool, catalog: str | None) -> None:
         click.echo(ctx.get_help())
 
 
+cli.add_command(configure_command())
 cli.add_command(job_commands())
 cli.add_command(setup_command())
 

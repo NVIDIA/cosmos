@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: OpenMDW-1.1
 from __future__ import annotations
 
+import asyncio
+import os
 import sys
 from pathlib import Path
 
@@ -18,6 +20,9 @@ def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("COSMOS_HOME", str(tmp_path / "home"))
     monkeypatch.delenv("COSMOS_PLUGIN_PATH", raising=False)
     monkeypatch.delenv("COSMOS_CATALOG", raising=False)
+    # A developer's own endpoint settings would override every test's.
+    for name in [n for n in os.environ if n.startswith(("COSMOS_VLM_", "COSMOS_GENERATE_"))]:
+        monkeypatch.delenv(name)
     monkeypatch.setattr(discovery.metadata, "entry_points", lambda **kwargs: [])
     old_path = list(sys.path)
     yield
@@ -25,6 +30,20 @@ def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     for name in list(sys.modules):
         if name.startswith("unit_echo"):
             del sys.modules[name]
+
+
+@pytest.fixture
+def expire_deadline(monkeypatch):
+    """Advance the running loop past the job deadline only after reaching the intended await."""
+
+    async def expire(_):
+        loop = asyncio.get_running_loop()
+        clock = loop.time
+        monkeypatch.setattr(loop, "time", lambda: clock() + 3600)
+        await asyncio.sleep(5)
+        raise AssertionError("The job deadline did not cancel the action")
+
+    return expire
 
 
 @pytest.fixture

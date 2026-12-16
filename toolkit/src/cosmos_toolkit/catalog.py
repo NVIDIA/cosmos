@@ -157,13 +157,18 @@ def fetch(url: str) -> bytes:
     raise ToolkitError("catalog", "Too many catalog redirects", 3)
 
 
-def read(runtime: Runtime) -> CatalogView:
-    source = (
+def selected(runtime: Runtime) -> str:
+    """The catalog source in effect: --catalog, COSMOS_CATALOG, configuration, then the default."""
+    return (
         runtime.catalog_override
         or os.environ.get("COSMOS_CATALOG")
         or runtime.config().catalog
         or default_source()
     )
+
+
+def read(runtime: Runtime) -> CatalogView:
+    source = selected(runtime)
     if not urlsplit(source).scheme:
         path = Path(source).expanduser().resolve()
         try:

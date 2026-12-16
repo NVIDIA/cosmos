@@ -6,6 +6,8 @@
 A small Python plugin core with one typed command interface for humans and agents.
 The `plugin` manager is itself a `Tool`: built-in and external commands share schema
 validation, settings resolution, async execution, JSON results and errors.
+The built-in `generate` command calls model endpoints through clients in the core package.
+Model deployment and workflow definitions belong in plugins or Cosmos Framework.
 
 Requires Python 3.11+ and Linux or macOS (management writes use POSIX file locks).
 The core includes single-turn VLM chat for the CLI and for registered tools.
@@ -32,6 +34,157 @@ Install into a dedicated environment: `plugin install`, `update` and `remove` ru
 uv (or pip) against the Python interpreter running `cosmos`. They can execute
 package build code, just like an ordinary Python package install. Catalog browsing
 only reads metadata; it neither installs nor imports plugin code.
+
+## Configure a server
+
+`cosmos configure --endpoint URL` reads what a server says about itself and binds the
+functions it serves in `config.yaml`. It sends no inference: it reads `/v1/models`,
+`/v1/metadata` (a NIM's `model_type`), the version (`/version`, or `/v1/version` on a NIM)
+and the routes in `/openapi.json`.
+
+```bash
+cosmos configure --endpoint http://localhost:8000/v1   # a vLLM reasoner: vlm
+cosmos configure --endpoint http://localhost:8001/v1   # vLLM-Omni: the generate actions
+cosmos --help                                          # what is configured
+cosmos generate --check
+```
+
+| Server | How configure knows it | What it binds |
+|---|---|---|
+| vLLM | models `owned_by` `vllm`, no media routes | `vlm` with backend `vllm` |
+| vLLM-Omni | models `owned_by` `vllm`, `/v1/images/*` or `/v1/videos*` routes | `text2image` with `openai.images.generations`; `image2video`, `predict` and `transfer` with `openai.video.sync` (`openai.video.async` without `/v1/videos/sync`); `image-edit` with `openai.images.edits` |
+| TensorRT-LLM | models `owned_by` `tensorrt_llm` | the same routes, with `trtllm.images.generations` for `text2image`; a server with only chat routes is `vlm` with backend `openai` |
+| NIM | `/v1/metadata` gives a `model_type` | `generator`: `text2image`, `image2video`, `predict` and `transfer` with `nim`; `reasoner`: `vlm` with `cosmos_reason_nim` |
+
+A server that lists several models needs `--model`. An API key comes from
+`--api-key-env VARIABLE` and is stored as a reference, never as its value; without it, the
+functions configure binds get `api_key: null` and send no key, although `COSMOS_<TOOL>_API_KEY`
+in the environment still sets one key for every function. Actions the model is known not to run
+are skipped: no Cosmos3 checkpoint edits images, the single-purpose text-to-image and
+image-to-video checkpoints run only their own action, and Cosmos3-Edge does not run `transfer`.
+For the rest, Cosmos3 policy checkpoints included, configure goes by the server's routes, as
+below.
+
+Each run binds the functions of one server and keeps the others, and the other settings of the
+functions it binds. It never removes a binding: a function a server no longer serves stays
+bound until `config.yaml` is edited. A route list does not say what a model runs: vLLM-Omni
+lists every media route whatever model it serves. So a base URL takes an action bound to
+another server only when its model is known to run it (a Cosmos3 checkpoint that runs it), the
+server is a NIM, or the model bound there is known not to run it; the others are listed under
+`skipped`. A full route URL binds only the functions that post to it, from any server:
+configure an image-editing deployment beside Cosmos3 with
+`--endpoint http://localhost:8002/v1/images/edits`, or a chat model on vLLM-Omni with its
+`/v1/chat/completions` URL. For a server other than a NIM, configure reads the POST routes in
+`/openapi.json`: a `/v1` base URL binds, in one run, what the table gives for those routes, less
+what the rules above skip or hold. When `/openapi.json` gives no route list, such a server is
+configured once per route, with that route's full URL; `/v1/videos/sync` binds `image2video`,
+`predict` and `transfer` at once. The table was checked against live servers: vLLM 0.21.0,
+vLLM-Omni 0.31.0, TensorRT-LLM 1.4.0rc4 and the Cosmos3 NIM 2.2.0, except the
+`openai.video.async` fallback, which none of them needed. The rule for actions bound to another
+server was checked with two vLLM-Omni servers.
+
+Calls use the configuration with no discovery. `--backend`, `--endpoint` and `--model`
+override it for one call, as `COSMOS_<TOOL>_<FIELD>` does for every call; configure's result
+names any of those set in the environment. No check compares a backend with the routes the
+server serves. An API key in `config.yaml` goes only to the origin (scheme, host and port) of
+the endpoint `config.yaml` gives the same function, an action's settings over the tool's. A
+call whose `--endpoint` or `COSMOS_<TOOL>_ENDPOINT` names another origin is refused before
+anything is sent, as is one whose function has a key in `config.yaml` and no endpoint there.
+Such a call sets its own key in `COSMOS_<TOOL>_API_KEY`, empty for none, or the server is bound
+in `config.yaml`, as `cosmos configure` does. A full route URL is posted to as given, whatever
+the backend.
+`cosmos <tool> --check` reports each configured function's status: see [Single-turn model
+chat](#single-turn-model-chat).
+
+## Generate a video
+
+Run `cosmos configure --endpoint` with the generator's URL, or set
+`COSMOS_GENERATE_ENDPOINT` to its `/v1` base URL and `COSMOS_GENERATE_MODEL` to its model ID;
+both apply to every generate action, which adds its own route. When required, use
+`COSMOS_GENERATE_API_KEY`.
+
+```bash
+cosmos generate image2video --image first.jpg --prompt "The camera moves forward." --output clip.mp4
+```
+
+For an asynchronous video endpoint, set the endpoint to its create URL (for example
+`/v1/videos`) and select `--backend openai.video.async`. The action polls and downloads
+the finished video within the job timeout. Add `--async` to return the Cosmos job ID
+immediately, then use `cosmos jobs wait JOB_ID` to retrieve the result.
+Use `cosmos jobs get JOB_ID` to inspect `poll_error` observations during or after a job.
+Repeated polling errors of the same kind are recorded once. A completed video is saved even
+if an optional sampling field has the wrong type. That field is null and listed in
+`effective.not_reported`.
+
+```bash
+cosmos generate predict --prompt "A ball rolls across a table." --output scene.mp4
+cosmos generate predict --video scene.mp4 --prompt "The ball continues rolling."
+cosmos generate transfer --video scene.mp4 --control edge --resolution 256 --prompt "Change the table to marble."
+```
+
+For edge or blur, the model derives the control from the source. For WSM, add `--control-video map.mp4` to `--control wsm`.
+
+Set `COSMOS_GENERATE_VIDEO_URL_MODE=reference` to pass HTTPS source URLs to vLLM-Omni via `video_reference`.
+Use `--video-url-mode upload` (default) for client-only URLs. Local files and WSM control clips always upload.
+The video actions upload a source image or video as `input_reference`.
+TensorRT-LLM 1.4.0rc4 logs that field as deprecated in favor of `image_reference` and `video_reference`, though it still used an uploaded `image2video` image.
+
+To edit a local or HTTPS image, configure an editing model and its full
+`/v1/images/edits` endpoint. The action defaults to the image edits protocol.
+No Cosmos3 checkpoint edits images, so the action refuses a Cosmos3 model before the request.
+
+```bash
+cosmos generate image-edit --backend openai.images.edits --endpoint "$EDIT_ENDPOINT" --model "$EDIT_MODEL" \
+  --image photo.jpg --prompt "Turn the background blue." --output edited.png
+cosmos generate image2video --backend openai.video.sync --endpoint "$VIDEO_ENDPOINT" --model "$VIDEO_MODEL" \
+  --image edited.png --prompt "The camera moves forward." --output scene.mp4
+```
+
+To generate an image from a prompt, configure the full `/v1/images/generations` endpoint.
+Select `--backend openai.images.generations` for vLLM-Omni or SGLang. TensorRT-LLM runs video
+mode on that route unless the request selects its image path, so select `trtllm.images.generations`.
+
+```bash
+cosmos generate text2image --backend openai.images.generations --endpoint "$IMAGE_ENDPOINT" \
+  --model "$IMAGE_MODEL" --prompt "A robot drapes a cloth over a chair." --size 832x480 --output robot.png
+```
+
+`--guidance-scale` and `--flow-shift` override the server's sampling defaults. TensorRT-LLM
+takes flow shift from the checkpoint: `trtllm.images.generations` rejects `--flow-shift`, and
+its video routes answer HTTP 422. Video actions also take `--extra-params`, a JSON object sent
+as the `extra_params` form field for model-specific options, for example
+`--extra-params '{"use_resolution_template": false}'`. Transfer adds its `resolution` and
+control options; entries you pass replace them, as in `{"edge": {"control_path": ...}}`.
+The nim backend rejects `--extra-params`.
+
+`--size` takes `WIDTHxHEIGHT`, or a Cosmos3 tier: `256`, `480` or `720` for 16:9, or a tier
+key such as `256_4_3` (aspects `16_9`, `1_1`, `9_16`, `4_3`, `3_4`). The OpenAI-compatible
+backends send a tier as its pixels (`256` is `320x192`); any other text is refused before
+the request.
+
+Each Generate action has its own endpoint, backend and model under
+`settings.generate.actions.<action>` in `config.yaml`, over `settings.generate` for all of
+them; `cosmos configure` writes them. Flags and `COSMOS_GENERATE_<FIELD>` override every
+action. An `api_key` there accepts `{"env": "MODEL_KEY"}` or `{"file": "/run/secrets/model-key"}`.
+
+### Native NIM generation
+
+Set `COSMOS_GENERATE_BACKEND=nim` and `COSMOS_GENERATE_ENDPOINT` to the deployed NIM's
+`/v1` base URL or its full `/v1/infer` URL. The server selects the model. For Cosmos3 Generator
+2.2.0, use `image2video`, `predict` (text or video input), or `transfer` (edge, blur or WSM).
+`text2image` saves the JPEG the NIM returns; without `--size` the NIM uses its default resolution.
+
+```bash
+cosmos generate predict --backend nim --endpoint http://localhost:8000/v1/infer \
+  --prompt "A ball rolls across a table." --num-frames 25 --size 320x192 --output roll.mp4
+```
+
+Video sizes accept the deployed Cosmos3 resolution keys or their exact pixel dimensions.
+For transfer, select the matching tier with `--resolution` (256, 480 or 720). Sources upload as
+data URLs by default. `--video-url-mode reference` passes an HTTPS source video to NIM when
+the deployment allows URL inputs. Unreported settings remain null in `effective`.
+
+[Cosmos3 Generator API](https://docs.nvidia.com/nim/cosmos/latest/api-reference.html)
 
 ## Harness skill
 
@@ -68,7 +221,7 @@ cosmos plugin list --json '{}'
 For a tool with one command, omit the action from the CLI. In JSON schema
 descriptions, its action key is the empty string. Input fields become CLI options;
 objects, arrays and numbers can be passed as JSON option values. `--json` replaces
-input flags; `--settings-json` supplies non-secret settings overrides. Field names
+input flags. Field names
 in JSON and schema descriptions are Python model field names, not aliases.
 
 Commands default to one JSON object on stdout, with a process exit code. For example,
@@ -110,9 +263,32 @@ string `code` for finer distinctions.
 
 ## Single-turn model chat
 
-Set `COSMOS_VLM_ENDPOINT` to the full chat completions URL and `COSMOS_VLM_MODEL`
-to the served model ID. An authenticated endpoint uses `COSMOS_VLM_API_KEY` or a
-secret reference in `settings.vlm.api_key` in `config.json`.
+Run `cosmos configure --endpoint` with the server's URL, or set `COSMOS_VLM_ENDPOINT` to
+the full chat completions URL and `COSMOS_VLM_MODEL` to the served model ID. An
+authenticated endpoint uses `COSMOS_VLM_API_KEY`, or a secret reference in
+`settings.vlm.api_key` in `config.yaml` with the endpoint beside it in `settings.vlm.endpoint`.
+
+`cosmos vlm --check` and `cosmos generate --check` report the status of the configured
+functions, with no inference and no discovery: the endpoint, model and backend, and from the
+endpoint's `/v1/models` whether it answers, accepts the API key and serves the model, and the
+model's context limit (`max_model_len`) when the server gives it. The server's name and version
+are the ones `cosmos configure` stored. When `config.yaml` gives generate actions settings of
+their own, as configure writes them, `generate --check` checks each configured action and lists
+it under `functions`. An action with neither settings of its own nor an endpoint set for the
+whole tool is not configured and left out; any other whose settings do not resolve is a
+blocker. `capabilities[action]` is false when the action's binding has a blocker, its model
+is known not to run it, or the call refuses its backend. `cosmos generate <action> --check`
+checks that action, with its setting flags, and is not ready when its model is known not to
+run it or the call refuses its backend. `cosmos generate --check` is not ready when
+`capabilities[action]` is false for every action it checks. An endpoint path without `/v1` is a
+blocker when it is a server root, or a prefix the server lists models under, since calls post
+to it as given. A check sends nothing to the function's route, so it cannot tell that the
+server serves that route, and only `/v1/models` is asked whether it takes the key, with the
+endpoint's query parameters as calls send them, which the URLs it reports leave out. Each `vlm`
+and `generate` job records the server `cosmos configure` stored for its endpoint, with no
+request: its name, version, model, whether configure bound that model, `max_model_len` and
+revision, as a `server` observation (`cosmos jobs get JOB_ID`). A job on an endpoint configure
+never read records none.
 
 ```bash
 cosmos vlm --prompt "Describe a Newton’s cradle."
@@ -140,9 +316,18 @@ cosmos vlm --backend vllm --fps 4 --video assets/demos/mp4/physics_newton_cradle
 
 The `openai` profile uses the endpoint's default sampling rate. The `vllm` and
 `cosmos_reason_nim` profiles send explicit `--fps` as `media_io_kwargs.video.fps`.
+On TensorRT-LLM, configure binds a reasoner with `openai`, which refuses `--fps`. With
+`--backend vllm --fps 2`, TensorRT-LLM 1.4.0rc4 accepted `media_io_kwargs.video.fps` and
+answered; whether it sampled at 2 fps was not checked.
 `requested_fps` records the request. Actual frame count, FPS and timestamps come
 from the backend's `effective` object. Omitted values are null and named in
-`effective.not_reported`.
+`effective.not_reported`. In live tests with both local and HTTPS video, neither vLLM nor
+Cosmos Reasoner NIM returned these observations. On those deployments, `effective.frame_count`,
+`effective.fps`, and `effective.timestamps` were all `null`.
+
+`--max-tokens` caps the answer length. `--seed` fixes the sampling seed on backends that
+honor it, such as vLLM. Without it, the same request can return a different answer; with it,
+answers can still differ when the server batches concurrent requests.
 
 Pass OpenAI function definitions with `--tools` on every turn that can request tools. Tool-only replies return `answer: null` and calls with an ID, name and JSON arguments.
 Append the assistant turn and matching tool results to `--messages`; repeat the backend and sampling flags.
@@ -277,6 +462,14 @@ a transport failure can use the saved copy, reported as `cached_at`. HTTP errors
 and invalid indexes are errors rather than silently using an old index. Cache
 entries are specific to the source URL; redirects are checked before following.
 
+`cosmos plugin --check` loads the selected catalog the same way and reports its source as
+`catalog`, with `cached_at` and the plugin names. It is not ready when the catalog cannot be
+loaded, for example before the published copy exists; the blocker gives the error, and
+`catalog` names the source that failed to load. A source refused as neither a path nor an
+HTTPS URL is not repeated, since it can carry credentials. Each plugin action's `--check`
+makes the same check, including the actions that read no catalog, such as `list`, and
+`update`, which reads `--catalog` or else the catalog its plugin was installed from.
+
 For remote installation, the catalog names a Git repository and revision. The
 installer fetches that revision, resolves it to an immutable commit, and checks
 the plugin's manifest digest and metadata against the catalog. It then installs
@@ -369,26 +562,53 @@ after changing installed code; in-process hot reload is not supported.
 
 ## Settings and state
 
-State lives under `~/.cosmos` (override with `COSMOS_HOME`). `config.json` contains:
+State lives under `~/.cosmos` (override with `COSMOS_HOME`). `config.yaml` contains:
 
-```json
-{
-  "catalog": "/path/to/cosmos/toolkit/catalog.json",
-  "plugins": {"guide": {"disabled": false}},
-  "settings": {}
-}
+```yaml
+catalog: /path/to/cosmos/toolkit/catalog.json
+plugins:
+  guide:
+    disabled: false
+settings:
+  vlm:
+    endpoint: http://localhost:8000/v1
+    model: nvidia/Cosmos3-Nano
+    api_key: {env: MODEL_KEY}
+    backend: vllm
+  generate:
+    actions:
+      text2image:
+        endpoint: http://localhost:8001/v1
+        model: nvidia/Cosmos3-Nano
+        api_key: null
+        backend: openai.images.generations
+servers:
+  http://localhost:8000/v1:
+    name: vllm
+    version: 0.21.0
+    model_type: null
+    models:
+      nvidia/Cosmos3-Nano: {max_model_len: 262144, revision: null}
 ```
+
+`settings.<tool>` holds a tool's settings, and `settings.<tool>.actions.<action>` one action's
+settings over them. `servers` holds what `cosmos configure` read from each server, by its
+`/v1` base URL; `--help`, `--check` and job records show it. A `config.json` from an earlier
+version is read while there is no `config.yaml`; the next write creates `config.yaml`, and
+`config.json` is then left as it was and no longer read.
 
 Settings precedence is invocation overrides > `COSMOS_<TOOL>_<FIELD>` >
 configuration > Pydantic defaults. Declare settings using `Tool.Settings`.
 Names use lowercase letters, digits and hyphens; environment names replace
 hyphens with underscores. Input/settings field names must not overlap; `json`,
-`settings_json`, `human`, `help`, `check`, `probe`, `asynchronous`, `idempotency_key`
+`human`, `help`, `check`, `probe`, `asynchronous`, `idempotency_key`
 and `timeout` are reserved by the CLI. Mark credentials as Pydantic
-`SecretStr`/`SecretBytes`. Secret settings have no CLI flags and cannot be passed
-through JSON overrides. In config.json use a reference such as `{"env":"MODEL_KEY"}`
-or `{"file":"/run/secrets/model-key"}`. A literal credential exits with status 3. Typed secrets in
-outputs are redacted, but plugin authors must not embed credentials in plain
+`SecretStr`/`SecretBytes`. Secret settings have no CLI flags.
+In config.yaml use a reference such as `{"env":"MODEL_KEY"}`
+or `{"file":"/run/secrets/model-key"}`. A literal credential exits with status 3. A call whose
+flag or `COSMOS_<TOOL>_ENDPOINT` moves the `endpoint` setting to another origin is refused while
+`config.yaml` holds a secret for it; a URL setting under another name has no such check.
+Typed secrets in outputs are redacted, but plugin authors must not embed credentials in plain
 strings or their own stderr diagnostics.
 
 ## Development checks
