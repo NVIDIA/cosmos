@@ -12,10 +12,11 @@ from importlib.metadata import requires, version
 from io import BytesIO
 from pathlib import Path
 
+import cosmos_action
 import httpx
 import pytest
 from click.testing import CliRunner
-from cosmos_action import chain
+from cosmos_action import chain, verification
 from cosmos_action.trajectory import DOMAINS, ActionLayout, DomainConfig
 from packaging.requirements import Requirement
 from PIL import Image
@@ -522,7 +523,11 @@ def test_real_chain_and_short_output(tmp_path, server):
     assert len(server) == 2 and target.read_bytes() == b"previous"
     server.clear()
     server.videos = [good, good]
-    predict("--chain", "--output", str(target), domain="bridge_orig_lerobot")
+    result = predict("--chain", "--output", str(target), domain="bridge_orig_lerobot")["result"]
+    if run("action", "--check")["result"]["capabilities"]["video_validation"]:
+        assert result["observed"] == {"frames": 29, "fps": 5, "resolution": "64x64"}
+        assert [c["observed"]["frames"] for c in result["chunks"]] == [17, 17]
+        assert any("requested 224x224" in w for w in result["warnings"])
     stream = json.loads(
         subprocess.check_output(
             [
@@ -539,3 +544,76 @@ def test_real_chain_and_short_output(tmp_path, server):
         )
     )["streams"][0]
     assert stream["nb_read_frames"] == "29" and stream["avg_frame_rate"] == "5/1"
+
+
+def test_no_probe_keeps_backend_report(server, monkeypatch):
+    monkeypatch.setattr(cosmos_action, "video_probe", lambda ctx: None)
+    assert not run("action", "--check")["result"]["capabilities"]["video_validation"]
+    result = predict()["result"]
+    assert result["observed"] is None and result["warnings"] == []
+    assert result["effective"]["frames"] == 17
+    assert "resolution" in result["effective"]["not_reported"]
+
+
+def test_mismatched_output_is_retained(server, monkeypatch):
+    async def measure(ctx, probe, path):
+        assert path.read_bytes() == VIDEO
+        return verification.Observed(frames=16, fps=5, resolution="224x208")
+
+    monkeypatch.setattr(cosmos_action, "video_probe", lambda ctx: object())
+    monkeypatch.setattr(verification, "measure", measure)
+    result = predict("--output", "movie.mp4")["result"]
+    assert result["effective"]["frames"] == 17 and result["effective"]["resolution"] is None
+    assert result["observed"] == {"frames": 16, "fps": 5, "resolution": "224x208"}
+    assert any("reported 17" in w for w in result["warnings"])
+    assert any("requested 20" in w for w in result["warnings"])
+    assert any("requested 224x224" in w for w in result["warnings"])
+    assert Path("movie.mp4").read_bytes() == VIDEO
+
+
+def test_optional_probe_failure_never_retries(server, monkeypatch):
+    async def fail(*args):
+        raise RuntimeError("fixture-secret")
+
+    monkeypatch.setattr(cosmos_action, "video_probe", lambda ctx: object())
+    monkeypatch.setattr(verification, "measure", fail)
+    result = predict()["result"]
+    assert result["observed"] is None and result["warnings"]
+    assert Path(result["path"]).read_bytes() == VIDEO
+    assert "fixture-secret" not in json.dumps(result)
+    assert sum(r.method == "POST" for r in server) == 1
+
+
+def test_video_plugin_disabled_or_unrelated(server, monkeypatch):
+    from types import SimpleNamespace
+
+    original = discovery.discover
+
+    def with_video():
+        snapshot = original()
+        snapshot.plugins = [p for p in snapshot.plugins if p.name != "video"]
+        snapshot.plugins.append(
+            discovery.Plugin(
+                name="video",
+                distribution="cosmos-video",
+                tools={"video": "cosmos_video:Video"},
+                manifest=discovery.Manifest(
+                    name="video",
+                    summary="Video",
+                    distribution="cosmos-video",
+                    tools={"video": "cosmos_video:Video"},
+                ),
+            )
+        )
+        return snapshot
+
+    monkeypatch.setattr(discovery, "discover", with_video)
+    monkeypatch.setattr(verification.shutil, "which", lambda name: name)
+    runtime = SimpleNamespace(
+        config=lambda: SimpleNamespace(plugins={"video": SimpleNamespace(disabled=True)})
+    )
+    assert verification.video_probe(SimpleNamespace(runtime=runtime)) is None
+    other = with_video()
+    other.owners("video")[0].manifest.distribution = "unrelated"
+    monkeypatch.setattr(discovery, "discover", lambda: other)
+    assert verification.video_probe(SimpleNamespace(runtime=runtime)) is None
