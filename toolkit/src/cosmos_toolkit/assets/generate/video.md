@@ -23,13 +23,13 @@ options; backend support differs. Do not inherit a notebook's fixed sampler
 settings or assume the server honored a requested size or frame count.
 
 For optional settings recipes, use
-`cosmos generate discover --action ACTION --deployment` (replace `ACTION` with
+`cosmos generate guide --action ACTION --deployment` (replace `ACTION` with
 `predict` or `image2video`). It resolves saved deployments/configuration offline,
 without live requests. Inspect `model_backend` profile summaries and
 deployments/matching details, then retrieve a matching `profile.*` ID using
-`cosmos generate discover --id ID`. Read `deployment-profiles` for coverage,
+`cosmos generate guide --id ID`. Read `deployment-profiles` for coverage,
 provenance and omissions. Profiles are static opt-in input fragments, not
-runtime defaults or compatibility proof. Plain `discover --action ACTION`
+runtime defaults or compatibility proof. Plain `guide --action ACTION`
 still needs no configuration.
 
 Edge has separate vLLM-Omni profiles: `profile.vllm-omni.edge.text2video` for

@@ -135,7 +135,7 @@ def _options(model: type[BaseModel], *, settings: bool = False) -> list[click.Op
     return options
 
 
-def discovery_command(runtime: Runtime, tool: Tool) -> click.Command:
+def guide_command(runtime: Runtime, tool: Tool) -> click.Command:
     def callback(
         action: str | None, resource_id: str | None, output_dir: Path | None, deployment: bool
     ) -> None:
@@ -154,7 +154,7 @@ def discovery_command(runtime: Runtime, tool: Tool) -> click.Command:
         )
 
     return click.Command(
-        "discover",
+        "guide",
         help="Progressively explore guidance, prompt templates and sample assets; no inference.",
         callback=callback,
         params=[
@@ -236,7 +236,7 @@ def command(runtime: Runtime, tool: Tool, name: str, action: Action) -> click.Co
         name,
         callback=callback,
         help=action.summary or tool.summary,
-        epilog=f"Guidance and examples: cosmos {tool.name} discover"
+        epilog=f"Guidance and examples: cosmos {tool.name} guide"
         + (f" --action {name}" if name else "")
         + (f"\n\n{tool.help_epilog.strip()}" if tool.help_epilog else ""),
         params=[
@@ -305,6 +305,32 @@ def tools() -> list[dict[str, Any]]:
     return result
 
 
+class ToolCommands(click.Group):
+    """Route omitted command names before parsing command-specific options."""
+
+    def __init__(self, *args: Any, default_command: str, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.default_command = default_command
+        if default_command in self.commands:
+            self.subcommand_metavar = "[COMMAND] [ARGS]..."
+
+    def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
+        args = list(args)
+        index = 0
+        while index < len(args) and args[index] == "--human":
+            index += 1
+        if index == len(args) or (args[index].startswith("-") and args[index] != "--help"):
+            if self.default_command not in self.commands:
+                raise ToolkitError(
+                    "invalid_input",
+                    f"Tool {self.name!r} has no default {self.default_command!r} command; "
+                    "choose a command with --help.",
+                    2,
+                )
+            args.insert(index, self.default_command)
+        return super().parse_args(ctx, args)
+
+
 class Commands(click.Group):
     def list_commands(self, ctx: click.Context) -> list[str]:
         return [item["name"] for item in tools()] + list(self.commands)
@@ -333,15 +359,23 @@ class Commands(click.Group):
             return None
         tool = resolve(runtime, cmd_name)
         actions = tool.commands()
-        return click.Group(
+        default_hint = (
+            f"Command may be omitted (defaults to {tool.default_command!r}). "
+            f"Default options: cosmos {tool.name} {tool.default_command} --help. "
+            if tool.default_command in actions
+            else ""
+        )
+        return ToolCommands(
             tool.name,
             help=tool.summary,
-            epilog=f"Guidance and examples: cosmos {tool.name} discover"
+            epilog=default_hint
+            + f"Guidance and examples: cosmos {tool.name} guide"
             + (f"\n\n{tool.help_epilog.strip()}" if tool.help_epilog else ""),
+            default_command=tool.default_command,
             params=[human_option()],
             commands={
                 **{name: command(runtime, tool, name, action) for name, action in actions.items()},
-                "discover": discovery_command(runtime, tool),
+                "guide": guide_command(runtime, tool),
                 "check": readiness_command(runtime, tool, probe=False),
                 "probe": readiness_command(runtime, tool, probe=True),
             },

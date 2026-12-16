@@ -117,10 +117,11 @@ class Action:
 
 
 class Tool:
-    """Declare one named command, or named actions sharing Settings.
+    """Declare default execution, or named actions sharing Settings.
 
     Classes and instances can be registered. Constructors must accept no arguments.
     ``settings_from_config=False`` keeps recovery commands independent of tool settings.
+    Omitted CLI/Python commands resolve to ``default_command`` (normally ``execute``).
     """
 
     api_version: ClassVar[int] = API_VERSION
@@ -130,7 +131,7 @@ class Tool:
     Settings: ClassVar[type[BaseModel]] = Empty
     Input: ClassVar[type[BaseModel]] = Empty
     Output: ClassVar[type[BaseModel]] = Empty
-    default_command: ClassVar[str] = "run"
+    default_command: ClassVar[str] = "execute"
     actions: ClassVar[Mapping[str, Action]] = {}
     resources: ClassVar[Mapping[str, Resource]] = {}
     settings_from_config: ClassVar[bool] = True
@@ -154,5 +155,5 @@ class Tool:
         return {self.default_command: Action(self.Input, self.Output, self.execute, self.summary)}
 
     def action_name(self, name: str) -> str:
-        """Resolve legacy actionless Python calls and retained single-command jobs."""
-        return self.default_command if not name and not self.actions else name
+        """Resolve omitted commands for Python calls and retained actionless jobs."""
+        return name or self.default_command

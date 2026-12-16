@@ -57,7 +57,7 @@ def test_edge_profiles_match_each_action_offline_without_applying_settings(
     monkeypatch.setattr(httpx.Client, "request", forbidden)
     monkeypatch.setattr(httpx.AsyncClient, "request", forbidden)
     for action, expected in (("predict", T2V), ("image2video", I2V)):
-        response = invoke("generate", "discover", "--action", action, "--deployment")
+        response = invoke("generate", "guide", "--action", action, "--deployment")
         assert response.exit_code == 0, response.output
         section = json.loads(response.stdout)["result"]["model_backend"]
         match = section["deployments"][0]["profile_match"]

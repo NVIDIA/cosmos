@@ -11,16 +11,16 @@ does not identify the engine or establish model support.
 
 ## Select, inspect, then adapt
 
-1. `cosmos generate discover --action image2video` browses the ordinary offline
+1. `cosmos generate guide --action image2video` browses the ordinary offline
    resource index without requiring configuration.
 2. Optionally use
-   `cosmos generate discover --action image2video --deployment` to resolve saved
+   `cosmos generate guide --action image2video --deployment` to resolve saved
    deployment/configuration metadata **offline**, without endpoint discovery,
    health checks or inference. Inspect `model_backend`, its profile summaries,
    and the deployments/matching information. Missing saved metadata or an
    unmatched alias is not evidence that the model cannot run.
 3. Retrieve an ID returned by that index, for example
-   `cosmos generate discover --id profile.vllm-omni.edge.image2video`.
+   `cosmos generate guide --id profile.vllm-omni.edge.image2video`.
    Read `resource.content`, especially its sources and caveats.
 4. Treat `recommended_inputs` as an optional starting fragment for the toolkit
    action input, not as a complete request. Supply the action's `required_inputs`

@@ -49,7 +49,7 @@ not universal defaults; text-to-image has a separate input contract.
 
 Do not port an example scene's embedded resolution or duration into execution
 settings. For optional, explicitly qualified settings, use
-`cosmos generate discover --action ACTION --deployment` to resolve saved
+`cosmos generate guide --action ACTION --deployment` to resolve saved
 deployment/configuration metadata offline (no live requests), inspect the
 `model_backend` profile summaries and deployments/matching details, and retrieve
 one matching profile with `--id ID`. `deployment-profiles` documents coverage and

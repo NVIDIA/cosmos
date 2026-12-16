@@ -27,10 +27,10 @@ def result(response):
 def test_guide_startup_and_schema(guide_plugin, invoke):
     metadata = result(invoke("--describe"))
     assert any(tool["name"] == "guide" for tool in metadata["tools"])
-    guide = result(invoke("guide", "run"))
+    guide = result(invoke("guide", "execute"))
     assert guide["topic"] == "overview"
     schema = result(invoke("plugin", "schema", "--tool", "guide"))
-    topics = schema["actions"]["run"]["input_schema"]["properties"]["topic"]["enum"]
+    topics = schema["actions"]["execute"]["input_schema"]["properties"]["topic"]["enum"]
     assert set(topics) == set(guide["topics"])
 
 
@@ -38,37 +38,37 @@ def test_guide_startup_and_schema(guide_plugin, invoke):
     "topic", ["overview", "harness", "recipes", "models", "plugins", "troubleshooting"]
 )
 def test_guide_topics_and_invocation_protocol(guide_plugin, invoke, topic):
-    direct = result(invoke("guide", "run", "--topic", topic))
-    structured = result(invoke("guide", "run", "--json", json.dumps({"topic": topic})))
+    direct = result(invoke("guide", "execute", "--topic", topic))
+    structured = result(invoke("guide", "execute", "--json", json.dumps({"topic": topic})))
     assert structured == direct
     assert direct["steps"]
     assert direct["title"] == direct["topics"][topic]
 
 
 def test_troubleshooting_exit_codes(guide_plugin, invoke):
-    steps = result(invoke("guide", "run", "--topic", "troubleshooting"))["steps"]
+    steps = result(invoke("guide", "execute", "--topic", "troubleshooting"))["steps"]
     assert "3 configuration/contract/conflict/invalid catalog" in steps[0]
     assert all(label in steps[0] for label in ("6 backend_error", "7 capacity", "9 timeout"))
 
 
 def test_guide_examples_are_executable(guide_plugin, invoke):
     # These examples only inspect local state or the local catalog; no installation/network.
-    for topic in result(invoke("guide", "run"))["topics"]:
-        guide = result(invoke("guide", "run", "--topic", topic))
+    for topic in result(invoke("guide", "execute"))["topics"]:
+        guide = result(invoke("guide", "execute", "--topic", topic))
         for command in guide["commands"]:
             assert command["argv"][0] == "cosmos"
             result(invoke(*command["argv"][1:]))
 
 
 def test_guide_rejects_unknown_topic(guide_plugin, invoke):
-    response = invoke("guide", "run", "--topic", "imaginary")
+    response = invoke("guide", "execute", "--topic", "imaginary")
     assert response.exit_code == 2
     assert json.loads(response.stdout)["error"]["code"] == "invalid_input"
 
 
 def test_human_guide_preserves_guidance_and_nested_lists(guide_plugin, invoke):
-    guide = result(invoke("guide", "run", "--topic", "harness"))
-    response = invoke("guide", "run", "--human", "--json", '{"topic":"harness"}')
+    guide = result(invoke("guide", "execute", "--topic", "harness"))
+    response = invoke("guide", "execute", "--human", "--json", '{"topic":"harness"}')
     assert response.exit_code == 0, response.output
     assert f"title: {guide['title']}" in response.stdout
     for step in guide["steps"]:
@@ -79,8 +79,8 @@ def test_human_guide_preserves_guidance_and_nested_lists(guide_plugin, invoke):
 
 def test_guide_respects_plugin_disable(guide_plugin, invoke):
     result(invoke("plugin", "disable", "--name", "guide"))
-    response = invoke("guide", "run")
+    response = invoke("guide", "execute")
     assert response.exit_code == 3
     assert json.loads(response.stdout)["error"]["code"] == "disabled"
     result(invoke("plugin", "enable", "--name", "guide"))
-    assert result(invoke("guide", "run"))["topic"] == "overview"
+    assert result(invoke("guide", "execute"))["topic"] == "overview"

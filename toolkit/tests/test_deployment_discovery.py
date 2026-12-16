@@ -143,7 +143,7 @@ def test_saved_binding_match_never_reads_credentials_network_jobs_or_assets(
     monkeypatch.setattr(Runtime, "jobstore", property(forbidden))
     monkeypatch.setattr(httpx.Client, "request", forbidden)
     monkeypatch.setattr(httpx.AsyncClient, "request", forbidden)
-    response = invoke("generate", "discover", "--action", "image2video", "--deployment")
+    response = invoke("generate", "guide", "--action", "image2video", "--deployment")
     assert response.exit_code == 0, response.output
     result = json.loads(response.stdout)["result"]
     section = result["model_backend"]
@@ -201,11 +201,11 @@ def test_missing_openai_model_is_not_inferred_from_an_old_server_listing(runtime
 def test_invalid_identity_and_url_secrets_are_not_echoed(runtime, invoke):
     endpoint = "http://user:password@localhost:8001/v1?token=private#secret"
     save_binding(runtime, endpoint=endpoint)
-    response = invoke("generate", "discover", "--action", "image2video", "--deployment")
+    response = invoke("generate", "guide", "--action", "image2video", "--deployment")
     assert response.exit_code == 0, response.output
     assert all(value not in response.stdout for value in ("password", "private", "#secret"))
     save_binding(runtime, endpoint="invalid-endpoint-with-secret")
-    response = invoke("generate", "discover", "--action", "image2video", "--deployment")
+    response = invoke("generate", "guide", "--action", "image2video", "--deployment")
     assert response.exit_code == 0, response.output
     assert "invalid-endpoint-with-secret" not in response.stdout
     deployment = json.loads(response.stdout)["result"]["model_backend"]["deployments"][0]
@@ -216,13 +216,13 @@ def test_invalid_identity_and_url_secrets_are_not_echoed(runtime, invoke):
 def test_unconfigured_discovery_and_invalid_config_do_not_break_offline_catalog(runtime, invoke):
     runtime.home.mkdir()
     runtime.config_path.write_text("settings: [invalid")
-    response = invoke("generate", "discover")
+    response = invoke("generate", "guide")
     assert response.exit_code == 0, response.output
     result = json.loads(response.stdout)["result"]
     assert result["model_backend"]["profiles"]
     assert result["model_backend"]["deployments"] == []
     assert all("content" not in entry for entry in result["model_backend"]["profiles"])
-    assert invoke("generate", "discover", "--deployment").exit_code == 3
+    assert invoke("generate", "guide", "--deployment").exit_code == 3
 
 
 def test_profile_retrieval_and_export_remain_config_independent(runtime, tmp_path):

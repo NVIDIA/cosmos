@@ -35,22 +35,24 @@ def wait_terminal(store, job_id):
 
 
 def test_idempotency_and_snapshot(disk, runtime, invoke, monkeypatch):
-    one = payload(invoke("echo", "run", "--text", "x", "--idempotency-key", "same"))
-    two = payload(invoke("echo", "run", "--text", "x", "--idempotency-key", "same"))
+    one = payload(invoke("echo", "execute", "--text", "x", "--idempotency-key", "same"))
+    two = payload(invoke("echo", "execute", "--text", "x", "--idempotency-key", "same"))
     assert one["job"]["job_id"] == two["job"]["job_id"]
     assert one["result"] == two["result"] == {"text": "x"}
     assert len(runtime.jobstore.list()) == 1
-    assert invoke("echo", "run", "--text", "changed", "--idempotency-key", "same").exit_code == 2
+    assert (
+        invoke("echo", "execute", "--text", "changed", "--idempotency-key", "same").exit_code == 2
+    )
     monkeypatch.setenv("COSMOS_ECHO_PREFIX", "new:")
-    assert invoke("echo", "run", "--text", "x", "--idempotency-key", "same").exit_code == 2
+    assert invoke("echo", "execute", "--text", "x", "--idempotency-key", "same").exit_code == 2
     assert runtime.jobstore.list()[0].input["settings"] == {"prefix": ""}
 
 
 def test_rejected_calls_and_readiness_create_no_jobs(disk, runtime, invoke):
-    assert invoke("echo", "run", "--count", "bad").exit_code == 2
-    assert invoke("echo", "run", "--help").exit_code == 0
-    assert payload(invoke("echo", "run", "--check"))["result"]["ready"]
-    response = invoke("echo", "run", "--probe")
+    assert invoke("echo", "execute", "--count", "bad").exit_code == 2
+    assert invoke("echo", "execute", "--help").exit_code == 0
+    assert payload(invoke("echo", "execute", "--check"))["result"]["ready"]
+    response = invoke("echo", "execute", "--probe")
     assert response.exit_code == 3
     assert json.loads(response.stdout)["result"]["blockers"][0]["code"] == "probe_unavailable"
     assert not (runtime.home / "jobs.sqlite3").exists()
@@ -134,7 +136,7 @@ def make_slow(disk, *, remote=False, confirmed=False):
 )
 def test_detached_cancel_is_honest(disk, runtime, invoke, remote, confirmed, status):
     make_slow(disk, remote=remote, confirmed=confirmed)
-    record = payload(invoke("echo", "run", "--text", "slow", "--async"))["job"]
+    record = payload(invoke("echo", "execute", "--text", "slow", "--async"))["job"]
     assert record["status"] == "running"
     job_id = record["job_id"]
     deadline = time.monotonic() + 5
@@ -153,7 +155,7 @@ def test_detached_cancel_is_honest(disk, runtime, invoke, remote, confirmed, sta
 
 def test_killed_runner_is_unknown_and_keeps_backend_id(disk, runtime, invoke):
     make_slow(disk, remote=True)
-    job = payload(invoke("echo", "run", "--text", "slow", "--async"))["job"]
+    job = payload(invoke("echo", "execute", "--text", "slow", "--async"))["job"]
     deadline = time.monotonic() + 5
     while not runtime.jobstore.dispatched(runtime.jobstore.get(job["job_id"])):
         assert time.monotonic() < deadline
@@ -176,7 +178,7 @@ def test_async_survives_submitter_exit_and_uses_frozen_settings(disk, runtime, m
     (disk / "__init__.py").write_text(code)
     monkeypatch.setenv("COSMOS_ECHO_PREFIX", "original:")
     result = subprocess.run(
-        [sys.executable, "-m", "cosmos_toolkit", "echo", "run", "--text", "x", "--async"],
+        [sys.executable, "-m", "cosmos_toolkit", "echo", "execute", "--text", "x", "--async"],
         text=True,
         capture_output=True,
         check=True,
@@ -201,7 +203,7 @@ def test_execution_timeout_differs_from_wait(
 
     monkeypatch.setattr(asyncio, "sleep", wait)
     make_slow(disk, remote=remote)
-    response = invoke("echo", "run", "--text", "x", "--timeout", "60")
+    response = invoke("echo", "execute", "--text", "x", "--timeout", "60")
     assert response.exit_code == 9
     job = runtime.jobstore.list()[0]
     assert job.status == status
@@ -210,7 +212,7 @@ def test_execution_timeout_differs_from_wait(
 
 def test_trace_has_metadata_only_and_exporter_failure_isolated(disk, runtime, invoke, monkeypatch):
     monkeypatch.setenv("COSMOS_RELAY_CONFIG", "/missing/relay-config.toml")
-    record = payload(invoke("echo", "run", "--text", "private-prompt"))["job"]
+    record = payload(invoke("echo", "execute", "--text", "private-prompt"))["job"]
     text = (runtime.home / "traces" / (record["job_id"] + ".jsonl")).read_text()
     assert "private-prompt" not in text
     events = [json.loads(line) for line in text.splitlines()]
@@ -236,7 +238,7 @@ def test_cancel_other_host_never_signals(runtime, monkeypatch):
 
 
 def test_resume_atomic_rejected_and_missing_job(disk, invoke):
-    job = payload(invoke("echo", "run", "--text", "x"))["job"]
+    job = payload(invoke("echo", "execute", "--text", "x"))["job"]
     assert invoke("jobs", "resume", job["job_id"]).exit_code == 2
     assert invoke("jobs", "get", "missing").exit_code == 5
 
@@ -252,7 +254,7 @@ def test_nested_calls_share_trace_and_parent(disk, runtime):
     path.write_text(code)
     asyncio.run(execute(runtime, "echo", inputs={"text": "x"}))
     jobs = runtime.jobstore.list()
-    parent = next(j for j in jobs if j.type == "echo.run")
+    parent = next(j for j in jobs if j.type == "echo.execute")
     child = next(j for j in jobs if j.type == "plugin.list")
     assert child.parent_id == parent.job_id
     assert child.trace_id == parent.trace_id
@@ -277,12 +279,12 @@ class Echo(Tool):
     name = "echo"
     summary = "Resumable example"
     help_epilog = "Resume interrupted jobs with cosmos jobs resume."
-    actions = {"run": Action(Input, Output, run, resume=resume)}
+    actions = {"execute": Action(Input, Output, run, resume=resume)}
 """)
 
 
 def test_named_action_help_shows_tool_epilog_without_creating_jobs(resumable_echo, runtime, invoke):
-    for args in (("echo", "--help"), ("echo", "run", "--help")):
+    for args in (("echo", "--help"), ("echo", "execute", "--help")):
         result = invoke(*args)
         assert result.exit_code == 0, result.output
         assert "Resume interrupted jobs with cosmos jobs resume." in result.output
@@ -292,7 +294,7 @@ def test_named_action_help_shows_tool_epilog_without_creating_jobs(resumable_ech
 def test_explicit_resume_continues_same_job_and_retains_observations(
     resumable_echo, runtime, invoke
 ):
-    response = invoke("echo", "run", "--text", "x")
+    response = invoke("echo", "execute", "--text", "x")
     assert response.exit_code == 1
     job_id = json.loads(response.stdout)["job"]["job_id"]
     payload(invoke("jobs", "resume", job_id))
@@ -308,7 +310,7 @@ def test_runner_launch_failure_records_failed(disk, runtime, invoke, monkeypatch
     from cosmos_toolkit import execution
 
     monkeypatch.setattr(execution, "spawn_runner", lambda *a, **k: (_ for _ in ()).throw(OSError()))
-    response = invoke("echo", "run", "--text", "x", "--async")
+    response = invoke("echo", "execute", "--text", "x", "--async")
     assert response.exit_code == 1
     job = runtime.jobstore.list()[0]
     assert job.status == "failed"
@@ -323,7 +325,7 @@ def test_secret_settings_are_references_not_values(disk, runtime, invoke, monkey
         .replace('prefix: str = ""', 'prefix: str = ""\n    token: SecretStr')
     )
     monkeypatch.setenv("COSMOS_ECHO_TOKEN", "do-not-store-credential")
-    response = payload(invoke("echo", "run", "--text", "x"))
+    response = payload(invoke("echo", "execute", "--text", "x"))
     snapshot = response["job"]["input"]["settings"]
     assert snapshot["token"] == {"$cosmos_secret": {"field": "token", "source": "env"}}
     assert "do-not-store-credential" not in json.dumps(response)

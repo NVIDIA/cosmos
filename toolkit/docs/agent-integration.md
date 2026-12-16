@@ -86,9 +86,9 @@ the first task. No inference plugin ships in PR #409 or this change.
 `cosmos <tool> --help` explains the contract and contacts no backend.
 `cosmos <tool> check` validates settings and invokes the tool's readiness hook.
 `cosmos <tool> probe` additionally runs its minimal end-to-end request.
-Every tool requires a named execution command: `cosmos vlm infer --json INPUTS`,
-or `cosmos guide run --json INPUTS`. Command-level `--check` and `--probe` support
-setting overrides, for example `cosmos vlm infer --check --endpoint URL`.
+Every tool requires a named execution command: `cosmos vlm execute --json INPUTS`,
+or `cosmos guide execute --json INPUTS`. Command-level `--check` and `--probe` support
+setting overrides, for example `cosmos vlm execute --check --endpoint URL`.
 
 Readiness returns `tool`, `ready`, `versions`, `capabilities` and `blockers`.
 Each blocker identifies a code, message and next action. The plugin's `check`
@@ -139,8 +139,8 @@ the durable record. Human-readable output keeps its original rendering. Python
 `dispatch.execute` uses the same pipeline and still returns synchronous output.
 
 ```bash
-cosmos guide run --topic harness --idempotency-key first-guide
-cosmos guide run --topic harness --async --idempotency-key long-guide
+cosmos guide execute --topic harness --idempotency-key first-guide
+cosmos guide execute --topic harness --async --idempotency-key long-guide
 cosmos jobs list
 cosmos jobs get JOB_ID
 cosmos jobs wait JOB_ID --timeout 60

@@ -26,7 +26,7 @@ def test_index_is_metadata_only_and_needs_no_runtime(invoke, monkeypatch, tmp_pa
     monkeypatch.setattr(Runtime, "settings", forbidden)
     monkeypatch.setattr(Runtime, "jobstore", property(forbidden))
     monkeypatch.setattr(tool_discovery, "files", forbidden)
-    index = result(invoke, "generate", "discover", "--action", "text2image")
+    index = result(invoke, "generate", "guide", "--action", "text2image")
     assert index["available"]
     ids = {entry["id"] for entry in index["resources"]}
     assert "text2image.robot-draping" in ids
@@ -36,7 +36,7 @@ def test_index_is_metadata_only_and_needs_no_runtime(invoke, monkeypatch, tmp_pa
 
 
 def test_retrieve_example_does_not_expand_related_content(invoke):
-    selected = result(invoke, "generate", "discover", "--id", "image2video.car-driving")
+    selected = result(invoke, "generate", "guide", "--id", "image2video.car-driving")
     resource = selected["resource"]
     assert resource["content"]["subjects"]
     assert resource["kind"] == "example"
@@ -52,7 +52,7 @@ def test_export_bundle_and_build_valid_action_input(invoke, tmp_path, monkeypatc
     selected = result(
         invoke,
         "generate",
-        "discover",
+        "guide",
         "--id",
         "image2video.car-driving",
         "--output-dir",
@@ -73,14 +73,14 @@ def test_export_bundle_and_build_valid_action_input(invoke, tmp_path, monkeypatc
     assert "prompt-authoring" in paths
     before = {path.name: path.read_bytes() for path in directory.iterdir()}
     response = invoke(
-        "generate", "discover", "--id", "image2video.car-driving", "--output-dir", str(directory)
+        "generate", "guide", "--id", "image2video.car-driving", "--output-dir", str(directory)
     )
     assert response.exit_code == 2
     assert before == {path.name: path.read_bytes() for path in directory.iterdir()}
 
 
 def test_binary_resources_are_not_rendered_inline(invoke):
-    resource = result(invoke, "generate", "discover", "--id", "image.car-driving")["resource"]
+    resource = result(invoke, "generate", "guide", "--id", "image.car-driving")["resource"]
     assert resource["media_type"] == "image/jpeg"
     assert "content" not in resource
     assert "--output-dir" in resource["message"]
@@ -88,7 +88,7 @@ def test_binary_resources_are_not_rendered_inline(invoke):
 
 @pytest.mark.parametrize("tool", ["vlm", "plugin", "echo"])
 def test_tools_without_assets_have_successful_empty_discovery(disk, invoke, tool):
-    index = result(invoke, tool, "discover")
+    index = result(invoke, tool, "guide")
     assert index["available"] is False
     assert index["resources"] == []
     assert "No extra" in index["message"]
@@ -112,9 +112,9 @@ Echo.resources = {
 """
     )
     (disk / "sample.json").write_text('{"text": "hello"}')
-    selected = result(invoke, "echo", "discover", "--id", "sample")["resource"]
+    selected = result(invoke, "echo", "guide", "--id", "sample")["resource"]
     assert selected["content"] == {"text": "hello"}
-    assert result(invoke, "echo", "run", "--text", "discover") == {"text": "discover"}
+    assert result(invoke, "echo", "execute", "--text", "guide") == {"text": "guide"}
 
 
 @pytest.mark.parametrize(
@@ -128,7 +128,7 @@ Echo.resources = {
     ],
 )
 def test_invalid_selection_is_structured_and_never_dispatches(invoke, args, exit_code, code):
-    response = invoke("generate", "discover", *args)
+    response = invoke("generate", "guide", *args)
     assert response.exit_code == exit_code
     body = json.loads(response.stdout)
     assert body["error"]["code"] == code
@@ -138,10 +138,10 @@ def test_invalid_selection_is_structured_and_never_dispatches(invoke, args, exit
 @pytest.mark.parametrize(
     "args",
     [
-        ("vlm", "discover", "--human"),
-        ("vlm", "--human", "discover"),
-        ("--human", "vlm", "discover"),
-        ("plugin", "discover", "--human"),
+        ("vlm", "guide", "--human"),
+        ("vlm", "--human", "guide"),
+        ("--human", "vlm", "guide"),
+        ("plugin", "guide", "--human"),
     ],
 )
 def test_human_output_works_for_single_and_multi_action_tools(invoke, args):
@@ -154,16 +154,16 @@ def test_human_output_works_for_single_and_multi_action_tools(invoke, args):
 @pytest.mark.parametrize(
     "args",
     [
-        ("vlm", "infer", "--help"),
+        ("vlm", "execute", "--help"),
         ("generate", "--help"),
         ("generate", "text2image", "--help"),
-        ("vlm", "discover", "--help"),
+        ("vlm", "guide", "--help"),
     ],
 )
 def test_help_advertises_discovery(invoke, args):
     response = invoke(*args)
     assert response.exit_code == 0, response.output
-    assert "discover" in response.output
+    assert "guide" in response.output
 
 
 def test_discover_is_reserved_but_not_an_inference_action(invoke):
@@ -173,12 +173,12 @@ def test_discover_is_reserved_but_not_an_inference_action(invoke):
     class Conflicting(Tool):
         name = "conflict"
         summary = "Invalid action"
-        actions = {"discover": Action(Empty, Empty, run)}
+        actions = {"guide": Action(Empty, Empty, run)}
 
     with pytest.raises(ToolkitError, match="reserved"):
         plugins.validate(Conflicting(), "conflict")
     schema = result(invoke, "plugin", "schema", "--tool", "generate")
-    assert "discover" not in schema["actions"]
+    assert "guide" not in schema["actions"]
 
 
 def test_all_generate_resources_load_and_references_resolve():

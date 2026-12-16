@@ -209,7 +209,7 @@ def validate(tool: Any, name: str) -> Tool:
     if (reserved - {"timeout"}) & tool.Settings.model_fields.keys():
         raise ToolkitError("plugin_contract", "Settings collide with CLI control fields", 3)
     for action_name, action in tool.commands().items():
-        if action_name in {"discover", "check", "probe"}:
+        if action_name in {"guide", "check", "probe"}:
             raise ToolkitError(
                 "plugin_contract", f"Action {action_name!r} is reserved by the framework", 3
             )

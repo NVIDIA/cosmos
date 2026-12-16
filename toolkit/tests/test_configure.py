@@ -649,7 +649,7 @@ def test_endpoint_is_the_only_url_flag(invoke):
     # --endpoint names a server everywhere; there is no --base-url.
     for args in (
         ("configure",),
-        ("vlm", "infer", "--check"),
+        ("vlm", "execute", "--check"),
         ("generate", "text2image", "--check"),
     ):
         reply = invoke(*args, "--base-url", "http://h:8000/v1")

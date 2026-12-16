@@ -11,11 +11,11 @@
 - `image-edit`: edit an image using a separate editing deployment; discover
   `image-edit.guide`.
 
-Use `discover --action ACTION` to narrow the index, then `--id ID` to retrieve
+Use `guide --action ACTION` to narrow the index, then `--id ID` to retrieve
 only the selected guidance, template or example. For the request contract use
 `cosmos plugin schema --tool generate --action ACTION`.
 
-Optional `cosmos generate discover --action ACTION --deployment` resolves saved
+Optional `cosmos generate guide --action ACTION --deployment` resolves saved
 deployment/configuration metadata offline, with no live requests. Inspect its
 `model_backend` profile summaries and deployments/matching information, then
 retrieve a matching `profile.*` ID with `--id`. Select `deployment-profiles` for

@@ -21,7 +21,7 @@ Do not infer model support merely from an advertised route. No image-generation
 request, model download or endpoint lookup happens during discovery.
 
 For optional model/engine/adapter-qualified settings, use
-`cosmos generate discover --action text2image --deployment`. This resolves saved
+`cosmos generate guide --action text2image --deployment`. This resolves saved
 deployment/configuration metadata offline without live requests; inspect
 `model_backend` profile summaries and deployments/matching information, then
 retrieve a matching ID with `--id ID`. See `deployment-profiles` for exact

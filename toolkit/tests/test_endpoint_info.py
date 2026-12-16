@@ -147,7 +147,7 @@ def test_describe_unreachable_and_credentials(monkeypatch):
 def test_vlm_check_reports_the_binding(invoke, monkeypatch, runtime):
     seen = []
     mock(monkeypatch, vllm(seen=seen))
-    args = ["vlm", "infer", "--check", "--endpoint", "http://h:8000/v1", "--model", MODEL]
+    args = ["vlm", "execute", "--check", "--endpoint", "http://h:8000/v1", "--model", MODEL]
     code, result = check(invoke, *args)
     assert code == 0 and seen == ["/v1/models"]
     assert result["capabilities"] == {"fps": False}
@@ -173,7 +173,7 @@ def test_vlm_check_reports_the_binding(invoke, monkeypatch, runtime):
 def test_check_drops_credentials(invoke, monkeypatch):
     mock(monkeypatch, vllm())
     endpoint = "http://u:s3cr3t@h:8000/v1?key=t0ken"
-    reply = invoke("vlm", "infer", "--check", "--endpoint", endpoint, "--model", MODEL)
+    reply = invoke("vlm", "execute", "--check", "--endpoint", endpoint, "--model", MODEL)
     assert reply.exit_code == 0, reply.output
     assert "s3cr3t" not in reply.output and "t0ken" not in reply.output
     assert json.loads(reply.output)["result"]["endpoint"] == "http://h:8000/v1"
@@ -191,9 +191,9 @@ def test_check_sends_the_endpoint_query_as_calls_do(invoke, monkeypatch):
 
     mock(monkeypatch, gateway)
     args = ["--endpoint", "http://h:8000/v1?tenant=a", "--model", MODEL]
-    code, result = check(invoke, "vlm", "infer", "--check", *args)
+    code, result = check(invoke, "vlm", "execute", "--check", *args)
     assert (code, result["blockers"], result["endpoint"]) == (0, [], "http://h:8000/v1")
-    reply = invoke("vlm", "infer", "--prompt", "What moves?", *args)
+    reply = invoke("vlm", "execute", "--prompt", "What moves?", *args)
     assert reply.exit_code == 0, reply.output
     assert seen == [
         "http://h:8000/v1/models?tenant=a",
@@ -202,7 +202,7 @@ def test_check_sends_the_endpoint_query_as_calls_do(invoke, monkeypatch):
 
 
 def test_vlm_check_blockers(invoke, monkeypatch, tmp_path):
-    args = ["vlm", "infer", "--check", "--endpoint", "http://h:8000/v1", "--model", MODEL]
+    args = ["vlm", "execute", "--check", "--endpoint", "http://h:8000/v1", "--model", MODEL]
     mock(monkeypatch, vllm(models=("other/model",)))
     code, result = check(invoke, *args)
     blocker = result["blockers"][0]
@@ -260,7 +260,7 @@ def timeout(request):
 def test_check_needs_a_model_list(invoke, monkeypatch, models):
     mock(monkeypatch, models)
     code, result = check(
-        invoke, "vlm", "infer", "--check", "--endpoint", "http://h:8000/v1", "--model", "m"
+        invoke, "vlm", "execute", "--check", "--endpoint", "http://h:8000/v1", "--model", "m"
     )
     blocker = result["blockers"][0]
     assert (code, blocker["code"]) == (3, "backend_error")
@@ -280,7 +280,7 @@ def test_check_blocks_an_endpoint_without_v1(invoke, monkeypatch, endpoint, serv
     # The check reads <path>/v1/models, but calls post to a path without /v1 as given.
     mock(monkeypatch, serve)
     code, result = check(
-        invoke, "vlm", "infer", "--check", "--endpoint", endpoint, "--model", MODEL
+        invoke, "vlm", "execute", "--check", "--endpoint", endpoint, "--model", MODEL
     )
     blocker = result["blockers"][0]
     assert code == 3 and [b["code"] for b in result["blockers"]] == ["configuration"]
@@ -292,7 +292,7 @@ def test_check_blocks_an_endpoint_without_v1(invoke, monkeypatch, endpoint, serv
 def test_check_cannot_vet_a_route_url_without_v1(invoke, monkeypatch):
     # A known limit: calls post to this route as given, but no models are listed under it.
     mock(monkeypatch, vllm())
-    args = ["vlm", "infer", "--check", "--endpoint", "http://h:8000/fn/chat", "--model", MODEL]
+    args = ["vlm", "execute", "--check", "--endpoint", "http://h:8000/fn/chat", "--model", MODEL]
     code, result = check(invoke, *args)
     assert (code, [b["code"] for b in result["blockers"]]) == (3, ["backend_error"])
 
@@ -300,7 +300,7 @@ def test_check_cannot_vet_a_route_url_without_v1(invoke, monkeypatch):
 def test_missing_settings_name_configure_and_the_config_file(invoke, monkeypatch, tmp_path):
     monkeypatch.delenv("COSMOS_VLM_ENDPOINT", raising=False)
     monkeypatch.delenv("COSMOS_VLM_MODEL", raising=False)
-    blocker = json.loads(invoke("vlm", "infer", "--check").output)["result"]["blockers"][0]
+    blocker = json.loads(invoke("vlm", "execute", "--check").output)["result"]["blockers"][0]
     assert blocker["next_action"].startswith("Run cosmos configure --endpoint")
     assert str(tmp_path / "home" / "config.yaml") in blocker["next_action"]
     assert "COSMOS_VLM_<FIELD>" in blocker["next_action"]
@@ -506,7 +506,7 @@ def test_job_records_the_configured_server(invoke, monkeypatch, runtime):
     mock(monkeypatch, vllm(seen=seen, routes={"/v1/chat/completions": chat}))
     args = [
         "vlm",
-        "infer",
+        "execute",
         "--prompt",
         "What moves?",
         "--endpoint",
