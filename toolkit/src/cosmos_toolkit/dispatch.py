@@ -108,7 +108,7 @@ async def execute(
         fields = ", ".join(".".join(map(str, e["loc"])) for e in exc.errors())
         raise ToolkitError("invalid_input", f"Invalid input fields: {fields}", 2) from exc
     # The settings and key reference the job runs with, from one read of config.yaml.
-    snapshot = runtime.snapshot_settings(tool, settings, action_name)
+    snapshot = tool.snapshot_settings(runtime, settings, action_name)
     parent = CURRENT_JOB.get()
     job, created = runtime.jobstore.create(
         tool_name + ("." + action_name if action_name else ""),
