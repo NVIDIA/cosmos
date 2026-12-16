@@ -141,6 +141,26 @@ class BridgeTest(unittest.TestCase):
         # A second normalization or clipping would change this rotation component.
         self.assertAlmostEqual(actions[11][8], 1.581032, places=4)
 
+    @unittest.skipUnless(
+        importlib.util.find_spec("cosmos_framework") and importlib.util.find_spec("lerobot"),
+        "Long recordings require Framework and LeRobot",
+    )
+    def test_full_recordings(self):
+        for helper, dataset, steps in [(prepare_bridge, self.root, 28), (prepare_umi, UmiTest.root, 416)]:
+            out = self.run / str(steps)
+            helper.prepare(dataset, out, steps=steps)
+            request = json.loads((out / "request.json").read_text())
+            self.assertTrue(request["chain"])
+            actions = json.loads((out / "actions.json").read_text())
+            self.assertEqual(len(actions), steps)
+            tail = out / "last"
+            helper.prepare(dataset, tail, start=steps - 16)
+            self.assertEqual(actions[-16:], json.loads((tail / "actions.json").read_text()))
+            with self.assertRaises(ValueError):
+                helper.prepare(dataset, out / "too-long", steps=steps + 1)
+            with self.assertRaises(ValueError):
+                helper.prepare(dataset, out / "short", steps=15)
+
 
 class OutputTest(unittest.TestCase):
     def setUp(self):

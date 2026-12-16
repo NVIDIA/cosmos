@@ -20,7 +20,7 @@ def recording_rate(info):
     return forward_inputs.recording_rate(info, CAMERA)
 
 
-def prepare(root, output, start=0, seed=0, num_inference_steps=35):
+def prepare(root, output, start=0, seed=0, num_inference_steps=35, steps=forward_inputs.STEPS):
     from cosmos_framework.data.generator.action.datasets.umi_lerobot_dataset import UMILeRobotDataset
 
     forward_inputs.prepare_lerobot(
@@ -32,6 +32,7 @@ def prepare(root, output, start=0, seed=0, num_inference_steps=35):
         loader=UMILeRobotDataset,
         camera=CAMERA,
         read_rate=recording_rate,
+        steps=steps,
     )
 
 
@@ -40,10 +41,16 @@ if __name__ == "__main__":
     parser.add_argument("root", type=Path, help="Local UMI LeRobot dataset")
     parser.add_argument("output", type=Path, help="New directory for the prepared inputs")
     parser.add_argument("--start-index", type=int, default=0, help="Zero-based row in the dataset")
+    parser.add_argument(
+        "--steps",
+        type=int,
+        default=forward_inputs.STEPS,
+        help="Recorded LeRobot transitions to prepare. More than 16 enables chained inference",
+    )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--num-inference-steps", type=int, default=35)
     args = parser.parse_args()
     try:
-        prepare(args.root, args.output, args.start_index, args.seed, args.num_inference_steps)
+        prepare(args.root, args.output, args.start_index, args.seed, args.num_inference_steps, args.steps)
     except (ValueError, KeyError, OSError) as exc:
         parser.error(str(exc))

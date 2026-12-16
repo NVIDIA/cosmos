@@ -30,8 +30,10 @@ def recording_rate(info):
     return forward_inputs.recording_rate(info, CAMERA)
 
 
-def prepare(root, output, start=0, seed=0, num_inference_steps=35):
-    from cosmos_framework.data.generator.action.datasets.bridge_orig_lerobot_dataset import BridgeOrigLeRobotDataset
+def prepare(root, output, start=0, seed=0, num_inference_steps=35, steps=forward_inputs.STEPS):
+    from cosmos_framework.data.generator.action.datasets.bridge_orig_lerobot_dataset import (
+        BridgeOrigLeRobotDataset,
+    )
 
     forward_inputs.prepare_lerobot(
         root,
@@ -42,6 +44,7 @@ def prepare(root, output, start=0, seed=0, num_inference_steps=35):
         loader=BridgeOrigLeRobotDataset,
         camera=CAMERA,
         read_rate=recording_rate,
+        steps=steps,
     )
 
 
@@ -105,20 +108,26 @@ def main():
     parser.add_argument("--prepared-actions", type=Path, help="Matching normalized Bridge JSON for the MP4")
     parser.add_argument("--prompt", help="Recorded task description for the MP4")
     parser.add_argument("--start-index", type=int, default=0, help="Zero-based row in the LeRobot dataset")
+    parser.add_argument(
+        "--steps",
+        type=int,
+        default=forward_inputs.STEPS,
+        help="Recorded LeRobot transitions to prepare. More than 16 enables chained inference",
+    )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--num-inference-steps", type=int, default=35)
     args = parser.parse_args()
     try:
         if args.prepared_actions is not None:
-            if not args.prompt or args.start_index:
-                parser.error("For a prepared pair, supply --prompt and omit --start-index")
+            if not args.prompt or args.start_index or args.steps != forward_inputs.STEPS:
+                parser.error("For a prepared pair, supply --prompt and omit --start-index and --steps")
             prepare_pair(
                 args.source, args.prepared_actions, args.output, args.prompt, args.seed, args.num_inference_steps
             )
         else:
             if args.prompt is not None or not args.source.is_dir():
                 parser.error("For a video, supply --prepared-actions and --prompt")
-            prepare(args.source, args.output, args.start_index, args.seed, args.num_inference_steps)
+            prepare(args.source, args.output, args.start_index, args.seed, args.num_inference_steps, args.steps)
     except (ValueError, KeyError, OSError, OverflowError) as exc:
         parser.error(str(exc))
 
