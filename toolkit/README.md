@@ -334,8 +334,13 @@ Append the assistant turn and matching tool results to `--messages`; repeat the 
 Only user `image_url.url` and `video_url.url` fields resolve local paths. URI support in history (including HTTP(S), `data:`, `file://`, `s3://`) depends on the backend.
 The `--image` and `--video` flags reject `file://` and `s3://` with exit 2.
 
+## Optional video plugin
+
 For local frame sampling, install system FFmpeg 4.4+ (both `ffmpeg` and `ffprobe` on `PATH`), then run
 `cosmos plugin install --name video` and `cosmos video chat --video clip.mp4 --fps 4 --prompt "What moves?"`.
+For `video chat`, `--fps` controls how often the plugin samples frames locally.
+The plugin forwards `--seed` and `--max-tokens` to the VLM.
+
 The plugin replaces one local video in place, preserving the order of the other message blocks.
 Each JPEG follows a text block `Frame <index> at <seconds> s`. The source frame index starts at zero.
 Seconds are relative to the first video frame and have six decimal places. The reply records both
