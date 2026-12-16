@@ -2,7 +2,7 @@
 
 This is the landing repository for NVIDIA Cosmos: the README, the [model reference](docs/reference/models.md) and the [Cosmos Cookbook](COOKBOOK.md), an index of agent-runnable recipes. For Generate Media, Reasoning, Transfer, NIM, Action, or Simulation inference, start in [skills/](skills/) and open the matching `SKILL.md`. Cosmos 3 evaluation recipes live in `evaluation/cosmos3/`. The post-training and quantization entries in the cookbook lead to [Cosmos Framework](https://nvda.ws/4zRE0Md), which also provides the runtime and environment setup.
 
-For file-based Cosmos Framework inference, use a clean checkout at the revision in [framework-env.sh](skills/framework-env.sh). Give each sample a unique name. A rerun regenerates outputs by default. Add `--resume` only to continue an unchanged run in the same output directory. Use a fresh directory for comparisons and scoring so older files stay out of the evaluation.
+For file-based Cosmos Framework inference, use a clean checkout at the revision in [framework-env.sh](skills/framework-env.sh). Give each sample a unique name. A rerun regenerates outputs by default. To continue an unchanged run, use `--resume` with the same output directory. Omit timing and profiling flags when reusing outputs. Benchmark and profiling runs always execute every pass. Use a fresh directory for comparisons and scoring so older files stay out of the evaluation.
 
 ## Where things go
 

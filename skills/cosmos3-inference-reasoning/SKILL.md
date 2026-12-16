@@ -150,7 +150,10 @@ uv sync --all-extras --group="$COSMOS3_UV_GROUP"
 source "$SKILL_DIR/../framework-env.sh" preflight Cosmos3-Nano
 ```
 
-Native Framework inference regenerates outputs by default. Add `--resume` after the inference flags to continue an unchanged run in the same output directory. Use a fresh directory for comparisons.
+Native Framework inference regenerates outputs by default. The example below uses
+`--benchmark`, so it always runs every pass. To continue an unchanged run and
+reuse verified outputs, replace `--benchmark` with `--resume` and keep the same
+output directory. Use a fresh directory for comparisons.
 
 Then run the § 5 bash cell (GPU check) as one shell call, and the first § 6 Python cell (the input writer; the second § 6 cell
 is a Jupyter display helper) as one file with `"$COSMOS3_REPO/.venv/bin/python"` — it writes

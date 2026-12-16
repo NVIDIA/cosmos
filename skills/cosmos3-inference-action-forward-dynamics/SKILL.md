@@ -149,7 +149,10 @@ Skill note (not in the source): `resolve_input` returns the absolute path of the
 cell saves the spec as `action_forward_dynamics_av_custom.jsonl` under `COSMOS3_INPUT_DIR` (= `COSMOS3_OUTPUT_ROOT/inputs`)
 and exports `COSMOS3_AV_FD_INPUT` (that file) and `COSMOS3_AV_FD_OUTPUT` (`COSMOS3_OUTPUT_ROOT/action_forward_dynamics_av_custom`).
 
-Native Framework inference regenerates outputs by default. Add `--resume` to the launcher arguments to continue an unchanged run in the same output directory. Use a fresh directory for comparisons.
+Native Framework inference regenerates outputs by default. The example below uses
+`--benchmark`, so it always runs every pass. To continue an unchanged run and
+reuse verified outputs, replace `--benchmark` with `--resume` and keep the same
+output directory. Use a fresh directory for comparisons.
 
 Run the § 6 spec with the same absolute output root used to build it. Supply custom `-i` and `-o` paths for your own requests. Relative paths resolve from the launching directory. The launcher forwards all inference flags to `cosmos_framework.scripts.inference` in the Framework venv.
 
