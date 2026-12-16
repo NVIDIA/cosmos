@@ -42,6 +42,44 @@ export COSMOS_ROOT="$COSMOS_FRAMEWORK_ROOT/.agents/skills"
 The small sample media live under `$COSMOS_ACTION_SKILL/assets/`. The larger datasets live under
 `$COSMOS_ROOT/cookbooks/cosmos3/generator/action/assets/` and need Git LFS. Set the variant’s output and venv paths to a writable workspace when using a read-only installation.
 
+## Run one recorded UMI chunk with the Action plugin
+
+Use this path when Generate already points to a vLLM-Omni server that supports forward dynamics.
+Run `cosmos action --check` and confirm readiness and a UMI layout of 16 steps by 10 values.
+See the [toolkit instructions](../../toolkit/README.md) for plugin installation and server configuration.
+For local preparation, use the Framework environment from Variant 1 with LeRobot and Pillow installed.
+
+The bundled **cup arrangement** episode records the right wrist camera and robot state at 60 Hz.
+The **mouse arrangement** example in `$COSMOS_ACTION_SKILL/assets/actions/umi.json` already contains prepared actions at
+20 Hz. Keep each recording with its own image, task and rate.
+
+From this skill directory, prepare a window starting at dataset row zero. Use `--start-index` for a
+different row. The [helper](scripts/prepare_umi.py) checks 17 consecutive observations in one task and
+episode. Framework's `UMILeRobotDataset` matches video timestamps to those states, converts camera
+poses to end-effector poses and applies quantile normalization once. Each step has three translation
+values (metres before normalization), six rotation values and the next gripper width (metres before
+normalization). The statistics file covers two arms. The loader uses the right arm's ten channels.
+
+```bash
+run="$(mktemp -d)/umi"
+PYTHONPATH="$COSMOS_FRAMEWORK_ROOT${PYTHONPATH:+:$PYTHONPATH}" python scripts/prepare_umi.py \
+  "$COSMOS_ACTION_SKILL/assets/umi_lerobot_example" "$run" --seed 0 --num-inference-steps 35
+```
+
+After preparation succeeds, check `request.json` and `provenance.json` in `$run` against the recording.
+The helper checks the dataset width against the UMI domain registry. To verify the native loader,
+read `_load_actions` in `$COSMOS_FRAMEWORK_ROOT/cosmos_framework/inference/action.py`. It checks the
+raw width before padding internally. Stop on a mismatch. Pass `actions.json` unchanged, with its
+matching `observation.png`.
+
+```bash
+cosmos action forward-dynamics --json "$(cat "$run/request.json")" > "$run/result.json"
+```
+
+Compare `submitted_actions` and, when available, `reported_actions` in the result with the saved array.
+Keep the inputs and provenance alongside `vision.mp4`. Inspect the starting frame, timing and predicted
+motion in the video before reporting success.
+
 ## Read this first
 
 Before the first command of any variant, including the single AV smoke rollout:
@@ -455,7 +493,7 @@ Facts the sources state for the AV path: `num_frames` = `action_chunk_size + 1` 
 "60 frames @ 10FPS"; TensorRT-LLM notebook: "a 61-frame rollout" with "the trained 480p, 10 fps recipe"; diffusers prints
 `frames:  61 at 10 fps, resolution tier 480`); the servers return the start frame's size (`size` = `832x480` for `av_0.jpg`).
 Autoregressive examples: "Each autoregressive video chunk includes its conditioning frame at frame 0", i.e. 17 frames per
-16-action chunk and "one 80-frame video" after stitching five DROID chunks; UMI: 20 fps, 256x256, two chunks. The viewer
+16-action chunk and "one 80-frame video" after stitching five DROID chunks; UMI mouse example: 20 fps, 256x256, two chunks. The viewer
 cells check: framework — `media.read_video` (`fps`, `num_frames`); diffusers `view_action` — file size, embedded video;
 vLLM-Omni / SGLang — `final.json` `status` `completed`; TensorRT-LLM — `video` shape `[T,H,W,3]`, `action` shape, `frame_rate`.
 
