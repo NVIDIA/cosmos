@@ -22,8 +22,10 @@ class ActionLayout(NamedTuple):
     steps: int
     action_dim: int
 
-    def validate(self, rows) -> Trajectory:
-        if not isinstance(rows, list) or len(rows) != self.steps:
+    def validate(self, rows, *, chain=False) -> Trajectory:
+        if chain and (not isinstance(rows, list) or len(rows) < self.steps):
+            raise ValueError(f"Chaining needs at least {self.steps} action rows")
+        if not chain and (not isinstance(rows, list) or len(rows) != self.steps):
             raise ValueError(f"Expected {self.steps} action rows")
         for i, row in enumerate(rows):
             if not isinstance(row, list) or len(row) != self.action_dim:
@@ -67,6 +69,11 @@ class ForwardInput(Empty):
     domain: Domain = Field(description="Action domain for the prepared sequence")
     image: str = Field(min_length=1, description="Starting image, local path or HTTP(S) URL")
     output: Path | None = Field(None, description="Destination MP4")
+    chain: bool = Field(
+        False,
+        strict=True,
+        description="Allow multiple sequential model calls for a long trajectory",
+    )
     actions: Path | Trajectory = Field(
         description="JSON file with one row per step. See --check for the domain layout"
     )
@@ -106,7 +113,9 @@ class ForwardInput(Empty):
                     "invalid_input", "Expected a readable actions JSON file", 2
                 ) from exc
         try:
-            return DOMAINS[info.data["domain"]].layout.validate(value)
+            return DOMAINS[info.data["domain"]].layout.validate(
+                value, chain=info.data.get("chain", False)
+            )
         except ValueError as exc:
             raise ToolkitError("invalid_input", str(exc), 2) from exc
 

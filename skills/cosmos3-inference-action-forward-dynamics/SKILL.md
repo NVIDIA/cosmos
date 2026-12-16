@@ -42,7 +42,7 @@ export COSMOS_ROOT="$COSMOS_FRAMEWORK_ROOT/.agents/skills"
 The small sample media live under `$COSMOS_ACTION_SKILL/assets/`. The larger datasets live under
 `$COSMOS_ROOT/cookbooks/cosmos3/generator/action/assets/` and need Git LFS. Set the variant’s output and venv paths to a writable workspace when using a read-only installation.
 
-## Run one UMI or Bridge chunk with the Action plugin
+## Run UMI or Bridge with the Action plugin
 
 Use this path when Generate already points to a vLLM-Omni server that supports forward dynamics.
 Run `cosmos action --check` and confirm readiness and a layout of 16 steps by 10 values for your domain.
@@ -104,6 +104,23 @@ The helper checks the dataset width against the UMI domain registry. To verify t
 read `_load_actions` in `$COSMOS_FRAMEWORK_ROOT/cosmos_framework/inference/action.py`. It checks the
 raw width before padding internally. Stop on a mismatch.
 
+### Predict a longer recording
+
+For a longer LeRobot prediction, pass `--steps N` to the preparation command above.
+Keep the default of 16 for a single clip or the supplied Bridge MP4 and JSON.
+The helper checks the entire interval and sets `chain` in the request for longer sequences.
+Check that the user wants the full sequence before submitting multiple model requests.
+The [chaining instructions](../../toolkit/README.md#longer-action-sequences) cover FFmpeg and timeouts.
+
+| Bundled recording | Preparation option | Model calls | Expected output |
+|---|---|---|---|
+| Bridge episode 46137 | `--steps 28` | 2 | 29 frames at 5 fps |
+| UMI cup | `--steps 416` | 26 | 417 frames at 60 fps |
+
+Only the first recorded image goes to the model. Each later call uses a predicted frame.
+Inspect the joins, compare each `chunks` report with the matching rows from its `start`
+offset, and keep the request IDs. A completed sequence can still show drift.
+
 ### Submit and verify
 
 After preparation succeeds, check `request.json` and `provenance.json` in `$run` against the recording.
@@ -118,6 +135,11 @@ Use `cosmos jobs wait JOB_ID` to retrieve the result. If the wait times out, che
 `cosmos jobs get JOB_ID` before considering another submission.
 
 Compare `submitted_actions` and, when available, `reported_actions` in the result with the saved array.
+When `capabilities.video_validation` is true, check `observed` and `warnings` for the saved file
+and each chunk. Expect one more frame than action rows at the prepared rate and input resolution.
+If `observed` is null, report that the file was not verified automatically. Investigate warnings
+before resubmitting a job. Keep the backend's `effective` values separate from file measurements.
+
 Keep the inputs and provenance alongside `vision.mp4`. Inspect the starting frame, timing and predicted
 motion in the video before reporting success. For the Bridge pot task, report pickup and final
 placement separately. If the clip ends with the pot still raised, placement remains unverified.

@@ -22,9 +22,9 @@ def recording_rate(info, camera):
     return int(fps)
 
 
-def check_timestamps(times, fps):
-    if len(times) != STEPS + 1:
-        raise ValueError(f"Need {STEPS + 1} observations for {STEPS} actions")
+def check_timestamps(times, fps, steps=STEPS):
+    if len(times) != steps + 1:
+        raise ValueError(f"Need {steps + 1} observations for {steps} actions")
     for i, timestamp in enumerate(times):
         if (
             timestamp is None
@@ -34,8 +34,8 @@ def check_timestamps(times, fps):
             raise ValueError(f"Expected consecutive observations at {fps} Hz at offset {i}")
 
 
-def check_window(rows, fps):
-    check_timestamps([r["timestamp"] for r in rows], fps)
+def check_window(rows, fps, steps=STEPS):
+    check_timestamps([r["timestamp"] for r in rows], fps, steps)
     first = rows[0]
     for i, row in enumerate(rows):
         if row["episode_index"] != first["episode_index"] or row["task_index"] != first["task_index"]:
@@ -60,6 +60,8 @@ def write_inputs(output, image, actions, provenance, *, domain, view, fps, promp
         "actions": str(output / "actions.json"),
         "output": str(output / "vision.mp4"),
     }
+    if len(actions) > STEPS:
+        request["chain"] = True
     output.mkdir(parents=True, exist_ok=False)
     image.save(request["image"])
     (output / "actions.json").write_text(values + "\n")
@@ -67,7 +69,9 @@ def write_inputs(output, image, actions, provenance, *, domain, view, fps, promp
     (output / "request.json").write_text(json.dumps(request, indent=2) + "\n")
 
 
-def prepare_lerobot(root, output, start, seed, num_inference_steps, *, loader, camera, read_rate):
+def prepare_lerobot(root, output, start, seed, num_inference_steps, *, loader, camera, read_rate, steps=STEPS):
+    if steps < STEPS:
+        raise ValueError(f"Need at least {STEPS} actions")
     if start < 0:
         raise ValueError("Use a nonnegative start index")
     root = root.resolve()
@@ -80,21 +84,21 @@ def prepare_lerobot(root, output, start, seed, num_inference_steps, *, loader, c
     dataset = loader(
         root=str(root),
         fps=fps,
-        chunk_length=STEPS,
+        chunk_length=steps,
         mode="forward_dynamics",
         sample_stride=1,
         action_normalization="quantile",
         tolerance_s=TOLERANCE_S,
     )
     # Both Framework loaders slice these rows at unit stride before decoding video.
-    rows = dataset._rows[start : start + STEPS + 1]
-    check_window(rows, fps)
+    rows = dataset._rows[start : start + steps + 1]
+    check_window(rows, fps, steps)
     sample = dataset[start]
     actions, video = sample["action"], sample["video"]
     width = get_action_dim(dataset.domain_name)
-    if dataset.action_dim != width or actions.shape != (STEPS, width):
+    if dataset.action_dim != width or actions.shape != (steps, width):
         raise ValueError(f"{dataset.domain_name} action shape disagrees with the domain registry")
-    if video.shape[:2] != (3, STEPS + 1):
+    if video.shape[:2] != (3, steps + 1):
         raise ValueError("Expected one RGB frame per observation")
     episode = dataset._episodes[rows[0]["episode_index"]]
     provenance = {
