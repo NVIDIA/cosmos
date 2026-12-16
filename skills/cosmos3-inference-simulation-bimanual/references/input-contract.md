@@ -1,6 +1,6 @@
 # Input contract
 
-> **Skill note** — The geometry and timing sections come from the Sim-Bimanual post-training data contract at Cosmos Framework commit `45fecab`. The inference sidecar section includes examples for native inference and SGLang. For local training bundles, see the [post-training data contract](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-bimanual/references/data-contract.md).
+> The geometry and timing sections follow the Sim-Bimanual data contract at Framework commit `45fecab`. The inference sidecar examples cover the native CLI and SGLang. For local training bundles, see the [post-training data contract](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cosmos3-post-train-simulation-bimanual/references/data-contract.md).
 
 ## Geometry and action mapping
 
@@ -131,7 +131,8 @@ Replace the illustrative action row with exactly `T` rows of 59 finite,
 already-normalized values. **For the pinned Framework revision, use a string
 or a full per-row list.** Its preflight checker rejects a one-element list
 when `T > 1`. The native CLI loader and SGLang helper can expand a single
-name, as can the checker with [Framework #494](https://github.com/NVIDIA/cosmos-framework/pull/494).
+name. Framework revisions that include [#494](https://github.com/NVIDIA/cosmos-framework/pull/494)
+also support this form in preflight.
 
 These examples show how four AgiBot action rows are routed.
 

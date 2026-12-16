@@ -27,7 +27,7 @@ signals." Five variants, one per cookbook notebook, sharing the same specs, cont
 
 From the directory containing this `SKILL.md`, run `export SKILL_DIR="$(pwd -P)"`. Use that directory for bundled assets and reference examples. For the native Framework backend, set `COSMOS_FRAMEWORK_ROOT` to the absolute path of a separate [Framework checkout](https://github.com/NVIDIA/cosmos-framework). The native examples call it `COSMOS3_REPO`.
 
-For native Framework inference, use `COSMOS_FRAMEWORK_ROOT=/app/worktrees/repo` in the evaluation sandbox. Elsewhere choose an absolute path at least three directories deep after symlink resolution. The validated Framework revision indexes `parents[7]` when importing LiDAR support.
+For native Framework inference, use `COSMOS_FRAMEWORK_ROOT=/app/worktrees/repo` in the evaluation sandbox. Elsewhere choose an absolute checkout path such as `/app/repo`.
 
 Keep the native setup and inference in one Bash shell. The [Framework helper](../framework-env.sh) checks out the validated revision, enters its root and tests the inference import with the installed Python after `uv sync`. If Framework would reject symlinked model blobs, the preflight selects a private `HF_HUB_CACHE`. Keep that export for inference and allow space for a fresh download.
 
@@ -39,7 +39,7 @@ Before the first command of any variant — including a single edge smoke:
    adapted to the installed skill directory. Do not look for the original notebooks or the cookbook README: the reference files replace them.
 2. Check the GPU with `nvidia-smi`. The sources size the models as "Nano (single GPU)" and "Super (multi-GPU, 32B)" (table below); the driver's
    CUDA major version picks the `cu130` / `cu128` wheel tag ("CUDA driver and the `cuXXX` backend" in the setup guide).
-3. Environment setup is the shared setup guide [`cookbooks/cosmos3/README.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md) — every README quickstart opens
+3. Environment setup is the shared setup guide [`cookbooks/cosmos3/README.md`](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cookbooks/cosmos3/README.md) — every README quickstart opens
    with "Set up the environment: … setup", pointing at its "Cosmos Framework", "Diffusers", "TensorRT-LLM Generator" or "vLLM-Omni" section; the
    framework notebook is self-contained instead (§ 4–§ 6 install the system packages, clone the framework and run `uv sync`).
 4. Where the inputs live (skill note): `framework-specs/` and `assets/` of this skill directory (tables below). The notebooks resolve everything from
@@ -72,7 +72,7 @@ Before the first command of any variant — including a single edge smoke:
   [`cosmos3-inference-simulation-transfer/SKILL.md`](../cosmos3-inference-simulation-transfer/SKILL.md)
 - Not for text-, image- or video-to-video generation without a control video (`../cosmos3-inference-generate-media/SKILL.md`), not for Reasoner
   inference, not for making an FP8 checkpoint (see "FP8" in the variant blocks)
-- For environment problems, hand off to [`cosmos3-env-troubleshoot/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-env-troubleshoot/SKILL.md)
+- For environment problems, hand off to [`cosmos3-env-troubleshoot/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cosmos3-env-troubleshoot/SKILL.md)
 
 ## Bundled assets
 
@@ -89,6 +89,10 @@ for the negative caption" (README). The README's table, with what ships in this 
 | Multi-control        | `assets/multi_control/`       | `vision_path` + multiple hints (Framework example) | 93 frames @ 16 FPS           | `framework-specs/multi_control.json` | `prompt.json` vendored (the folder's only file); the source video is the spec's `vision_path` URL — § 19: "computed on-the-fly via `vision_path`. No pre-computed control files are needed." |
 | Negative caption     | `assets/negative_prompt.json` | every spec's `negative_prompt_file`                | —                            | —                                    | vendored                                                                                                                                                                                     |
 
+The duration column describes the expected Framework output. Keep the bundled specs unchanged even when FFprobe reports a different input rate or frame count.
+The [WSM spec](framework-specs/wsm.json) uses a 101-frame chunk for the 100-frame clip. Framework pads the control and emits 100 frames at 10 FPS.
+The [depth spec](framework-specs/depth.json) requests 30 FPS for a 29.97 FPS control. See the [spec field reference](references/transfer-readme.md#spec-field-reference).
+
 Skill note (not in the source): `framework-specs/*.json` are byte-identical copies of the cookbook's `specs/` (which stays in the cookbook for the framework
 tests), kept next to `assets/` so the specs' relative `control_path`, `prompt_path` and `negative_prompt_file` values (one directory up, into
 `assets/`) resolve exactly as in the cookbook — the framework validates a spec inside the spec's own folder, and the notebooks' `resolve_spec_path`
@@ -101,7 +105,7 @@ a `seg` or `wsm` run (the LFS pointers give sizes 5,000,598 and 3,611,984 bytes 
 # Skill note (not in the source): materialise the two non-vendored control videos from the public repository's LFS media (verified 2026-11-07: HTTP 200, sizes and sha256 match the pointers)
 for c in seg wsm; do
   curl -L --fail -o "assets/$c/control_$c.mp4" \
-    "https://media.githubusercontent.com/media/NVIDIA/cosmos-framework/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/generator/transfer/assets/$c/control_$c.mp4"
+    "https://media.githubusercontent.com/media/NVIDIA/cosmos-framework/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cookbooks/cosmos3/generator/transfer/assets/$c/control_$c.mp4"
 done
 ls -l assets/*/control_*.mp4   # five videos. Alternative: `git lfs pull --include=".agents/skills/cookbooks/cosmos3/generator/transfer/assets/**"` in a checkout with git-lfs, then copy the two files here
 ```
@@ -230,8 +234,8 @@ and `cd "$COSMOS3_REPO"`; its output is `<COSMOS3_TRANSFER_OUTPUT_ROOT>/Cosmos3-
 control files are needed." "The framework also saves the intermediate control signals alongside the output: `control_edge.mp4` and `control_blur.mp4`."
 
 FP8: the framework notebook and README have no FP8 route of their own; the README's pointer is "For Nano/Super static FP8 checkpoints, see the
-[quantization cookbook](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-quantization/SKILL.md) and the **Quantized Checkpoints** section in the vLLM-Omni notebooks" (Variant 3).
-To quantize your own checkpoint: [`cosmos3-quantization/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-quantization/SKILL.md) (the quantization cookbook's own migration; the path resolves once that row merges).
+[quantization cookbook](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cosmos3-quantization/SKILL.md) and the **Quantized Checkpoints** section in the vLLM-Omni notebooks" (Variant 3).
+To quantize your own checkpoint: [`cosmos3-quantization/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cosmos3-quantization/SKILL.md) (the quantization cookbook's own migration; the path resolves once that row merges).
 
 ## Variant 2 — Diffusers (`Cosmos3OmniModularPipeline`, in-process)
 
@@ -287,7 +291,7 @@ FP8 (the notebook's route): "FP8 checkpoints: set `COSMOS3_DIFFUSERS_PRECISION=f
 Set the env var to `fp8` before running the helper cell's `get_pipe` (or re-run that cell after changing it)." "Do not pass `revision=fp8` on the BF16
 cards." "Optional: point `COSMOS3_FP8_MODEL_PATH` at a local Diffusers checkpoint directory. Transfer preloads `transformer/` so ModelOpt 0.44 restores
 `modelopt_state.pth`." The loader (`resolve_pretrained_source`, `materialize_checkpoint_dir`, `validate_fp8_transformer`, the ModelOpt imports in
-`get_pipe`) is § 7 of the reference. To quantize your own checkpoint: [`cosmos3-quantization/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-quantization/SKILL.md) (see Variant 1's note).
+`get_pipe`) is § 7 of the reference. To quantize your own checkpoint: [`cosmos3-quantization/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cosmos3-quantization/SKILL.md) (see Variant 1's note).
 
 ## Variant 3 — vLLM-Omni (Docker server, form `POST /v1/videos/sync`)
 
@@ -354,7 +358,7 @@ alone: the Cosmos3 vLLM-Omni pipeline must receive a materialized local checkpoi
 (and `FP8_SOURCE_DIR`: "The source mount preserves exported symlinks") mounted read-only at their absolute paths and `HF_HOME` "consistent with the
 quantization run" — the full `add_mount` block is in the reference. The server mounts `$SKILL_DIR` at `/workspace` so it can resolve `assets/`.
 "Poll `curl http://localhost:8000/v1/models` until ready and verify the ID equals `SERVED_MODEL`." To quantize your own checkpoint:
-[`cosmos3-quantization/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-quantization/SKILL.md) (see Variant 1's note).
+[`cosmos3-quantization/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cosmos3-quantization/SKILL.md) (see Variant 1's note).
 
 ## Variant 4 — SGLang (Docker server, asynchronous `POST /v1/videos`)
 
@@ -405,7 +409,7 @@ FP8 (§ 1 "FP8"): "To serve Cosmos3-Nano in FP8, you can either: Download the pr
 Quantize a checkpoint yourself by following the quantization guide." "To serve the prebuilt checkpoint, pass its Hugging Face ID to `--model-path`" —
 `sglang serve --model-path nvidia/Cosmos3-Nano-FP8 --host 0.0.0.0`; "To serve a checkpoint you quantized yourself, pass its local directory to
 `--model-path`. If the server runs in Docker, mount that directory and use its path inside the container." To quantize your own checkpoint:
-[`cosmos3-quantization/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-quantization/SKILL.md) (see Variant 1's note).
+[`cosmos3-quantization/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cosmos3-quantization/SKILL.md) (see Variant 1's note).
 
 ## Variant 5 — TensorRT-LLM (`trtllm-serve`, synchronous `POST /v1/videos/sync`)
 
@@ -473,7 +477,7 @@ segmentation, and WSM always require precomputed control media. Precomputed edge
 `guardrails`, and send encoded control bytes rather than a server-local `control_path`." "`/v1/videos/generations` remains only as a deprecated alias of
 the canonical blocking `/v1/videos/sync` route."
 
-FP8: the TensorRT-LLM transfer notebook and README have no FP8 route; to quantize your own checkpoint: [`cosmos3-quantization/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-quantization/SKILL.md)
+FP8: the TensorRT-LLM transfer notebook and README have no FP8 route; to quantize your own checkpoint: [`cosmos3-quantization/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cosmos3-quantization/SKILL.md)
 (see Variant 1's note).
 
 ## Verify the output
@@ -487,9 +491,10 @@ What the notebooks' viewer cells check, then verify the file yourself:
 - vLLM-Omni and SGLang: `view_transfer(control, output)` raises `missing output: … (run <control> transfer first)` unless `output_path.is_file()`, then
   previews control and output the same way.
 - TensorRT-LLM: `run_transfer` itself verifies the response — non-empty, `video/mp4` content type, `ftyp` at bytes 4–8.
-- Expected facts from the sources: edge, blur, depth and segmentation "121 frames @ 30 FPS", WSM "100 frames @ 10 FPS" (README table; `framework-specs/wsm.json`
-  carries `num_frames: 101`), multi-control "93 frames @ 16 FPS"; "`720` + `16,9` → 1280 × 720" (Spec field reference) — blur is 4:3 (`framework-specs/blur.json`:
-  `"aspect_ratio": "4,3"`; TensorRT-LLM `1104x832`). "Output frame count and geometry come from the control video" (README).
+- For Framework, check edge, blur, depth and segmentation for 121 frames at 30 FPS, WSM for 100 frames at 10 FPS, and multi-control for 93 frames at 16 FPS.
+  The 720 tier uses 1280 × 720 for 16:9 and 1104 × 832 for the 4:3 blur example.
+  For other backends, record the request and decoded output separately. The Diffusers, vLLM-Omni and SGLang examples read 101 frames from the WSM spec.
+  TensorRT-LLM requests 100 frames directly.
 - Skill note (not in the source) — tool commands:
   `ffprobe -v error -select_streams v:0 -count_frames -show_entries stream=codec_name,width,height,r_frame_rate,nb_read_frames,duration -of default=nw=1 <file>`;
   where there is no ffprobe (the framework notebook's § 4 installs `ffmpeg` with apt; the diffusers venv has `av` and `imageio-ffmpeg`, which ships only
@@ -521,12 +526,12 @@ reference the assets.
 
 | Skill                                                                                                | When to use                                                                                                                                                                                   |
 | ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`cookbooks/cosmos3/README.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md)                                                                     | The shared environment setup every variant points at (Cosmos Framework, Diffusers, TensorRT-LLM Generator, vLLM-Omni, NIM)                                                                    |
-| [`cosmos3-setup/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-setup/SKILL.md)                                                                          | Framework installation and checkpoint download (Variant 1)                                                                                                                                    |
-| [`cosmos3-inference/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-inference/SKILL.md)                                                                      | Framework-native inference reference (`cosmos_framework.scripts.inference` arguments, parallelism presets)                                                                                    |
-| [`cosmos3-env-troubleshoot/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-env-troubleshoot/SKILL.md)                                                               | CUDA / import / server failures                                                                                                                                                               |
+| [`cookbooks/cosmos3/README.md`](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cookbooks/cosmos3/README.md)                                                                     | The shared environment setup every variant points at (Cosmos Framework, Diffusers, TensorRT-LLM Generator, vLLM-Omni, NIM)                                                                    |
+| [`cosmos3-setup/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cosmos3-setup/SKILL.md)                                                                          | Framework installation and checkpoint download (Variant 1)                                                                                                                                    |
+| [`cosmos3-inference/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cosmos3-inference/SKILL.md)                                                                      | Framework-native inference reference (`cosmos_framework.scripts.inference` arguments, parallelism presets)                                                                                    |
+| [`cosmos3-env-troubleshoot/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cosmos3-env-troubleshoot/SKILL.md)                                                               | CUDA / import / server failures                                                                                                                                                               |
 | `../cosmos3-inference-generate-media/SKILL.md`                                                       | Text-, image- and video-to-video generation without a control video on the same backends; `../cosmos3-inference-generate-media/references/skill-notes.md` § 4 has the headless server pattern |
-| [`cookbooks/cosmos3/nim/transfer.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/nim/transfer.md), `../cosmos3-inference-nim/SKILL.md`                          | Transfer through the Cosmos3 NIM (`POST /v1/infer`, `model_mode=video2video`) — not covered by the cookbook sources of this skill                                                             |
+| [`cookbooks/cosmos3/nim/transfer.md`](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cookbooks/cosmos3/nim/transfer.md), `../cosmos3-inference-nim/SKILL.md`                          | Transfer through the Cosmos3 NIM (`POST /v1/infer`, `model_mode=video2video`) — not covered by the cookbook sources of this skill                                                             |
 | [`cosmos3-inference-simulation-auto/SKILL.md`](../cosmos3-inference-simulation-auto/SKILL.md), [`cosmos3-inference-simulation-transfer/SKILL.md`](../cosmos3-inference-simulation-transfer/SKILL.md) | The Transfer-Auto and Sim-Transfer world-simulation models (different checkpoints and inputs)                                                                                                 |
-| [`cosmos3-quantization/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-quantization/SKILL.md)                                                                   | Making your own FP8 checkpoint (the released FP8 routes are in the variant blocks)                                                                                                            |
-| [`cosmos3-skill-authoring/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-skill-authoring/SKILL.md)                                                                | Editing this skill's eval cases                                                                                                                                                               |
+| [`cosmos3-quantization/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cosmos3-quantization/SKILL.md)                                                                   | Making your own FP8 checkpoint (the released FP8 routes are in the variant blocks)                                                                                                            |
+| [`cosmos3-skill-authoring/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cosmos3-skill-authoring/SKILL.md)                                                                | Editing this skill's eval cases                                                                                                                                                               |

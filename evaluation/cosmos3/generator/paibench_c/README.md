@@ -13,7 +13,7 @@ and four control modalities:
 
 - **edge** — Canny edge map conditioning (`canny/task_XXXX.mp4`); scored with Canny F1 score.
 - **blur** — Blurred reference conditioning (`blur/task_XXXX.mp4`); scored with SSIM.
-- **depth** — Depth map conditioning (`depth_vids/task_XXXX.mp4`); scored with scale-invariant RSME (si-RMSE).
+- **depth** — Depth map conditioning (`depth_vids/task_XXXX.mp4`); scored with scale-invariant RMSE (si-RMSE).
 - **seg** — Segmentation map conditioning (`sam2_vids/task_XXXX.mp4`); scored with mIoU / recall.
 
 All modalities also report DOVER video quality. Each modality generates 121 frames at 30 FPS, 720p.
@@ -73,15 +73,33 @@ also needs its reference video and caption in the evaluation dataset.
 - `run_paibench_c.sh` — self-contained bash script; mirrors every step of the notebook.
 - `run_with_cosmos_framework.ipynb` — interactive notebook (demo case + four full-sweep cells).
 - `assets/tasks.json` — 600 task entries, each with:
-  - `caption` — the actual generation prompt used in the internal evaluation run (fully upsampled JSON description).
+  - `prompt` — the structured generation prompt, stored as a JSON string.
+  - `seed`, `fps` and `aspect_ratio` — per-task overrides applied by the launcher and notebook.
   - `video_path`, `canny_path`, `blur_path`, `depth_path`, `seg_path` — relative paths within the HF dataset to the GT video and each control-signal video.
   - `negative_prompt` — shared negative prompt.
+
+## Export the generation prompts
+
+To inspect or reuse the public recipe's 600 prompts, run this command from the
+recipe directory with a new destination. It uses only the Python standard library.
+
+```bash
+python paibench_c_helpers.py export-prompts ./exported-prompts
+```
+
+For example, `exported-prompts/task_0000/prompt.json` contains the exact
+`prompt` text for `task_0000` in [assets/tasks.json](assets/tasks.json).
+The export preserves the existing prompts. It does not regenerate them from
+dataset captions or establish parity with the paper's internal evaluation.
+The generation commands already read the prompts directly from the task list.
 
 ## Dataset
 
 The GT videos and pre-computed control signals come from the Hugging Face dataset
 [`shi-labs/physical-ai-bench-conditional-generation`](https://huggingface.co/datasets/shi-labs/physical-ai-bench-conditional-generation),
-cloned via `git clone` (Git LFS). Captions are read from `assets/prompts.json`.
+cloned via `git clone` (Git LFS). Evaluation reads the dataset's reference
+captions from `captions/<task_id>.json`. Generation uses the separate
+`prompt` field in `assets/tasks.json`.
 
 Dataset layout (under `$PAIBENCH_C_DATASET_ROOT`):
 

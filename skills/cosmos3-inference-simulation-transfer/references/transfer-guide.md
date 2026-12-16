@@ -268,4 +268,4 @@ four generated videos inline.
 - [Cosmos3-Nano-Transfer-Auto](../../cosmos3-inference-simulation-auto/references/transfer-auto-guide.md) — multi-camera driving generation.
 - [Cosmos3-Nano-Sim-Auto](../../cosmos3-inference-simulation-auto/references/sim-auto-cosmos-framework.md) — autoregressive
   multi-camera driving generation.
-- [Cosmos3 cookbook environment setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md)
+- [Cosmos3 cookbook environment setup](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cookbooks/cosmos3/README.md)

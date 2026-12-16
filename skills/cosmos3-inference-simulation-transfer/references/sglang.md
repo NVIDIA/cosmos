@@ -20,7 +20,7 @@ This notebook runs the four published HF `example2` controls of the [Transfer co
 | `nvidia/Cosmos3-Nano-Sim-Transfer` | [`main`](https://huggingface.co/nvidia/Cosmos3-Nano-Sim-Transfer/tree/main)                                                                                                                                                                                                           |
 | `example2` sample                  | [`main`](https://huggingface.co/nvidia/Cosmos3-Nano-Sim-Transfer/tree/main/assets/sample_data/example2) of the same repository, under `assets/sample_data/example2`                                                                                                                   |
 
-> **Skill note (not in the source):** this file is the cookbook notebook `run_transfer_with_sglang.ipynb` (retired into this skill from `.agents/skills/cookbooks/cosmos3/simulation/transfer/run_transfer_with_sglang.ipynb`, cosmos-framework `main` 45fecab) migrated 1:1: every markdown cell and every code cell in the notebook's order, code cells fenced as `python`, outputs omitted (the committed notebook has none). Edits are limited to three kinds: link targets that pointed at files this migration moved were re-pointed; path anchors in code that the move invalidated were replaced, each marked in place with a `Skill note (not in the source)` comment; and location text that named the retired cookbook folder (default output folders, where to run from) now names this skill's folder, each marked by a skill note. The changes are recorded in `docs/cookbook_to_skill_migration.md`.
+> **Skill note** — This recipe adapts the cookbook notebook `run_transfer_with_sglang.ipynb` from Cosmos Framework revision `45fecab`. The migration updated links and paths for the installed skill. The download cell now validates each clip before replacing the output file.
 
 ## Shared setup
 
@@ -123,6 +123,37 @@ The four precomputed `example2` controls and the saved appearance prompt come fr
 | Blur         | `example2_blur.mp4`         | Coarse appearance, layout, and motion |
 | Segmentation | `example2_segmentation.mp4` | Semantic region layout                |
 
+Use FFprobe to count decoded frames for both controls and downloads. A control can be longer than the request. A generated clip must match its requested length and dimensions exactly, with less than 0.1 FPS difference.
+
+```python
+def probe_video(path):
+    result = subprocess.run(
+        ["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0",
+         "-show_entries", "stream=width,height,avg_frame_rate,nb_read_frames", "-of", "json", str(path)],
+        check=True, capture_output=True, text=True,
+    )
+    if result.stderr.strip():
+        raise ValueError(f"Error decoding {path}: {result.stderr.strip()[:500]}")
+    return json.loads(result.stdout)["streams"][0]
+
+
+def validate_output(path, name, case):
+    try:
+        stream = probe_video(path)
+        frames = int(stream["nb_read_frames"])
+        width, height = stream["width"], stream["height"]
+        fps = Fraction(stream["avg_frame_rate"])
+    except (subprocess.CalledProcessError, KeyError, IndexError, TypeError, ValueError, ZeroDivisionError) as exc:
+        raise ValueError(f"{name}: could not read the downloaded video: {exc}") from exc
+
+    expected = case["num_frames"], case["width"], case["height"]
+    if (frames, width, height) != expected or abs(fps - case["fps"]) >= Fraction(1, 10):
+        raise ValueError(
+            f"{name}: got {frames} frames, {width}x{height}, {float(fps):g} FPS, "
+            f"expected {case['num_frames']} frames, {case['width']}x{case['height']}, {case['fps']} FPS."
+        )
+```
+
 The next cell downloads the files under the output folder, compacts the saved prompt into one JSON string, and probes every control for its frame count and rate. To derive edge or blur controls from your own RGB video instead, follow the [Cosmos Framework workflow](transfer-guide.md#prepare-the-input).
 
 ```python
@@ -138,11 +169,6 @@ def require_file(path: Path) -> Path:
     if not path.is_file() or path.stat().st_size == 0:
         raise FileNotFoundError(f"Missing or empty input: {path}")
     return path
-
-
-def probe_video(path):
-    result = subprocess.run(["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0", "-show_entries", "stream=width,height,avg_frame_rate,nb_read_frames", "-of", "json", str(path)], check=True, capture_output=True, text=True)
-    return json.loads(result.stdout)["streams"][0]
 
 
 sample_root = Path(snapshot_download(
@@ -189,7 +215,9 @@ plt.close(fig)
 
 Generate a video from each caption and control pair using four denoising steps, with prompt emphasis on. Each example is one asynchronous job that saves an MP4 in `OUTPUT_DIR`.
 
-The notebook submits each job to `POST /v1/videos`, polls `GET /v1/videos/{id}` every five seconds, and downloads `GET /v1/videos/{id}/content` once the job completes. `GENERATION_TIMEOUT` limits the wait to 30 minutes per example. The latest job response is saved beside each video as `<control>.job.json`; failed or cancelled jobs and HTTP errors show their error details.
+The notebook submits each job to `POST /v1/videos`, polls `GET /v1/videos/{id}` every ten seconds, and downloads `GET /v1/videos/{id}/content` once the job completes. `GENERATION_TIMEOUT` limits the wait to 30 minutes per example. The latest job response is saved beside each video as `<control>.job.json`; failed or cancelled jobs and HTTP errors show their error details.
+
+If a download fails validation, the cell reports the control name and removes the temporary file. Any previous MP4 stays in place and the failed download is omitted from `outputs`.
 
 ```python
 GENERATION_TIMEOUT = 1800  # Maximum job wait per example, in seconds.
@@ -257,6 +285,7 @@ for name, case in cases.items():
     temporary_output = output.with_suffix(".mp4.part")
     try:
         temporary_output.write_bytes(response.content)
+        validate_output(temporary_output, name, case)
         temporary_output.replace(output)
     finally:
         temporary_output.unlink(missing_ok=True)

@@ -1,8 +1,9 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: OpenMDW-1.1
 
-"""Offline checks for AV artifact layout and WSM result validation."""
+"""Offline checks for AV artifacts, WSM results, and LiDAR outputs."""
 
+import importlib.util
 import json
 import sys
 import tempfile
@@ -51,6 +52,60 @@ class OutputTest(unittest.TestCase):
         (self.run / "response.json").write_text('{"id":"different"}')
         with self.assertRaises(ValueError):
             verify_av(self.root, "vllm")
+
+    @unittest.skipUnless(
+        importlib.util.find_spec("numpy") and importlib.util.find_spec("safetensors"),
+        "LiDAR validation requires numpy and safetensors",
+    )
+    def test_sglang_lidar_ranges(self):
+        import numpy as np
+        from safetensors.numpy import save_file
+
+        path = self.root / "lidar.safetensors"
+        shape = (2, 128, 1800)
+        tensors = {
+            "range_m": np.zeros(shape, dtype=np.float32),
+            "intensity": np.zeros(shape, dtype=np.float16),
+            "validity": np.zeros(shape, dtype=np.uint8),
+        }
+        metadata = {
+            "layout": "[sweeps, beams, azimuth]",
+            "fps": "10",
+            "min_range_m": "5",
+            "max_range_m": "100",
+            "invalid_range_m": "0",
+        }
+
+        def validate(distance, intensity=0.5, valid=1):
+            tensors["range_m"][1, 0, 0] = distance
+            tensors["intensity"][1, 0, 0] = intensity
+            tensors["validity"][1, 0, 0] = valid
+            save_file(tensors, path, metadata=metadata)
+            auto_helpers.validate_sglang_lidar(path, sweeps=2)
+
+        validate(5)
+        validate(100)
+        validate(0, intensity=0, valid=0)
+        for distance, intensity in ((5, 0), (0, 0.5)):
+            with self.subTest(masked=(distance, intensity)), self.assertRaisesRegex(ValueError, "masked"):
+                validate(distance, intensity, valid=0)
+
+        # Keep an in-range return in the same sweep as each outlier.
+        tensors["range_m"][1, 0, 1] = 50
+        tensors["validity"][1, 0, 1] = 1
+        for low, high, distance in (
+            ("5", "100", 0.1),
+            ("5", "100", 1000),
+            ("5.0000001", "100", 5),
+            ("5", "99.999999", 100),
+        ):
+            metadata.update(min_range_m=low, max_range_m=high)
+            with self.subTest(low=low, high=high, distance=distance), self.assertRaisesRegex(ValueError, "sweep 1"):
+                validate(distance)
+
+        metadata.update(min_range_m="2", max_range_m="150")
+        validate(2)
+        validate(150)
 
     def test_wsm(self):
         manifest = json.loads((AUTO / "assets/daytime_scene/transfer_auto_wsm.json").read_text())

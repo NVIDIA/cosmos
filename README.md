@@ -167,6 +167,10 @@ Cosmos 3 runs on Diffusers, Transformers, vLLM, vLLM-Omni, SGLang, TensorRT-LLM,
 
 ## Community & contributing
 
+The [Cosmos agent toolkit](toolkit/README.md) provides typed CLI plugins,
+[durable jobs, NeMo Relay tracing and agentic setup](toolkit/docs/agent-integration.md).
+Model serving and deployment recipes live in Cosmos Framework.
+
 Questions and ideas → [Discussions](https://github.com/NVIDIA/cosmos/discussions). Bugs → [Issues](https://github.com/NVIDIA/cosmos/issues). Inference skills → [skills/](skills/). Framework contributions → [Cosmos Framework](https://nvda.ws/4zMXvW8).
 
 ## Limitations & safety
