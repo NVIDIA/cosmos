@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: OpenMDW-1.1
 """Run the installed plugin through the same CLI, dispatcher and video client as an agent."""
 
+import asyncio
 import json
 import os
 import shutil
@@ -19,7 +20,7 @@ from click.testing import CliRunner
 from cosmos_action import chain, verification
 from cosmos_action.trajectory import DOMAINS, ActionLayout, DomainConfig
 from packaging.requirements import Requirement
-from PIL import Image
+from PIL import Image, ImageStat
 
 from cosmos_toolkit import async_video, discovery
 from cosmos_toolkit.cli import cli
@@ -483,6 +484,30 @@ def test_uncertain_overlap():
     first = chunk(0, TRAJECTORY)
     assert chain.combine_reports([first, chunk(12, None)]) is None
     assert chain.combine_reports([first, chunk(12, TRAJECTORY)]) is None
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="Requires system FFmpeg")
+def test_chained_frames_preserve_brightness(tmp_path):
+    # Reuse a static scene so any drift comes from the codec and frame conversion.
+    frame = Image.new("RGB", (64, 64))
+    for i in range(16):
+        x, y = i % 4 * 16, i // 4 * 16
+        frame.paste((32 + i * 12, 64 + i * 7, 208 - i * 10), (x, y, x + 16, y + 16))
+    source = tmp_path / "0.png"
+    frame.save(source)
+
+    async def round_trip():
+        sync = await chain.preflight(tmp_path, 5)
+        for i in range(6):
+            clip = tmp_path / f"clip-{i}.mp4"
+            await chain.encode(tmp_path, 5, clip)
+            await chain.decode(clip, 1, sync)
+            (tmp_path / "part-0.png").replace(source)
+
+    asyncio.run(round_trip())
+    expected = ImageStat.Stat(frame.convert("L")).mean[0]
+    with Image.open(source) as result:
+        assert ImageStat.Stat(result.convert("L")).mean[0] == pytest.approx(expected, abs=2)
 
 
 @pytest.mark.skipif(
