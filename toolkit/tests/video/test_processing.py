@@ -5,6 +5,7 @@ import errno
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -45,7 +46,8 @@ def decoded_colors(path):
     return "".join(colors)
 
 
-def test_probe_and_clip_on_rotated_video(invoke, tmp_path, system_ffmpeg):
+@pytest.mark.usefixtures("system_ffmpeg")
+def test_local_actions_keep_frame_order_and_partial_chunk(invoke, tmp_path):
     original = VIDEO.read_bytes()
     info = invoke("video", "probe", "--video", VIDEO)
     assert info == {
@@ -64,9 +66,20 @@ def test_probe_and_clip_on_rotated_video(invoke, tmp_path, system_ffmpeg):
     assert decoded_colors(dest) == "G"
     clipped = invoke("video", "probe", "--video", dest)
     assert (clipped["width"], clipped["height"], clipped["rotation"]) == (64, 96, 0)
-    sample = tmp_path / "file-created-with-current-umask"
+    # Exercise an existing empty path whose parent contains an FFmpeg pattern character.
+    folder = tmp_path / "100% video" / "parts"
+    folder.mkdir(parents=True)
+    folder.chmod(0o750)
+    before = folder.stat()
+    result = invoke("video", "chunk", "--video", VIDEO, "--seconds", ".2", "--output-dir", folder)
+    files = [folder / "chunk-00000000.mp4", folder / "chunk-00000001.mp4"]
+    assert result["paths"] == list(map(str, files))
+    assert result["start_timestamps"] == [0.0, 0.6]
+    assert [decoded_colors(path) for path in files] == ["RG", "B"]
+    assert (folder.stat().st_ino, folder.stat().st_mode) == (before.st_ino, before.st_mode)
+    sample = folder / "file-created-with-current-umask"
     sample.touch()
-    assert dest.stat().st_mode == sample.stat().st_mode
+    assert all(path.stat().st_mode == sample.stat().st_mode for path in [dest, *files])
     assert VIDEO.read_bytes() == original
 
 
@@ -93,6 +106,130 @@ def video_only_frame_count(path):
     return int(video["nb_read_frames"])
 
 
+@pytest.mark.usefixtures("system_ffmpeg")
+@pytest.mark.parametrize(
+    "seconds,counts", [(2 / 3, [20, 20, 20, 20, 10]), (0.1, [3] * 30), (1, [30] * 3)]
+)
+def test_chunk_cuts_on_video_frame_clock(invoke, tmp_path, seconds, counts):
+    result = invoke(
+        "video",
+        "chunk",
+        "--video",
+        AUDIO_LEAD,
+        "--seconds",
+        seconds,
+        "--output-dir",
+        tmp_path / "cuts",
+    )
+    assert [video_only_frame_count(p) for p in result["paths"]] == counts
+    assert result["start_timestamps"] == pytest.approx(
+        [sum(counts[:i]) / 30 for i in range(len(counts))]
+    )
+
+
+@pytest.mark.usefixtures("system_ffmpeg")
+@pytest.mark.parametrize("seconds,counts", [(1, [25, 25]), (0.5, [13, 12, 13, 12])])
+def test_timestamp_jump_preserves_all_frames_or_rejects_before_publication(
+    tmp_path, monkeypatch, seconds, counts
+):
+    # 50 MPEG-TS frames at 25 FPS, with an 11-second PTS jump after frame 25.
+    source = Path(__file__).with_name("timestamp-jump.ts")
+    monkeypatch.setenv("COSMOS_HOME", str(tmp_path / "home"))
+    folder = tmp_path / "parts"
+    folder.mkdir()
+    result = CliRunner().invoke(
+        cli,
+        [
+            "video",
+            "chunk",
+            "--video",
+            str(source),
+            "--seconds",
+            str(seconds),
+            "--output-dir",
+            str(folder),
+        ],
+    )
+    if result.exit_code == 0:
+        paths = json.loads(result.stdout)["result"]["paths"]
+        probe = ["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_frames"]
+        fields = ["-show_entries", "stream=nb_read_frames", "-of", "csv=p=0"]
+        assert [int(subprocess.check_output([*probe, *fields, path])) for path in paths] == counts
+    else:
+        assert result.exit_code == 2, result.output
+        error = json.loads(result.stdout)["error"]
+        assert error["code"] == "invalid_input" and "input timestamps" in error["message"]
+        assert list(folder.iterdir()) == []
+
+
+@pytest.mark.parametrize("stop", ["bad_count", "cancel"])
+def test_chunk_verification_stops_all_running_probes(processing, tmp_path, monkeypatch, stop):
+    files = [tmp_path / f"chunk-{i:08d}.mp4" for i in range(5)]
+    for file in files:
+        file.touch()
+    probe = tmp_path / "ffprobe"
+    probe.write_text(
+        f"#!{sys.executable}\n"
+        "import os, sys, time\n"
+        "from pathlib import Path\n"
+        "part = Path(sys.argv[-1])\n"
+        "part.with_suffix('.pid').write_text(str(os.getpid()))\n"
+        "while not part.with_suffix('.release').exists(): time.sleep(0.01)\n"
+        "print(2)\n"
+    )
+    probe.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setattr(os, "process_cpu_count", lambda: 2, raising=False)
+
+    async def verify():
+        task = asyncio.create_task(processing._verify_chunks(tmp_path, files, list(range(5)), 5))
+        try:
+            async with asyncio.timeout(5):
+                while len(list(tmp_path.glob("*.pid"))) < 2:
+                    if task.done():
+                        await task
+                    await asyncio.sleep(0.01)
+                if stop == "bad_count":
+                    files[0].with_suffix(".release").touch()
+                    with pytest.raises(ToolkitError, match="frame count is 2, expected 1") as err:
+                        await task
+                    assert err.value.code == "invalid_input" and err.value.exit_code == 2
+                else:
+                    task.cancel()
+                    with pytest.raises(asyncio.CancelledError):
+                        await task
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    asyncio.run(verify())
+    markers = sorted(tmp_path.glob("*.pid"))
+    assert markers == [p.with_suffix(".pid") for p in files[:2]]
+    for marker in markers:
+        with pytest.raises(ProcessLookupError):
+            os.kill(int(marker.read_text()), 0)
+
+
+def test_unsupported_hard_links_fail_before_encoding(processing, tmp_path, monkeypatch):
+    def unsupported(*args):
+        raise OSError(errno.EOPNOTSUPP, "Operation not supported")
+
+    monkeypatch.setattr(os, "link", unsupported)
+    monkeypatch.setattr(processing, "_encode_chunks", lambda *args: pytest.fail("started encode"))
+    folder = tmp_path / "parts"
+    with pytest.raises(ToolkitError, match="hard link") as error:
+        asyncio.run(processing.chunk(VIDEO, 0.2, folder))
+    assert error.value.code == "output_write" and not folder.exists()
+
+
+def test_nonempty_output_names_hidden_entry(processing, tmp_path):
+    leftover = tmp_path / ".cosmos-interrupted"
+    leftover.mkdir()
+    with pytest.raises(ToolkitError, match=leftover.name) as error:
+        asyncio.run(processing.chunk(VIDEO, 0.2, tmp_path))
+    assert error.value.exit_code == 2 and list(tmp_path.iterdir()) == [leftover]
+
+
 @pytest.mark.parametrize(
     ("start", "end", "count"),
     [
@@ -114,6 +251,32 @@ def test_clip_uses_first_video_frame_and_accepts_literal_paths(
     assert video_only_frame_count(result["path"]) == count
 
 
+@pytest.mark.usefixtures("system_ffmpeg")
+def test_batched_cuts_match_single_pass(tmp_path, monkeypatch, processing):
+    monkeypatch.setattr(processing, "_CUTS_PER_BATCH", 2)
+    result = asyncio.run(processing.chunk(AUDIO_LEAD, 2 / 3, tmp_path / "parts"))
+    assert [video_only_frame_count(p) for p in result.paths] == [20, 20, 20, 20, 10]
+    assert result.start_timestamps == pytest.approx([i * 2 / 3 for i in range(5)])
+
+
+@pytest.mark.usefixtures("system_ffmpeg")
+def test_failed_publication_preserves_an_existing_directory(processing, tmp_path, monkeypatch):
+    folder = tmp_path / "parts"
+    folder.mkdir()
+    actual_link = os.link
+
+    def conflict_on_second_part(source, dest):
+        if dest.name == "chunk-00000001.mp4":
+            dest.write_bytes(b"another writer")
+        actual_link(source, dest)
+
+    monkeypatch.setattr(os, "link", conflict_on_second_part)
+    with pytest.raises(ToolkitError, match="Could not publish"):
+        asyncio.run(processing.chunk(VIDEO, 0.4, folder))
+    assert [p.name for p in folder.iterdir()] == ["chunk-00000001.mp4"]
+    assert next(folder.iterdir()).read_bytes() == b"another writer"
+
+
 def test_invalid_inputs_leave_no_output(tmp_path, processing, system_ffmpeg):
     dest = tmp_path / "unused.mp4"
     for start, end, message in [
@@ -125,9 +288,16 @@ def test_invalid_inputs_leave_no_output(tmp_path, processing, system_ffmpeg):
         assert error.value.exit_code == 2
     with pytest.raises(ToolkitError, match="different from the input"):
         asyncio.run(processing.clip(VIDEO, 0, 1, VIDEO))
+    marker = tmp_path / "unrelated.mp4"
+    marker.write_bytes(b"keep")
+    with pytest.raises(ToolkitError, match="new or empty"):
+        asyncio.run(processing.chunk(VIDEO, 1, tmp_path))
+    with pytest.raises(ToolkitError, match="duration"):
+        asyncio.run(processing.chunk(VIDEO, 0, tmp_path / "parts"))
     with pytest.raises(ToolkitError, match="local video"):
         asyncio.run(processing.probe_async("https://example.test/clip.mp4"))
-    assert list(tmp_path.iterdir()) == []
+    assert list(tmp_path.iterdir()) == [marker]
+    assert marker.read_bytes() == b"keep"
 
 
 @pytest.mark.parametrize("kind", ["existing", "dangling", "created_during_encode"])
@@ -205,7 +375,41 @@ def test_clip_keeps_concurrent_output_on_link_error(
     assert list(tmp_path.iterdir()) == [dest]
 
 
-@pytest.mark.parametrize("action", ["probe", "clip"])
+@pytest.mark.usefixtures("system_ffmpeg")
+def test_cancel_chunk_reaps_encoder_and_discards_incomplete_parts(
+    processing, tmp_path, monkeypatch
+):
+    # Stand in for a long encode after FFmpeg has opened the first segment.
+    binary = tmp_path / "ffmpeg"
+    binary.write_text(
+        '#!/bin/sh\nif [ "$1" = "-version" ]; then echo "ffmpeg version 4.4"; exit; fi\n'
+        "echo $$ > chunk-00000000.mp4\nexec /bin/sleep 30\n"
+    )
+    binary.chmod(0o755)
+
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    output = tmp_path / "chunks"
+
+    async def cancel_after_first_write():
+        task = asyncio.create_task(processing.chunk(VIDEO, 1, output))
+        async with asyncio.timeout(5):
+            while not list(output.glob(".cosmos-*/*.mp4")):
+                if task.done():
+                    await task
+                await asyncio.sleep(0.01)
+            segment = next(output.glob(".cosmos-*/*.mp4"))
+            pid = int(segment.read_text())
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            with pytest.raises(ProcessLookupError):
+                os.kill(pid, 0)
+
+    asyncio.run(cancel_after_first_write())
+    assert list(tmp_path.iterdir()) == [binary]
+
+
+@pytest.mark.parametrize("action", ["probe", "clip", "chunk"])
 def test_local_video_timeout_has_no_remote_outcome(action, tmp_path, monkeypatch):
     from click.testing import CliRunner
 
@@ -225,6 +429,7 @@ def test_local_video_timeout_has_no_remote_outcome(action, tmp_path, monkeypatch
     flags = {
         "probe": [],
         "clip": ["--start", "0", "--end", "1", "--output", str(tmp_path / "out.mp4")],
+        "chunk": ["--seconds", "1", "--output-dir", str(tmp_path / "parts")],
     }
     result = CliRunner().invoke(
         cli, ["video", action, "--video", str(VIDEO), *flags[action], "--timeout", "0.5"]
