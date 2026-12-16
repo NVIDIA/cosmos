@@ -135,6 +135,11 @@ Use `cosmos jobs wait JOB_ID` to retrieve the result. If the wait times out, che
 `cosmos jobs get JOB_ID` before considering another submission.
 
 Compare `submitted_actions` and, when available, `reported_actions` in the result with the saved array.
+When `capabilities.video_validation` is true, check `observed` and `warnings` for the saved file
+and each chunk. Expect one more frame than action rows at the prepared rate and input resolution.
+If `observed` is null, report that the file was not verified automatically. Investigate warnings
+before resubmitting a job. Keep the backend's `effective` values separate from file measurements.
+
 Keep the inputs and provenance alongside `vision.mp4`. Inspect the starting frame, timing and predicted
 motion in the video before reporting success. For the Bridge pot task, report pickup and final
 placement separately. If the clip ends with the pot still raised, placement remains unverified.

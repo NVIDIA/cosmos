@@ -10,14 +10,15 @@ from tempfile import TemporaryDirectory
 
 from PIL import Image
 
-from cosmos_toolkit import Empty, ToolkitError
+from cosmos_toolkit import ToolkitError
 from cosmos_toolkit.generate import Effective
 from cosmos_toolkit.outputs import save_media
 
 from .trajectory import Trajectory
+from .verification import Verification
 
 
-class Chunk(Empty):
+class Chunk(Verification):
     start: int
     request_id: str
     model: str | None
@@ -168,7 +169,7 @@ async def chain_video(ctx, inputs, image, steps, fps, generate):
             sync = await preflight(base, fps)
             path = base / "clip.mp4"
             for start, stop in zip(offsets, [*offsets[1:], len(rows)], strict=True):
-                video, echo = await generate(image, rows[start : start + steps], path)
+                video, echo, validation = await generate(image, rows[start : start + steps], path)
                 chunks.append(
                     Chunk(
                         start=start,
@@ -176,6 +177,7 @@ async def chain_video(ctx, inputs, image, steps, fps, generate):
                         model=video.model,
                         effective=video.effective,
                         reported_actions=echo,
+                        **validation.model_dump(),
                     )
                 )
                 ctx.observe("action_chunk", {"start": start, "request_id": video.request_id})

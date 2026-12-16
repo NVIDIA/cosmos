@@ -188,16 +188,16 @@ the deployment allows URL inputs. Unreported settings remain null in `effective`
 
 ## Predict video from actions
 
-The optional `action` plugin predicts one clip from a starting image and a prepared action sequence.
+The optional `action` plugin predicts video from a starting image and a prepared action sequence.
 It requires toolkit 0.1.1 or later in the 0.1 series to read actions from the
 completed job. It uses the `generate image2video` server and credentials. The plugin
 selects the asynchronous `/v1/videos` route even if `configure` chose the synchronous
 route for Generate. It leaves the saved configuration unchanged.
 
-Tested with Cosmos3-Nano on vLLM-Omni. Use the model ID or alias served by your
-deployment. `cosmos action --check` verifies that the server lists the configured
-model. To verify forward dynamics support, run a prediction and check the action
-report and the video.
+Tested with Cosmos3-Nano and Cosmos3-Edge on vLLM-Omni. Use the model ID or alias
+served by your deployment. `cosmos action --check` verifies that the server lists the
+configured model. To verify forward dynamics support, run a prediction and check
+the action report and the video.
 
 From the repository root, activate the toolkit environment and substitute your server
 URL below. Skip `configure` if Generate already points to that server.
@@ -273,6 +273,25 @@ or backend settings. A missing report or disagreement in the overlap makes the c
 `reported_actions` null. The job records each backend ID even if a later call fails.
 Use `--async` and set `--timeout` for the entire sequence. Retrying the whole command
 can repeat completed requests.
+
+### Check the saved video
+
+For automatic checks, install the optional `video` plugin with the `probe` action in
+the same environment and put ffprobe 4.4 or later on PATH. Run `cosmos action --check`.
+When `capabilities.video_validation` is true, Action inspects each downloaded clip
+and the final MP4. Without the plugin or ffprobe, predictions still work and
+`observed` stays null.
+
+| Result field | What to check |
+|---|---|
+| `effective` | Settings reported by the server. Missing values stay null. |
+| `observed` | Decoded frame count, average fps and resolution of the saved file. |
+| `warnings` | Differences from the request or server report, or a failed inspection. |
+
+For a chained run, inspect `chunks` for the individual results. The top-level
+`observed` describes the joined file. A warning preserves the video and does
+not trigger another model call. A clip with the wrong frame count cannot seed a
+reliable join, so chaining stops in that case. Inspect the motion separately.
 
 ## Harness skill
 

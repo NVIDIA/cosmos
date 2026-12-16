@@ -20,6 +20,7 @@ from cosmos_toolkit.outputs import source_file
 
 from .chain import Chunk, can_chain, chain_video
 from .trajectory import DOMAINS, Domain, ForwardInput, Trajectory, caption
+from .verification import Observed, Verification, verify, video_probe
 
 BACKEND = "openai.video.async"
 
@@ -47,7 +48,7 @@ def binding(ctx: Context, overrides: Overrides) -> Settings:
     return settings.model_copy(update={"backend": BACKEND})
 
 
-class Prediction(Generated):
+class Prediction(Generated, Verification):
     domain: Domain
     submitted_actions: Trajectory
     reported_actions: Trajectory | None
@@ -86,6 +87,9 @@ async def predict(ctx: Context, inputs: ForwardInput, settings: Overrides) -> Pr
         },
     )
 
+    probe = video_probe(ctx)
+    expected = Observed(frames=layout.steps + 1, fps=fps, resolution=request.size)
+
     async def generate(image: Path, rows: Trajectory, output: Path | None):
         reported = None
 
@@ -107,21 +111,28 @@ async def predict(ctx: Context, inputs: ForwardInput, settings: Overrides) -> Pr
             }
         )
         video = await generate_video(ctx, part, server, on_completed=completed)
-        return video, reported
+        return video, reported, await verify(ctx, probe, video, expected)
 
     chunks = []
     if len(inputs.actions) > layout.steps:
         media, chunks, reported = await chain_video(ctx, inputs, image, layout.steps, fps, generate)
         # The aggregate is a local file. Only its constituent videos have backend reports.
         video = Generated(**media.model_dump(), effective=Effective())
+        full = expected.model_copy(update={"frames": len(inputs.actions) + 1})
+        validation = await verify(ctx, probe, video, full)
+        for chunk in chunks:
+            validation.warnings.extend(
+                f"Chunk at step {chunk.start}. {warning}" for warning in chunk.warnings
+            )
     else:
-        video, reported = await generate(image, inputs.actions, inputs.output)
+        video, reported, validation = await generate(image, inputs.actions, inputs.output)
     return Prediction(
         **video.model_dump(),
         domain=inputs.domain,
         submitted_actions=inputs.actions,
         reported_actions=reported,
         chunks=chunks,
+        **validation.model_dump(),
     )
 
 
@@ -141,6 +152,7 @@ class ActionTool(Tool):
             "layouts": {name: config.describe() for name, config in DOMAINS.items()},
             "backends": [BACKEND],
             "chain": can_chain(),
+            "video_validation": video_probe(ctx) is not None,
         }
         try:
             server = binding(ctx, settings)
