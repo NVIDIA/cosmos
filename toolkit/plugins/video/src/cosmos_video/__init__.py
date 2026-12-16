@@ -49,7 +49,10 @@ async def chat(ctx, inputs, settings):
         url = ctx.media.data_url("image/jpeg", jpeg)
         blocks.append({"type": "image_url", "image_url": {"url": url}})
     content[position : position + 1] = blocks
-    reply = await ctx.vlm.chat(messages=history, tools=inputs.tools, settings=vlm_settings)
+    controls = inputs.model_dump(include={"seed", "max_tokens"}, exclude_none=True)
+    reply = await ctx.vlm.chat(
+        messages=history, tools=inputs.tools, settings=vlm_settings, **controls
+    )
     result = reply.model_dump()
     result["effective"].update(sent_frame_indices=indices, sent_timestamps=timestamps)
     return SampleOutput.model_validate({**result, "requested_fps": inputs.fps})

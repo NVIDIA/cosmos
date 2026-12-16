@@ -97,6 +97,16 @@ def video_chat(monkeypatch, tmp_path):
     return invoke, post
 
 
+def test_chat_forwards_generation_controls_but_samples_locally(video_chat, system_ffmpeg):
+    invoke, post = video_chat
+    clip = Path(__file__).with_name("rotated-vfr.mp4")
+    result = invoke("--video", str(clip), "--fps", "4", "--seed", "0", "--max-tokens", "64")
+    assert result.exit_code == 0, result.output
+    request = post.await_args.kwargs["json"]
+    assert request["seed"] == 0 and request["max_tokens"] == 64
+    assert "media_io_kwargs" not in request
+
+
 def test_chat_sends_rotated_frames_then_local_image(video_chat, tmp_path, system_ffmpeg):
     invoke, post = video_chat
     image = tmp_path / "still.png"
