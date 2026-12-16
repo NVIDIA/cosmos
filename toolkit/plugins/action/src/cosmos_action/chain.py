@@ -92,6 +92,9 @@ async def decode(path, limit, sync):
         "-map",
         "0:V:0",
         *sync,
+        # FFmpeg's default YUV-to-RGB conversion can darken the image at each handoff.
+        "-vf",
+        "scale=flags=accurate_rnd+full_chroma_int+bicubic",
         "-frames:v",
         str(limit),
         "-start_number",
