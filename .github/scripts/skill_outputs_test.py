@@ -18,6 +18,7 @@ sys.path.insert(0, str(SKILLS / "cosmos3-inference-action-inverse-dynamics" / "s
 sys.path.insert(0, str(SKILLS / "cosmos3-inference-action-forward-dynamics" / "scripts"))
 import auto_helpers  # noqa: E402
 import forward_inputs  # noqa: E402
+import prepare_bridge  # noqa: E402
 import prepare_umi  # noqa: E402
 from verify_av import verify_av  # noqa: E402
 
@@ -63,6 +64,82 @@ class UmiTest(unittest.TestCase):
             self.assertEqual([len(row) for row in actions], [10] * 16)
             # The first gripper width after one pass through the UMI quantile transform.
             self.assertAlmostEqual(actions[0][-1], 0.690917, places=5)
+
+
+class BridgeTest(unittest.TestCase):
+    root = SKILLS / "cosmos3-inference-action" / "assets" / "bridge_lerobot_example"
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.run = Path(tmp.name) / "run"
+        self.path = Path(tmp.name) / "actions.json"
+
+    def test_bridge_metadata(self):
+        info = json.loads((self.root / "meta/info.json").read_text())
+        self.assertEqual(prepare_bridge.recording_rate(info), 5)
+        with self.assertRaises(ValueError):
+            prepare_bridge.recording_rate({**info, "source_summary": {"dataset_name": "fractal"}})
+        info["features"]["action"]["shape"] = [10]
+        with self.assertRaises(ValueError):
+            prepare_bridge.recording_rate(info)
+
+    def test_prepared_actions(self):
+        actions = [[0.1] * 10] * 16
+        self.path.write_text(json.dumps(actions))
+        self.assertEqual(prepare_bridge.read_actions(self.path), actions)
+        for invalid in [actions[:-1], [[0] * 7] * 16, [[True] * 10] * 16, [[float("inf")] * 10] * 16]:
+            self.path.write_text(json.dumps(invalid))
+            with self.assertRaises(ValueError):
+                prepare_bridge.read_actions(self.path)
+
+    def test_recording_clock(self):
+        times = [2 + i / 5 for i in range(17)]
+        forward_inputs.check_timestamps(times, 5)
+        for invalid in (times[:-1], [*times, 5.4], [*times[:-1], None], [*times[:-1], 5.5]):
+            with self.assertRaises(ValueError):
+                forward_inputs.check_timestamps(invalid, 5)
+
+    @unittest.skipUnless(importlib.util.find_spec("av") and importlib.util.find_spec("PIL"), "Requires PyAV and Pillow")
+    def test_prepared_pair(self):
+        import av
+        from PIL import Image
+
+        video = self.run.parent / "clip.mp4"
+        with av.open(str(video), "w") as dest:
+            stream = dest.add_stream("mpeg4", rate=5)
+            stream.width, stream.height = 32, 32
+            for i in range(17):
+                frame = av.VideoFrame.from_image(Image.new("RGB", (32, 32), (i * 10, 0, 0)))
+                dest.mux(stream.encode(frame))
+            dest.mux(stream.encode())
+        actions = [[i / 10] * 10 for i in range(16)]
+        self.path.write_text(json.dumps(actions))
+        prepare_bridge.prepare_pair(video, self.path, self.run, "Move the pot", 4, 20)
+        request = json.loads((self.run / "request.json").read_text())
+        self.assertEqual((request["domain"], request["view"], request["fps"]), ("bridge_orig_lerobot", "ego_view", 5))
+        self.assertEqual((request["prompt"], request["seed"], request["num_inference_steps"]), ("Move the pot", 4, 20))
+        self.assertEqual(json.loads(Path(request["actions"]).read_text()), actions)
+        with Image.open(request["image"]) as image, av.open(str(video)) as clip:
+            self.assertEqual(image.tobytes(), next(clip.decode(video=0)).to_image().tobytes())
+        source = json.loads((self.run / "provenance.json").read_text())
+        self.assertEqual(source["video_timestamps_s"], [i / 5 for i in range(17)])
+
+    @unittest.skipUnless(
+        importlib.util.find_spec("cosmos_framework") and importlib.util.find_spec("lerobot"),
+        "Bridge decoding requires the Framework environment with LeRobot",
+    )
+    def test_bridge_episode(self):
+        prepare_bridge.prepare(self.root, self.run)
+        source = json.loads((self.run / "provenance.json").read_text())
+        request = json.loads((self.run / "request.json").read_text())
+        self.assertEqual(source["source"]["episode_index"], 46137)
+        self.assertEqual(request["prompt"], source["source"]["task"])
+        self.assertEqual((request["domain"], request["view"], request["fps"]), ("bridge_orig_lerobot", "ego_view", 5))
+        actions = json.loads(Path(request["actions"]).read_text())
+        self.assertEqual([len(row) for row in actions], [10] * 16)
+        # A second normalization or clipping would change this rotation component.
+        self.assertAlmostEqual(actions[11][8], 1.581032, places=4)
 
 
 class OutputTest(unittest.TestCase):
