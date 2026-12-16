@@ -45,7 +45,7 @@ The small sample media live under `$COSMOS_ACTION_SKILL/assets/`. The larger dat
 ## Run UMI or Bridge with the Action plugin
 
 Use this path when Generate already points to a vLLM-Omni server that supports forward dynamics.
-Run `cosmos action --check` and confirm readiness and a layout of 16 steps by 10 values for your domain.
+Run `cosmos action --check` and confirm the endpoint, model, readiness and a layout of 16 steps by 10 values for your domain.
 See the [toolkit instructions](../../toolkit/README.md) for plugin installation and server configuration.
 Keep the toolkit environment active for `cosmos`. Use the Framework Python from Variant 1 for
 preparation. It needs PyAV and Pillow for the MP4 example and LeRobot for raw episodes.
@@ -117,7 +117,7 @@ For a longer LeRobot prediction, pass `--steps N` to the preparation command abo
 Keep the default of 16 for a single clip or the supplied Bridge MP4 and JSON.
 The helper checks the entire interval and sets `chain` in the request for longer sequences.
 Check that the user wants the full sequence before submitting multiple model requests.
-The [chaining instructions](../../toolkit/README.md#longer-action-sequences) cover FFmpeg and timeouts.
+The [chaining instructions](../../toolkit/README.md#longer-action-sequences) cover the required video plugin, FFmpeg and timeouts.
 
 | Bundled recording | Preparation option | Model calls | Expected output |
 |---|---|---|---|
@@ -136,13 +136,22 @@ and idempotency key to recover an interrupted submission. Save the job ID before
 These commands use `jq` to read the CLI's JSON.
 
 ```bash
-cosmos action forward-dynamics --json "$(cat "$run/request.json")" \
-  --async --idempotency-key "forward-$run" > "$run/submit.json" &&
-  jq -er '.job.job_id' "$run/submit.json" > "$run/job_id"
+(
+  status=0
+  cosmos action forward-dynamics --json "$(cat "$run/request.json")" \
+    --async --idempotency-key "forward-$run" > "$run/submit.json" || status=$?
+  if job_id=$(jq -er '.job.job_id // empty' "$run/submit.json"); then
+    printf '%s\n' "$job_id" > "$run/job_id"
+  elif [ "$status" -eq 0 ]; then
+    exit 1
+  fi
+  exit "$status"
+)
 ```
 
-Once the job ID is saved, wait for that job. If the wait times out, run the same wait again or
-check `cosmos jobs get "$job_id"`. The original job continues running.
+A retry can return a failed job. The command saves its ID and keeps the failure status.
+Inspect that job with `cosmos jobs get` before retrying. For a running job, wait for completion.
+If the wait times out, run the same wait again or check `cosmos jobs get "$job_id"`. The original job continues running.
 
 ```bash
 job_id="$(cat "$run/job_id")"

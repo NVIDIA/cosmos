@@ -200,17 +200,24 @@ configured model. To verify forward dynamics support, run a prediction and check
 the action report and the video.
 
 From the repository root, activate the toolkit environment and substitute your server
-URL below. Skip `configure` if Generate already points to that server.
+URL below. When switching servers, use the full `/v1/videos` route. Configuring
+only the base URL can preserve an older image2video binding for a custom model alias.
 
 ```bash
 source toolkit/.venv/bin/activate
 cosmos plugin install --name action
-cosmos configure --endpoint http://localhost:8001/v1
+cosmos configure --endpoint http://localhost:8001/v1/videos
 cosmos action --check
 ```
 
-Read `capabilities.layouts` from `cosmos action --check` for the step count, row
-width, default frame rate and image size of each domain. Supply a JSON file or pass
+Before submitting images or actions, confirm the `endpoint` and `model` in the check
+result. The check makes no inference request. Running `cosmos action --probe` or
+`cosmos setup` submits one small test prediction with a synthetic image, then removes
+the temporary files. The probe creates no local job record.
+
+Read `capabilities.layouts` or the `x-domain-layouts` field on `actions` in the input
+schema for the column order, units, normalization and default frame rate. UMI uses
+the next observation's gripper width. Bridge uses the current action's gripper command. Supply a JSON file or pass
 the array in the `actions` field of `--json`. Each row represents one step and must
 contain only finite numbers. The plugin checks the shape and values before submission.
 
@@ -252,9 +259,11 @@ video separately to judge whether the predicted motion completes the task.
 ### Longer action sequences
 
 By default the command accepts exactly one chunk. Pass `--chain` only when you want
-one model request per 16 steps, rounded up. This requires system FFmpeg with PNG and
-MPEG-4 support. The plugin checks the codecs before it submits the first request.
-The original single-call path works without FFmpeg.
+one model request per 16 steps, rounded up. Install the optional `video` plugin
+with frame I/O v1 and system FFmpeg 4.4+ with PNG and MPEG-4 support.
+Check `capabilities.chain` before use. The plugin tests the codecs again at the
+requested rate before submitting the first request. Single predictions work
+without the video plugin or FFmpeg.
 
 ```bash
 cosmos action forward-dynamics --domain umi --image "$assets/images/umi.png" \
@@ -276,7 +285,7 @@ can repeat completed requests.
 
 ### Check the saved video
 
-For automatic checks, install the optional `video` plugin with the `probe` action in
+For automatic checks, install the optional `video` plugin with frame I/O v1 in
 the same environment and put ffprobe 4.4 or later on PATH. Run `cosmos action --check`.
 When `capabilities.video_validation` is true, Action inspects each downloaded clip
 and the final MP4. Without the plugin or ffprobe, predictions still work and
@@ -689,6 +698,10 @@ uv run --project toolkit ruff check toolkit
 uv run --project toolkit ruff format --check toolkit
 uv run --project toolkit pytest -q toolkit/tests
 uv run --project toolkit --with-editable ./toolkit/plugins/action --with-editable ./toolkit \
+  pytest -q toolkit/plugins/action/tests
+# With the video plugin source and FFmpeg installed, require real media checks.
+COSMOS_TEST_VIDEO=1 uv run --project toolkit --with-editable ./toolkit/plugins/action \
+  --with-editable ./toolkit/plugins/video --with-editable ./toolkit \
   pytest -q toolkit/plugins/action/tests
 (cd toolkit && uv build)
 uv build toolkit/plugins/action --out-dir toolkit/dist

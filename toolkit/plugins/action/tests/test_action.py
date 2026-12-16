@@ -5,6 +5,7 @@
 import asyncio
 import json
 import os
+import re
 import shutil
 import subprocess
 from email import message_from_bytes
@@ -12,19 +13,25 @@ from email.policy import default
 from importlib.metadata import requires, version
 from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
 
 import cosmos_action
 import httpx
 import pytest
 from click.testing import CliRunner
 from cosmos_action import chain, verification
-from cosmos_action.trajectory import DOMAINS, ActionLayout, DomainConfig
+from cosmos_action.trajectory import DOMAINS, ActionLayout
 from packaging.requirements import Requirement
 from PIL import Image, ImageStat
 
 from cosmos_toolkit import async_video, discovery
 from cosmos_toolkit.cli import cli
+from cosmos_toolkit.runtime import Runtime
 
+WITH_VIDEO = os.environ.get("COSMOS_TEST_VIDEO") == "1"
+video_integration = pytest.mark.skipif(
+    not WITH_VIDEO, reason="Set COSMOS_TEST_VIDEO=1 with cosmos-video and FFmpeg"
+)
 MODEL = "nvidia/Cosmos3-Nano"
 ENDPOINT = "https://model.test/v1"
 TRAJECTORY = [[i / 100] * 9 + [i % 2] for i in range(16)]
@@ -85,7 +92,27 @@ def test_plugin_discovery_and_schema():
     schema = run("plugin", "schema", "--tool", "action")["result"]
     fields = schema["actions"]["forward-dynamics"]["input_schema"]["properties"]
     assert fields["domain"]["enum"] == list(DOMAINS)
-    assert "actions" in fields
+    layouts = fields["actions"]["x-domain-layouts"]
+    assert set(layouts) == set(DOMAINS)
+    for domain, rate in [("umi", 20), ("bridge_orig_lerobot", 5)]:
+        layout = layouts[domain]
+        assert layout["columns"] == [
+            "pos_x",
+            "pos_y",
+            "pos_z",
+            "rot_0",
+            "rot_1",
+            "rot_2",
+            "rot_3",
+            "rot_4",
+            "rot_5",
+            "gripper",
+        ]
+        assert "metres" in layout["translation"] and "rot6d" in layout["rotation"]
+        assert "q01" in layout["normalization"] and "q99" in layout["normalization"]
+        assert layout["default_fps"] == rate
+    assert "next observation" in layouts["umi"]["gripper"]
+    assert "current action" in layouts["bridge_orig_lerobot"]["gripper"]
 
 
 @pytest.mark.parametrize(
@@ -146,7 +173,7 @@ def test_missing_model_is_still_a_configuration_error(monkeypatch):
 @pytest.fixture
 def server(monkeypatch, tmp_path):
     class Calls(list):
-        echo = TRAJECTORY
+        action_report = {"action": {"data": TRAJECTORY}}
         model = MODEL
 
     calls = Calls()
@@ -189,7 +216,7 @@ def server(monkeypatch, tmp_path):
                     "id": "v",
                     "status": "completed",
                     "num_frames": 17,
-                    "action": {"data": calls.echo},
+                    **calls.action_report,
                 },
                 request=request,
             )
@@ -219,12 +246,18 @@ def test_check_does_not_submit(server):
     state = run("action", "--check")["result"]
     assert state["ready"]
     assert state["capabilities"]["domains"] == ["umi", "bridge_orig_lerobot"]
-    assert state["capabilities"]["layouts"]["umi"] == {
+    schema = run("plugin", "schema", "--tool", "action")["result"]["actions"]["forward-dynamics"]
+    assert (
+        state["capabilities"]["layouts"]
+        == schema["input_schema"]["properties"]["actions"]["x-domain-layouts"]
+    )
+    assert state["capabilities"]["forward-dynamics"]
+    assert {
         "steps": 16,
         "action_dim": 10,
         "default_fps": 20,
         "image_size": 256,
-    }
+    }.items() <= state["capabilities"]["layouts"]["umi"].items()
     assert [str(c.url) for c in server] == [ENDPOINT + "/models"]
 
 
@@ -316,7 +349,7 @@ def test_request_and_echo(tmp_path, server, domain, override, fps, tier, duratio
 
 @pytest.mark.parametrize("echo", [None, [[1]], [[0] * 10] * 16])
 def test_never_copy_requested_actions_into_backend_report(server, echo):
-    server.echo = echo
+    server.action_report = {"action": {"data": echo}}
     result = predict()["result"]
     assert result["submitted_actions"] == TRAJECTORY
     assert result["reported_actions"] == (echo if echo and len(echo) == 16 else None)
@@ -341,6 +374,15 @@ def test_configured_generate_endpoint(tmp_path, monkeypatch, server):
     reply = predict("--fps", "60", "--view", "wrist_view")
     assert "fixture-secret" not in json.dumps(reply)
     assert config.read_text() == original
+    settings = reply["job"]["input"]["settings"]
+    assert settings["backend"] == "openai.video.async"
+    assert settings["api_key"]["$cosmos_secret"]["reference"] == {"env": "TEST_API_KEY"}
+    config.write_text("{}")
+    restored = cosmos_action.ActionTool().restore_settings(Runtime(), settings)
+    assert (
+        restored.model == server.model and restored.api_key.get_secret_value() == "fixture-secret"
+    )
+    config.write_text(original)
     assert server[1].url.path == "/v1/videos"
     assert form_fields(server[1])["model"].decode() == server.model
     assert b"wrist-mounted" in server[1].content
@@ -389,7 +431,7 @@ def test_selected_domain_controls_validation_and_request(monkeypatch, tmp_path, 
     monkeypatch.setitem(
         DOMAINS,
         "umi",
-        DomainConfig(ActionLayout(steps=3, action_dim=2), default_fps=10, image_size=256),
+        DOMAINS["umi"]._replace(layout=ActionLayout(steps=3, action_dim=2), default_fps=10),
     )
     assert predict(code=2)["error"]["message"] == "Expected 3 action rows"
     path = tmp_path / "a.json"
@@ -441,28 +483,30 @@ def test_chain_cli(tmp_path, server, monkeypatch, length):
     server.videos = [VIDEO, VIDEO]
     last = length - 16
 
-    async def preflight(base, fps):
-        return ()
+    class Sequence:
+        def __init__(self):
+            self.values = []
 
-    async def decode(path, limit, sync):
-        assert limit == 18
-        second = len(server) == 4
-        for i in range(17):
-            value = 255 if second and i == 0 else i + (last if second else 0)
-            Image.new("RGB", (2, 2), (value, 0, 0)).save(path.parent / f"part-{i}.png")
+        async def append(self, path, *, expected, start, stop):
+            assert expected == 17
+            second = bool(self.values)
+            clip = list(range(last, last + 17)) if second else list(range(17))
+            if second:
+                clip[0] = 255
+            self.values.extend(clip[start:stop])
+            png = path.parent / "handoff.png"
+            Image.new("RGB", (2, 2), (self.values[-1], 0, 0)).save(png)
+            return png
 
-    async def encode(folder, fps, target):
+        async def encode(self, target):
+            assert self.values == list(range(length + 1))
+            target.write_bytes(VIDEO)
+
+    async def prepare(folder, fps):
         assert fps == 5
-        assert len(list(folder.glob("*.png"))) == length + 1
-        for i in range(length + 1):
-            with Image.open(folder / f"{i}.png") as img:
-                assert img.getpixel((0, 0))[0] == i
-        target.write_bytes(VIDEO)
+        return Sequence()
 
-    monkeypatch.setattr(chain, "can_chain", lambda: True)
-    monkeypatch.setattr(chain, "preflight", preflight)
-    monkeypatch.setattr(chain, "decode", decode)
-    monkeypatch.setattr(chain, "encode", encode)
+    monkeypatch.setattr(cosmos_action, "frame_io", lambda ctx: SimpleNamespace(prepare=prepare))
     result = predict("--chain", domain="bridge_orig_lerobot")["result"]
     assert len(server) == 4
     with Image.open(BytesIO(form_fields(server[2])["input_reference"])) as handoff:
@@ -486,7 +530,7 @@ def test_uncertain_overlap():
     assert chain.combine_reports([first, chunk(12, TRAJECTORY)]) is None
 
 
-@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="Requires system FFmpeg")
+@video_integration
 def test_chained_frames_preserve_brightness(tmp_path):
     # Reuse a static scene so any drift comes from the codec and frame conversion.
     frame = Image.new("RGB", (64, 64))
@@ -497,12 +541,17 @@ def test_chained_frames_preserve_brightness(tmp_path):
     frame.save(source)
 
     async def round_trip():
-        sync = await chain.preflight(tmp_path, 5)
+        from cosmos_video import Video
+
         for i in range(6):
+            seq = await Video.frame_io.prepare(tmp_path / f"frames-{i}", 5)
             clip = tmp_path / f"clip-{i}.mp4"
-            await chain.encode(tmp_path, 5, clip)
-            await chain.decode(clip, 1, sync)
-            (tmp_path / "part-0.png").replace(source)
+            # Seed with one PNG to exercise six rounds of the same conversion.
+            source.replace(seq.folder / "0.png")
+            await seq.encode(clip)
+            decoded = await Video.frame_io.prepare(tmp_path / f"decoded-{i}", 5)
+            png = await decoded.append(clip, expected=1, start=0, stop=1)
+            png.replace(source)
 
     asyncio.run(round_trip())
     expected = ImageStat.Stat(frame.convert("L")).mean[0]
@@ -510,11 +559,11 @@ def test_chained_frames_preserve_brightness(tmp_path):
         assert ImageStat.Stat(result.convert("L")).mean[0] == pytest.approx(expected, abs=2)
 
 
-@pytest.mark.skipif(
-    not shutil.which("ffmpeg") or not shutil.which("ffprobe"),
-    reason="Requires system FFmpeg and ffprobe",
-)
-def test_real_chain_and_short_output(tmp_path, server):
+@video_integration
+def test_real_chain_and_short_output(tmp_path, server, monkeypatch):
+    caps = run("action", "--check")["result"]["capabilities"]
+    assert caps["video_validation"] and caps["chain"]
+    server.clear()
     for i in range(17):
         Image.new("RGB", (64, 64), (10 * i, 30, 0)).save(tmp_path / f"{i}.png")
 
@@ -549,10 +598,14 @@ def test_real_chain_and_short_output(tmp_path, server):
     server.clear()
     server.videos = [good, good]
     result = predict("--chain", "--output", str(target), domain="bridge_orig_lerobot")["result"]
-    if run("action", "--check")["result"]["capabilities"]["video_validation"]:
-        assert result["observed"] == {"frames": 29, "fps": 5, "resolution": "64x64"}
-        assert [c["observed"]["frames"] for c in result["chunks"]] == [17, 17]
-        assert any("requested 224x224" in w for w in result["warnings"])
+    assert result["observed"] == {"frames": 29, "fps": 5, "resolution": "64x64"}
+    assert [c["observed"]["frames"] for c in result["chunks"]] == [17, 17]
+    assert any("requested 224x224" in w for w in result["chunks"][0]["warnings"])
+    assert not result["chunks"][1]["warnings"]
+    second = form_fields([r for r in server if r.method == "POST"][1])
+    assert Image.open(BytesIO(second["input_reference"])).size == (64, 64)
+    assert second["size"] == b"64x64"
+    assert json.loads(second["prompt"])["resolution"] == {"H": 64, "W": 64}
     stream = json.loads(
         subprocess.check_output(
             [
@@ -570,9 +623,26 @@ def test_real_chain_and_short_output(tmp_path, server):
     )["streams"][0]
     assert stream["nb_read_frames"] == "29" and stream["avg_frame_rate"] == "5/1"
 
+    server.clear()
+    original = httpx.AsyncClient.send
+
+    async def reject_second(client, request, **kwargs):
+        if request.method == "POST" and any(r.method == "POST" for r in server):
+            return httpx.Response(422, request=request, json={"detail": "declined"})
+        return await original(client, request, **kwargs)
+
+    monkeypatch.setattr(httpx.AsyncClient, "send", reject_second)
+    reply = predict("--chain", domain="bridge_orig_lerobot", code=6)
+    assert "backend_request_id" not in reply["error"]
+    history = reply["job"]["observations"]
+    assert [
+        r["data"]["backend_request_id"] for r in history if r["record_type"] == "backend_request"
+    ] == ["job0"]
+    assert len([r for r in history if r["record_type"] == "dispatch"]) == 2
+
 
 def test_no_probe_keeps_backend_report(server, monkeypatch):
-    monkeypatch.setattr(cosmos_action, "video_probe", lambda ctx: None)
+    monkeypatch.setattr(cosmos_action, "frame_io", lambda ctx: None)
     assert not run("action", "--check")["result"]["capabilities"]["video_validation"]
     result = predict()["result"]
     assert result["observed"] is None and result["warnings"] == []
@@ -581,12 +651,11 @@ def test_no_probe_keeps_backend_report(server, monkeypatch):
 
 
 def test_mismatched_output_is_retained(server, monkeypatch):
-    async def measure(ctx, probe, path):
+    async def measure(path):
         assert path.read_bytes() == VIDEO
-        return verification.Observed(frames=16, fps=5, resolution="224x208")
+        return SimpleNamespace(frames=16, fps=5, width=224, height=208)
 
-    monkeypatch.setattr(cosmos_action, "video_probe", lambda ctx: object())
-    monkeypatch.setattr(verification, "measure", measure)
+    monkeypatch.setattr(cosmos_action, "frame_io", lambda ctx: SimpleNamespace(inspect=measure))
     result = predict("--output", "movie.mp4")["result"]
     assert result["effective"]["frames"] == 17 and result["effective"]["resolution"] is None
     assert result["observed"] == {"frames": 16, "fps": 5, "resolution": "224x208"}
@@ -600,8 +669,7 @@ def test_optional_probe_failure_never_retries(server, monkeypatch):
     async def fail(*args):
         raise RuntimeError("fixture-secret")
 
-    monkeypatch.setattr(cosmos_action, "video_probe", lambda ctx: object())
-    monkeypatch.setattr(verification, "measure", fail)
+    monkeypatch.setattr(cosmos_action, "frame_io", lambda ctx: SimpleNamespace(inspect=fail))
     result = predict()["result"]
     assert result["observed"] is None and result["warnings"]
     assert Path(result["path"]).read_bytes() == VIDEO
@@ -610,7 +678,6 @@ def test_optional_probe_failure_never_retries(server, monkeypatch):
 
 
 def test_video_plugin_disabled_or_unrelated(server, monkeypatch):
-    from types import SimpleNamespace
 
     original = discovery.discover
 
@@ -633,12 +700,153 @@ def test_video_plugin_disabled_or_unrelated(server, monkeypatch):
         return snapshot
 
     monkeypatch.setattr(discovery, "discover", with_video)
-    monkeypatch.setattr(verification.shutil, "which", lambda name: name)
     runtime = SimpleNamespace(
         config=lambda: SimpleNamespace(plugins={"video": SimpleNamespace(disabled=True)})
     )
-    assert verification.video_probe(SimpleNamespace(runtime=runtime)) is None
+    assert verification.frame_io(SimpleNamespace(runtime=runtime)) is None
     other = with_video()
     other.owners("video")[0].manifest.distribution = "unrelated"
     monkeypatch.setattr(discovery, "discover", lambda: other)
-    assert verification.video_probe(SimpleNamespace(runtime=runtime)) is None
+    assert verification.frame_io(SimpleNamespace(runtime=runtime)) is None
+
+
+def test_effective_model_is_part_of_idempotency_key(server, monkeypatch):
+    first = predict("--idempotency-key", "same-key")
+    frozen = first["job"]["input"]["settings"]
+    assert frozen["model"] == MODEL and frozen["endpoint"] == ENDPOINT
+    assert frozen["backend"] == "openai.video.async"
+    assert frozen["api_key"]["$cosmos_secret"] == {"source": "env", "field": "api_key"}
+    monkeypatch.setenv("COSMOS_GENERATE_MODEL", "nvidia/Cosmos3-Edge")
+    reply = predict("--idempotency-key", "same-key", code=2)
+    assert "different input/settings" in reply["error"]["message"]
+    monkeypatch.setenv("COSMOS_GENERATE_ENDPOINT", "https://other.test/v1")
+    server_settings = cosmos_action.ActionTool().restore_settings(Runtime(), frozen)
+    assert server_settings.model == MODEL and str(server_settings.endpoint) == ENDPOINT
+    assert sum(request.method == "POST" for request in server) == 1
+
+
+def test_model_without_image2video(server, monkeypatch):
+    server.model = "nvidia/Cosmos3-Super-Text2Image"
+    monkeypatch.setenv("COSMOS_GENERATE_MODEL", server.model)
+    status = run("action", "--check", code=3)["result"]
+    assert not status["ready"] and status["capabilities"]["forward-dynamics"] is False
+    assert "job" not in predict(code=3)
+    assert [request.method for request in server] == ["GET"]
+
+
+def test_trtllm_refused_before_submission(monkeypatch):
+    # Same visual routes and owner as TRTLLM_VISUAL in tests/test_configure.py.
+    routes = ["images/generations", "images/edits", "videos", "videos/sync", "videos/generations"]
+    metadata = {
+        "/v1/models": {"data": [{"id": "Cosmos3-Nano", "owned_by": "tensorrt_llm"}]},
+        "/version": {"version": "1.3.0rc27"},
+        "/openapi.json": {
+            "openapi": "3.1.0",
+            "info": {"title": "FastAPI"},
+            "paths": {"/v1/" + r: {"post": {}} for r in routes} | {"/v1/models": {"get": {}}},
+        },
+    }
+
+    async def send(client, request, **kwargs):
+        assert request.method == "GET"
+        path = request.url.path
+        return httpx.Response(
+            200 if path in metadata else 404, json=metadata.get(path, {}), request=request
+        )
+
+    monkeypatch.setattr(httpx.AsyncClient, "send", send)
+    monkeypatch.delenv("COSMOS_GENERATE_MODEL")
+    monkeypatch.delenv("COSMOS_GENERATE_ENDPOINT")
+    status = run("configure", "--endpoint", ENDPOINT)["result"]
+    assert status["server"]["name"] == "trtllm"
+    check = run("action", "--check", code=3)["result"]
+    assert not check["ready"] and "flow_shift" in check["blockers"][0]["message"]
+    assert "job" not in predict(code=3)
+
+
+def test_setup_probes_without_job_record(server, monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    setup = run("setup", "--no-install", "--host", "codex")["result"]
+    assert setup["ready"], setup["tools"]
+    tools = {t["tool"]: t for t in setup["tools"]}
+    assert tools["action"]["probe"]["bytes"] == len(VIDEO)
+    if WITH_VIDEO:
+        assert tools["video"]["ready"]
+    assert sum(r.method == "POST" for r in server) == 1
+    assert not (tmp_path / "home/jobs.sqlite3").exists()
+    assert not list(tmp_path.rglob("*.mp4"))
+
+
+def test_broken_video_tools_allow_single_prediction(tmp_path, monkeypatch, server):
+    for name in ("ffprobe", "ffmpeg"):
+        tool = tmp_path / name
+        tool.write_text("#!/bin/sh\nexit 1\n")
+        tool.chmod(0o700)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    caps = run("action", "--check")["result"]["capabilities"]
+    assert not caps["chain"] and not caps["video_validation"]
+    assert caps["chain_reason"] and caps["video_validation_reason"]
+    assert predict()["result"]["observed"] is None
+    Path("a.json").write_text(json.dumps(TRAJECTORY * 2))
+    predict("--chain", code=3)
+    assert sum(r.method == "POST" for r in server) == 1
+
+
+@pytest.mark.parametrize(
+    "report", [{}, {"action": None}, {"action": "bad"}, {"action": []}, {"action": {"data": "bad"}}]
+)
+def test_completed_video_survives_bad_report(server, report):
+    server.action_report = report
+    result = predict()["result"]
+    assert Path(result["path"]).read_bytes() == VIDEO
+    assert result["reported_actions"] is None and result["submitted_actions"] == TRAJECTORY
+
+
+def test_truncated_pixels_and_blank_prompt_never_sent(server):
+    assert predict("--prompt", "  ", code=2)["error"]["code"] == "invalid_input"
+    image = Path("start.png")
+    image.write_bytes(image.read_bytes()[:64])
+    with Image.open(image) as frame:
+        assert frame.size == (224, 224)
+    assert predict(code=2)["error"]["code"] == "invalid_input"
+    assert not server
+
+
+def test_image_host_failure_is_stored(monkeypatch):
+    async def fail(client, request, **kwargs):
+        assert request.url.host == "image.test"
+        raise httpx.ConnectError("offline", request=request)
+
+    monkeypatch.setattr(httpx.AsyncClient, "send", fail)
+    inputs = {"domain": "umi", "image": "https://image.test/input.png", "actions": "a.json"}
+    reply = run("action", "forward-dynamics", "--json", json.dumps(inputs), code=4)
+    assert reply["error"]["code"] == "unreachable"
+    job = run("jobs", "get", reply["job"]["job_id"])["result"]
+    assert job["error"]["code"] == "unreachable" and job["error"]["exit_code"] == 4
+
+
+@pytest.mark.skipif(not shutil.which("jq"), reason="The documented submission uses jq")
+def test_skill_saves_failed_job_id_on_retry(server, monkeypatch, tmp_path):
+    async def reject(client, request, **kwargs):
+        server.append(request)
+        return httpx.Response(422, request=request, json={"detail": "declined"})
+
+    monkeypatch.setattr(httpx.AsyncClient, "send", reject)
+    key = f"forward-{tmp_path}"
+    first = predict("--idempotency-key", key, code=6)
+    failed = predict("--idempotency-key", key, "--async", code=6)
+    assert len(server) == 1
+    assert failed["job"]["job_id"] == first["job"]["job_id"]
+
+    root = Path(__file__).resolve().parents[4]
+    recipe = root / "skills/cosmos3-inference-action-forward-dynamics/SKILL.md"
+    blocks = re.findall(r"```bash\n(.*?)\n```", recipe.read_text(), re.S)
+    submit = next(block for block in blocks if "--idempotency-key" in block)
+    (tmp_path / "request.json").write_text("{}")
+    (tmp_path / "response.json").write_text(json.dumps(failed))
+    replay = 'cosmos() { cat "$run/response.json"; return 6; }\n'
+    result = subprocess.run(
+        ["bash", "-ec", replay + submit], env={**os.environ, "run": str(tmp_path)}
+    )
+    assert result.returncode == 6
+    assert (tmp_path / "job_id").read_text().strip() == first["job"]["job_id"]

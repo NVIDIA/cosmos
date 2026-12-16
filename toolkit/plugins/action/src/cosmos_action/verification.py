@@ -3,7 +3,6 @@
 """Check downloaded media independently of the provider's optional report."""
 
 import math
-import shutil
 from pathlib import Path
 
 from pydantic import Field
@@ -22,48 +21,49 @@ class Verification(Empty):
     warnings: list[str] = Field(default_factory=list)
 
 
-def video_probe(ctx):
+def frame_io(ctx):
     # Only opt into the optional video distribution. Honor disabled plugins and
     # avoid importing unrelated tools that happen to register the same command.
     owners = discovery.discover().owners("video")
     if len(owners) != 1 or not owners[0].manifest:
         return None
-    if owners[0].manifest.distribution != "cosmos-video" or not shutil.which("ffprobe"):
+    if owners[0].manifest.distribution != "cosmos-video":
         return None
     try:
-        return discovery.resolve(ctx.runtime, "video").commands().get("probe")
+        video = discovery.resolve(ctx.runtime, "video")
+        io = getattr(video, "frame_io", None)
+        return io if getattr(io, "API_VERSION", None) == 1 else None
     except ToolkitError:
         return None
 
 
-async def measure(ctx, probe, path: Path) -> Observed:
-    from cosmos_video.sampling import capture, local_command, version_async
-
-    await version_async("ffprobe")
-    info = await probe.run(ctx, probe.Input(video=path), Empty())
-    # The video plugin reports stream metadata. Decode and count frames rather
-    # than multiplying duration by the average frame rate.
-    raw = await capture(
-        *local_command(
-            "ffprobe",
-            "-select_streams",
-            "V:0",
-            "-count_frames",
-            "-show_entries",
-            "stream=nb_read_frames",
-            "-of",
-            "csv=p=0",
-            str(path),
-        )
-    )
-    return Observed(frames=int(raw), fps=info.fps, resolution=f"{info.width}x{info.height}")
+async def video_capabilities(io, fps):
+    result = {}
+    for name, check, args in (
+        ("chain", "check_chain", (fps,)),
+        ("video_validation", "check_inspection", ()),
+    ):
+        result[name] = False
+        if io is None:
+            result[name + "_reason"] = "Install and enable cosmos-video with frame I/O v1"
+            continue
+        try:
+            await getattr(io, check)(*args)
+        except ToolkitError as exc:
+            result[name + "_reason"] = str(exc)
+        else:
+            result[name] = True
+    return result
 
 
-async def verify(ctx, probe, video, expected: Observed) -> Verification:
-    if probe is None:
+async def verify(io, video, expected: Observed) -> Verification:
+    if io is None:
         return Verification()
     try:
-        actual = await measure(ctx, probe, Path(video.path))
+        info = await io.inspect(Path(video.path))
+        actual = Observed(
+            frames=info.frames, fps=info.fps, resolution=f"{info.width}x{info.height}"
+        )
     except Exception:
         # A failed optional check must not discard a completed and potentially
         # billable result, leak a third-party error, or cause another submission.

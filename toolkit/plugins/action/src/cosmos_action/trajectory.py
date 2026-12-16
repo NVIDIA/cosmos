@@ -42,11 +42,25 @@ class DomainConfig(NamedTuple):
     default_fps: int
     image_size: int
 
-    def describe(self) -> dict[str, int]:
+    gripper: str
+    stats: str
+
+    def describe(self) -> dict:
+        """Document units before normalization and the order of the prepared values."""
+
         return {
             **self.layout._asdict(),
             "default_fps": self.default_fps,
             "image_size": self.image_size,
+            "columns": ["pos_x", "pos_y", "pos_z", *[f"rot_{i}" for i in range(6)], "gripper"],
+            "translation": "End-effector delta in the previous pose frame, in metres",
+            "rotation": "Relative rotation, first two matrix columns in order (unitless rot6d)",
+            "gripper": self.gripper,
+            "normalization": (
+                f"Use {self.stats} once per column. Quantiles q01 and q99 map linearly to "
+                "-1 and 1 without clipping. Submit unitless normalized values."
+            ),
+            "rate": "One row per frame interval. Set fps to the prepared rate in Hz.",
         }
 
 
@@ -56,13 +70,27 @@ class DomainConfig(NamedTuple):
 DOMAINS: dict[Domain, DomainConfig] = {
     # The UMI mouse recipe sets the chunk length, frame rate and image size.
     # skills/cosmos3-inference-action-forward-dynamics/references/vllm-omni.md:1010
-    "umi": DomainConfig(ActionLayout(steps=16, action_dim=10), default_fps=20, image_size=256),
+    "umi": DomainConfig(
+        ActionLayout(steps=16, action_dim=10),
+        default_fps=20,
+        image_size=256,
+        gripper="Right gripper width in metres from the next observation (row t+1)",
+        stats="umi_lerobot_stats.json (first ten columns)",
+    ),
     # Match the frame rate and image height of the bundled Bridge recording.
     # skills/cosmos3-inference-action/assets/bridge_lerobot_example/meta/info.json:44
     "bridge_orig_lerobot": DomainConfig(
-        ActionLayout(steps=16, action_dim=10), default_fps=5, image_size=480
+        ActionLayout(steps=16, action_dim=10),
+        default_fps=5,
+        image_size=480,
+        gripper="Unitless gripper command from the current action (row t, index 6)",
+        stats="bridge_orig_lerobot_stats.json",
     ),
 }
+
+
+def layouts():
+    return {name: config.describe() for name, config in DOMAINS.items()}
 
 
 class ForwardInput(Empty):
@@ -75,7 +103,8 @@ class ForwardInput(Empty):
         description="Allow multiple sequential model calls for a long trajectory",
     )
     actions: Path | Trajectory = Field(
-        description="JSON file with one row per step. See --check for the domain layout"
+        description="Prepared rows or a JSON file. Use the selected domain's column order.",
+        json_schema_extra={"x-domain-layouts": layouts()},
     )
     prompt: str = Field(
         "A robot manipulates an object.", min_length=1, description="Task description"
@@ -90,6 +119,13 @@ class ForwardInput(Empty):
     num_inference_steps: int = Field(
         30, gt=0, strict=True, description="Diffusion steps (default 30)"
     )
+
+    @field_validator("prompt")
+    @classmethod
+    def nonblank_prompt(cls, value):
+        if not value.strip():
+            raise ValueError("Expected a nonblank prompt")
+        return value
 
     @field_validator("actions", mode="plain", json_schema_input_type=Path | Trajectory)
     @classmethod

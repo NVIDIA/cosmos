@@ -2,12 +2,15 @@
 # SPDX-License-Identifier: OpenMDW-1.1
 """Action-conditioned video through the configured Generate client."""
 
+import asyncio
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
+import httpx
 from PIL import Image
 from pydantic import Field
 
-from cosmos_toolkit import Action, Context, Empty, Tool, ToolkitError
+from cosmos_toolkit import Action, Context, Empty, Tool, ToolkitError, endpoint_info
 from cosmos_toolkit.generate import (
     GENERATE_TOOL,
     Effective,
@@ -18,9 +21,9 @@ from cosmos_toolkit.generate import (
 )
 from cosmos_toolkit.outputs import source_file
 
-from .chain import Chunk, can_chain, chain_video
-from .trajectory import DOMAINS, Domain, ForwardInput, Trajectory, caption
-from .verification import Observed, Verification, verify, video_probe
+from .chain import Chunk, chain_video
+from .trajectory import DOMAINS, Domain, ForwardInput, Trajectory, caption, layouts
+from .verification import Observed, Verification, frame_io, verify, video_capabilities
 
 BACKEND = "openai.video.async"
 
@@ -31,21 +34,36 @@ class Overrides(Empty):
     backend: str | None = Field(None, description="vLLM-Omni via openai.video.async")
 
 
-def binding(ctx: Context, overrides: Overrides) -> Settings:
-    settings = ctx.runtime.settings(
+def binding_snapshot(runtime, overrides: Overrides) -> dict:
+    snapshot = runtime.snapshot_settings(
         GENERATE_TOOL, overrides.model_dump(exclude_none=True), "image2video"
     )
     # Configure prefers /videos/sync for ordinary generation. Only the async job
     # reports the action data, so use /videos on that same base for this plugin.
-    if overrides.backend not in (None, BACKEND) or settings.backend not in (
+    if overrides.backend not in (None, BACKEND) or snapshot["backend"] not in (
         None,
         BACKEND,
         "openai.video.sync",
     ):
         raise ToolkitError("configuration", f"Forward dynamics requires {BACKEND}", 3)
-    if not (settings.endpoint.path or "").rstrip("/").endswith(("/v1", "/v1/videos")):
+    if not httpx.URL(snapshot["endpoint"]).path.rstrip("/").endswith(("/v1", "/v1/videos")):
         raise ToolkitError("configuration", "Use a vLLM-Omni /v1 base or /v1/videos URL", 3)
-    return settings.model_copy(update={"backend": BACKEND})
+    if endpoint_info.stored(runtime, snapshot["endpoint"]).get("name") == "trtllm":
+        raise ToolkitError(
+            "configuration", "TensorRT-LLM video routes do not support flow_shift", 3
+        )
+    snapshot["backend"] = BACKEND
+    return snapshot
+
+
+class ProbeContext(Context):
+    """The explicit setup probe has no execution or persistent observations."""
+
+    def backend_request(self, request_id=None):
+        pass
+
+    def observe(self, kind, data, record_id=None):
+        return False
 
 
 class Prediction(Generated, Verification):
@@ -55,42 +73,55 @@ class Prediction(Generated, Verification):
     chunks: list[Chunk] = Field(default_factory=list)
 
 
-async def predict(ctx: Context, inputs: ForwardInput, settings: Overrides) -> Prediction:
-    server = binding(ctx, settings)
-    image = await source_file(ctx, inputs.image, "image")
+def dimensions(image: Path) -> tuple[int, int]:
     try:
         with Image.open(image) as frame:
-            width, height = frame.size
+            frame.load()
+            return frame.size
     except (OSError, ValueError, Image.DecompressionBombError) as exc:
         raise ToolkitError("invalid_input", "Cannot read the starting image", 2) from exc
+
+
+async def predict(ctx: Context, inputs: ForwardInput, server: Settings) -> Prediction:
+    try:
+        image = await source_file(ctx, inputs.image, "image")
+    except httpx.TimeoutException as exc:
+        raise ToolkitError("timeout", "Starting image download timed out", 9) from exc
+    except httpx.ConnectError as exc:
+        raise ToolkitError("unreachable", "Could not connect to the image host", 4) from exc
+    except httpx.RequestError as exc:
+        raise ToolkitError("backend_error", "Starting image download failed", 6) from exc
     config = DOMAINS[inputs.domain]
     layout = config.layout
     fps = inputs.fps or config.default_fps
     if inputs.output and inputs.output.expanduser().resolve() == image.resolve():
         raise ToolkitError("invalid_input", "Input and output must be different files", 2)
-    request = ImageToVideo(
-        image=str(image),
-        prompt=caption(inputs, width, height, fps),
-        size=f"{width}x{height}",
-        num_frames=layout.steps + 1,
-        fps=fps,
-        seed=inputs.seed,
-        num_inference_steps=inputs.num_inference_steps,
-        guidance_scale=1.0,
-        flow_shift=10.0,
-        output=inputs.output,
-        extra_params={
-            "action_mode": "forward_dynamics",
-            "domain_name": inputs.domain,
-            "action_chunk_size": layout.steps,
-            "image_size": config.image_size,
-        },
-    )
+    io = frame_io(ctx)
+    original_size = dimensions(image)
 
-    probe = video_probe(ctx)
-    expected = Observed(frames=layout.steps + 1, fps=fps, resolution=request.size)
+    async def generate(source: Path, rows: Trajectory, output: Path | None):
+        width, height = original_size if source == image else dimensions(source)
+        request = ImageToVideo(
+            image=str(source),
+            prompt=caption(inputs, width, height, fps),
+            size=f"{width}x{height}",
+            num_frames=layout.steps + 1,
+            fps=fps,
+            seed=inputs.seed,
+            num_inference_steps=inputs.num_inference_steps,
+            guidance_scale=1.0,
+            flow_shift=10.0,
+            output=output,
+            extra_params={
+                "action": rows,
+                "action_mode": "forward_dynamics",
+                "domain_name": inputs.domain,
+                "action_chunk_size": layout.steps,
+                "image_size": config.image_size,
+            },
+        )
 
-    async def generate(image: Path, rows: Trajectory, output: Path | None):
+        expected = Observed(frames=layout.steps + 1, fps=fps, resolution=request.size)
         reported = None
 
         def completed(job):
@@ -103,23 +134,22 @@ async def predict(ctx: Context, inputs: ForwardInput, settings: Overrides) -> Pr
                     # Preserve the completed video if the optional report is malformed.
                     return
 
-        part = request.model_copy(
-            update={
-                "image": str(image),
-                "output": output,
-                "extra_params": {**request.extra_params, "action": rows},
-            }
-        )
-        video = await generate_video(ctx, part, server, on_completed=completed)
-        return video, reported, await verify(ctx, probe, video, expected)
+        video = await generate_video(ctx, request, server, on_completed=completed)
+        return video, reported, await verify(io, video, expected)
 
     chunks = []
     if len(inputs.actions) > layout.steps:
-        media, chunks, reported = await chain_video(ctx, inputs, image, layout.steps, fps, generate)
+        media, chunks, reported = await chain_video(
+            ctx, inputs, image, layout.steps, fps, generate, io
+        )
         # The aggregate is a local file. Only its constituent videos have backend reports.
         video = Generated(**media.model_dump(), effective=Effective())
-        full = expected.model_copy(update={"frames": len(inputs.actions) + 1})
-        validation = await verify(ctx, probe, video, full)
+        full = Observed(
+            frames=len(inputs.actions) + 1,
+            fps=fps,
+            resolution=f"{original_size[0]}x{original_size[1]}",
+        )
+        validation = await verify(io, video, full)
         for chunk in chunks:
             validation.warnings.extend(
                 f"Chunk at step {chunk.start}. {warning}" for warning in chunk.warnings
@@ -146,16 +176,25 @@ class ActionTool(Tool):
         "forward-dynamics": Action(ForwardInput, Prediction, predict, summary),
     }
 
+    def snapshot_settings(self, runtime, overrides, action):
+        snapshot = binding_snapshot(runtime, runtime.settings(self, overrides, action))
+        if endpoint_info.capabilities(snapshot["model"]).get("image2video") is False:
+            raise ToolkitError("configuration", "This model cannot generate video from an image", 3)
+        return snapshot
+
+    def restore_settings(self, runtime, snapshot):
+        return runtime.restore_settings(GENERATE_TOOL, snapshot)
+
     async def check(self, ctx, settings):
         capabilities = {
             "domains": list(DOMAINS),
-            "layouts": {name: config.describe() for name, config in DOMAINS.items()},
+            "layouts": layouts(),
             "backends": [BACKEND],
-            "chain": can_chain(),
-            "video_validation": video_probe(ctx) is not None,
+            "forward-dynamics": False,
+            **await video_capabilities(frame_io(ctx), DOMAINS["umi"].default_fps),
         }
         try:
-            server = binding(ctx, settings)
+            server = self.restore_settings(ctx.runtime, binding_snapshot(ctx.runtime, settings))
         except ToolkitError as exc:
             return {
                 "capabilities": capabilities,
@@ -168,5 +207,24 @@ class ActionTool(Tool):
                 ],
             }
         status = await GENERATE_TOOL.check(ctx, server)
+        capabilities["forward-dynamics"] = status["capabilities"].get("image2video") is not False
         status["capabilities"] = capabilities
         return status
+
+    async def probe(self, ctx, settings):
+        server = self.restore_settings(ctx.runtime, binding_snapshot(ctx.runtime, settings))
+        with TemporaryDirectory() as tmp:
+            image = Path(tmp) / "start.png"
+            Image.new("RGB", (256, 256), "gray").save(image)
+            layout = DOMAINS["umi"].layout
+            inputs = ForwardInput(
+                image=str(image),
+                domain="umi",
+                actions=[[0.0] * layout.action_dim for _ in range(layout.steps)],
+                seed=0,
+                num_inference_steps=1,
+                output=Path(tmp) / "probe.mp4",
+            )
+            async with asyncio.timeout(self.default_timeout):
+                result = await predict(ProbeContext(ctx.runtime), inputs, server)
+            return {"bytes": result.bytes, "reported_actions": result.reported_actions is not None}
