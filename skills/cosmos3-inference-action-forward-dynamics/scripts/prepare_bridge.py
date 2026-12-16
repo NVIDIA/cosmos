@@ -20,28 +20,37 @@ DOMAIN = "bridge_orig_lerobot"
 
 def recording_rate(info):
     # The bundled episode has a null robot_type. Its source identifies the dataset.
-    source = info.get("source_summary") or {}
-    name = source.get("dataset_name") or (info.get("repo_id") or "").split("/")[-1]
+    source = info.get("source_summary")
+    name = source.get("dataset_name") if isinstance(source, dict) else None
+    if not name and isinstance(info.get("repo_id"), str):
+        name = info["repo_id"].split("/")[-1]
     if name not in ("bridge", DOMAIN):
         raise ValueError("Expected a Bridge recording")
-    features = info.get("features", {})
-    if any(features.get(key, {}).get("shape") != [7] for key in ("observation.state", "action")):
+    features = info.get("features")
+    if not isinstance(features, dict) or any(
+        not isinstance(features.get(key), dict) or features[key].get("shape") != [7]
+        for key in ("observation.state", "action")
+    ):
         raise ValueError("Expected seven raw Bridge state and action values per row")
     return forward_inputs.recording_rate(info, CAMERA)
 
 
-def prepare(root, output, start=0, seed=0, num_inference_steps=35, steps=forward_inputs.STEPS):
+def load_dataset(**kwargs):
     from cosmos_framework.data.generator.action.datasets.bridge_orig_lerobot_dataset import (
         BridgeOrigLeRobotDataset,
     )
 
+    return BridgeOrigLeRobotDataset(**kwargs)
+
+
+def prepare(root, output, start=0, seed=0, num_inference_steps=35, steps=forward_inputs.STEPS):
     forward_inputs.prepare_lerobot(
         root,
         output,
         start,
         seed,
         num_inference_steps,
-        loader=BridgeOrigLeRobotDataset,
+        loader=load_dataset,
         camera=CAMERA,
         read_rate=recording_rate,
         steps=steps,
@@ -63,6 +72,9 @@ def read_actions(path):
 
 
 def prepare_pair(video, actions_path, output, prompt, seed=0, num_inference_steps=35):
+    forward_inputs.check_inference_steps(num_inference_steps)
+    if not prompt or not prompt.strip():
+        raise ValueError("Supply the recorded task description with --prompt")
     actions = read_actions(actions_path)
     import av
 
@@ -118,16 +130,25 @@ def main():
     parser.add_argument("--num-inference-steps", type=int, default=35)
     args = parser.parse_args()
     try:
-        if args.prepared_actions is not None:
-            if not args.prompt or args.start_index or args.steps != forward_inputs.STEPS:
-                parser.error("For a prepared pair, supply --prompt and omit --start-index and --steps")
+        if not args.source.exists():
+            parser.error(f"Bridge LeRobot directory or video not found: {args.source}")
+        if args.source.is_dir():
+            if args.prompt is not None or args.prepared_actions is not None:
+                parser.error(
+                    "The LeRobot recording supplies the task description and actions. Omit --prompt and --prepared-actions"
+                )
+            prepare(args.source, args.output, args.start_index, args.seed, args.num_inference_steps, args.steps)
+        else:
+            if (
+                args.prepared_actions is None
+                or not args.prompt
+                or args.start_index
+                or args.steps != forward_inputs.STEPS
+            ):
+                parser.error("For a video, supply --prepared-actions and --prompt and omit --start-index and --steps")
             prepare_pair(
                 args.source, args.prepared_actions, args.output, args.prompt, args.seed, args.num_inference_steps
             )
-        else:
-            if args.prompt is not None or not args.source.is_dir():
-                parser.error("For a video, supply --prepared-actions and --prompt")
-            prepare(args.source, args.output, args.start_index, args.seed, args.num_inference_steps, args.steps)
     except (ValueError, KeyError, OSError, OverflowError) as exc:
         parser.error(str(exc))
 

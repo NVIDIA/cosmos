@@ -4,12 +4,14 @@
 """Offline checks for action inputs, AV artifacts, WSM results, and LiDAR outputs."""
 
 import importlib.util
+import io
 import json
+import struct
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 SKILLS = Path(__file__).resolve().parents[2] / "skills"
 AUTO = SKILLS / "cosmos3-inference-simulation-auto"
@@ -29,9 +31,17 @@ class UmiTest(unittest.TestCase):
     def test_camera_and_state_rate(self):
         info = json.loads((self.root / "meta/info.json").read_text())
         self.assertEqual(prepare_umi.recording_rate(info), 60)
-        for key, value in (("robot_type", "Bridge"), ("fps", 20), ("fps", 0), ("fps", 59.94)):
+        for key, value in (("robot_type", "Bridge"), ("fps", 20)):
             with self.subTest(key=key, value=value), self.assertRaises(ValueError):
                 prepare_umi.recording_rate({**info, key: value})
+        camera = info["features"][prepare_umi.CAMERA]["info"]
+        del camera["video.fps"]
+        with self.assertRaisesRegex(ValueError, "video.fps"):
+            prepare_umi.recording_rate(info)
+        for rate in (0, 59.94):
+            camera["video.fps"] = rate
+            with self.subTest(rate=rate), self.assertRaisesRegex(ValueError, "positive whole-number recording rate"):
+                prepare_umi.recording_rate({**info, "fps": rate})
 
     def test_window(self):
         rows = [{"episode_index": 2, "task_index": 1, "frame_index": i, "timestamp": i / 60} for i in range(40, 57)]
@@ -42,11 +52,76 @@ class UmiTest(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 forward_inputs.check_window([*rows[:-1], {**rows[-1], key: value}], 60)
 
+    def test_episode_clock(self):
+        for start in (0, 61441, 245761):
+            rows = [
+                {
+                    "episode_index": 0,
+                    "task_index": 0,
+                    "frame_index": i,
+                    "timestamp": struct.unpack("f", struct.pack("f", i / 60))[0],
+                }
+                for i in range(start, start + 17)
+            ]
+            with self.subTest(start=start):
+                forward_inputs.check_window(rows, 60, float32=True)
+                for row in rows:
+                    row["timestamp"] += 1 / 60
+                with self.assertRaisesRegex(ValueError, "offset 0"):
+                    forward_inputs.check_window(rows, 60, float32=True)
+
+    def test_nonzero_window_without_framework(self):
+        # Exercise both helpers in the dependency-free skills job. Each row has a
+        # different RGB pixel and ten distinct action values.
+        def sample(start):
+            video = MagicMock(shape=(3, 17, 1, 1))
+            video[:, 0].permute(1, 2, 0).numpy.return_value = bytes([start % 256, 10, 20])
+            action = MagicMock(shape=(16, 10))
+            action.tolist.return_value = [[i * 10 + j for j in range(10)] for i in range(start, start + 16)]
+            return {"action": action, "video": video, "ai_caption": "move"}
+
+        dataset = MagicMock(action_dim=10, action_names=["gripper"], action_normalization="quantile")
+        dataset.__getitem__.side_effect = sample
+        dataset._episodes = {0: {}}
+        dataset._video_path.return_value = "camera.mp4"
+        modules = {
+            "cosmos_framework.datasets.generator.action.utils.domain_utils": MagicMock(get_action_dim=lambda _: 10),
+            "PIL": MagicMock(),
+        }
+        modules["PIL"].Image.fromarray.side_effect = lambda pixels: MagicMock(
+            save=lambda path: Path(path).write_bytes(pixels)
+        )
+        for helper, domain, view, fps, first in (
+            (prepare_umi, "umi", "wrist_view", 60, 400),
+            (prepare_bridge, "bridge_orig_lerobot", "ego_view", 5, 12),
+        ):
+            dataset.domain_name, dataset.viewpoint = domain, view
+            dataset._rows = [
+                {"episode_index": 0, "task_index": 0, "frame_index": i, "timestamp": i / fps} for i in range(first + 17)
+            ]
+            root = self.root if helper is prepare_umi else BridgeTest.root
+            with (
+                self.subTest(domain=domain),
+                tempfile.TemporaryDirectory() as tmp,
+                patch.dict(sys.modules, modules),
+                patch.object(helper, "load_dataset", return_value=dataset),
+            ):
+                out = Path(tmp) / "out"
+                helper.prepare(root, out, start=first)
+                self.assertEqual((out / "observation.png").read_bytes(), bytes([first % 256, 10, 20]))
+                times = json.loads((out / "provenance.json").read_text())["episode_timestamps_s"]
+                self.assertEqual(times, [i / fps for i in range(first, first + 17)])
+                actions = json.loads((out / "actions.json").read_text())
+                self.assertEqual(actions, [list(range(i * 10, i * 10 + 10)) for i in range(first, first + 16)])
+                with self.assertRaisesRegex(ValueError, "17 observations"):
+                    helper.prepare(root, out / "short", start=first + 1)
+
     @unittest.skipUnless(
         importlib.util.find_spec("cosmos_framework") and importlib.util.find_spec("lerobot"),
         "UMI decoding requires the Framework environment with LeRobot",
     )
     def test_cup_episode(self):
+        import av
         from PIL import Image
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -64,6 +139,15 @@ class UmiTest(unittest.TestCase):
             self.assertEqual([len(row) for row in actions], [10] * 16)
             # The first gripper width after one pass through the UMI quantile transform.
             self.assertAlmostEqual(actions[0][-1], 0.690917, places=5)
+            tail = run / "tail"
+            prepare_umi.prepare(self.root, tail, start=400)
+            source = json.loads((tail / "provenance.json").read_text())
+            self.assertEqual(source["frame_indices"], list(range(400, 417)))
+            with av.open(source["video"]) as clip, Image.open(tail / "observation.png") as image:
+                frame = next(frame for i, frame in enumerate(clip.decode(video=0)) if i == 400)
+                self.assertEqual(image.tobytes(), frame.to_image().tobytes())
+            with self.assertRaisesRegex(ValueError, "17 observations"):
+                prepare_umi.prepare(self.root, run / "short", start=401)
 
 
 class BridgeTest(unittest.TestCase):
@@ -80,12 +164,36 @@ class BridgeTest(unittest.TestCase):
         self.assertEqual(prepare_bridge.recording_rate(info), 5)
         with self.assertRaises(ValueError):
             prepare_bridge.recording_rate({**info, "source_summary": {"dataset_name": "fractal"}})
-        info["features"]["action"]["shape"] = [10]
-        with self.assertRaises(ValueError):
-            prepare_bridge.recording_rate(info)
+        for key in ("observation.state", "action"):
+            for invalid in (None, [], {"shape": [10]}):
+                features = {**info["features"], key: invalid}
+                with self.subTest(key=key, invalid=invalid), self.assertRaisesRegex(ValueError, "seven raw Bridge"):
+                    prepare_bridge.recording_rate({**info, "features": features})
+
+    def test_invalid_arguments_before_loading(self):
+        for helper in (prepare_bridge, prepare_umi):
+            with self.subTest(helper=helper), patch.dict(sys.modules, {"cosmos_framework": None}):
+                with self.assertRaisesRegex(ValueError, "positive diffusion step count"):
+                    helper.prepare(self.run, self.run, num_inference_steps=0)
+                with self.assertRaisesRegex(ValueError, "nonnegative start"):
+                    helper.prepare(self.run, self.run, start=-1)
+        with self.assertRaisesRegex(ValueError, "positive diffusion step count"):
+            prepare_bridge.prepare_pair(self.run, self.path, self.run, "Move", num_inference_steps=0)
+
+    def test_source_errors(self):
+        for source, flags, reason in (
+            (self.run, [], "not found"),
+            (self.root, ["--prompt", "Move"], "recording supplies the task description"),
+        ):
+            args = ["prepare_bridge.py", str(source), str(self.run), *flags]
+            with patch.object(sys, "argv", args), patch("sys.stderr", new_callable=io.StringIO) as stderr:
+                with self.assertRaises(SystemExit) as error:
+                    prepare_bridge.main()
+                self.assertEqual(error.exception.code, 2)
+                self.assertIn(reason, stderr.getvalue())
 
     def test_prepared_actions(self):
-        actions = [[0.1] * 10] * 16
+        actions = [[i + j / 10 for j in range(10)] for i in range(16)]
         self.path.write_text(json.dumps(actions))
         self.assertEqual(prepare_bridge.read_actions(self.path), actions)
         for invalid in [actions[:-1], [[0] * 7] * 16, [[True] * 10] * 16, [[float("inf")] * 10] * 16]:
@@ -106,15 +214,23 @@ class BridgeTest(unittest.TestCase):
         from PIL import Image
 
         video = self.run.parent / "clip.mp4"
-        with av.open(str(video), "w") as dest:
-            stream = dest.add_stream("mpeg4", rate=5)
-            stream.width, stream.height = 32, 32
-            for i in range(17):
-                frame = av.VideoFrame.from_image(Image.new("RGB", (32, 32), (i * 10, 0, 0)))
-                dest.mux(stream.encode(frame))
-            dest.mux(stream.encode())
-        actions = [[i / 10] * 10 for i in range(16)]
+
+        def encode(count):
+            with av.open(str(video), "w") as dest:
+                stream = dest.add_stream("mpeg4", rate=5)
+                stream.width, stream.height = 32, 32
+                for i in range(count):
+                    frame = av.VideoFrame.from_image(Image.new("RGB", (32, 32), (i * 10, 0, 0)))
+                    dest.mux(stream.encode(frame))
+                dest.mux(stream.encode())
+
+        actions = [[i + j / 10 for j in range(10)] for i in range(16)]
         self.path.write_text(json.dumps(actions))
+        encode(18)
+        with self.assertRaisesRegex(ValueError, "17 observations"):
+            prepare_bridge.prepare_pair(video, self.path, self.run, "Move the pot")
+        self.assertFalse(self.run.exists())
+        encode(17)
         prepare_bridge.prepare_pair(video, self.path, self.run, "Move the pot", 4, 20)
         request = json.loads((self.run / "request.json").read_text())
         self.assertEqual((request["domain"], request["view"], request["fps"]), ("bridge_orig_lerobot", "ego_view", 5))
@@ -140,6 +256,15 @@ class BridgeTest(unittest.TestCase):
         self.assertEqual([len(row) for row in actions], [10] * 16)
         # A second normalization or clipping would change this rotation component.
         self.assertAlmostEqual(actions[11][8], 1.581032, places=4)
+        tail = self.run / "tail"
+        prepare_bridge.prepare(self.root, tail, start=12)
+        source = json.loads((tail / "provenance.json").read_text())
+        self.assertEqual(source["frame_indices"], list(range(12, 29)))
+        # Row 20 opens the gripper. Bridge uses the current command, not the next.
+        actions = json.loads((tail / "actions.json").read_text())
+        self.assertEqual([row[-1] for row in actions], [-1.0] * 8 + [1.0] * 8)
+        with self.assertRaisesRegex(ValueError, "17 observations"):
+            prepare_bridge.prepare(self.root, self.run / "short", start=13)
 
     @unittest.skipUnless(
         importlib.util.find_spec("cosmos_framework") and importlib.util.find_spec("lerobot"),

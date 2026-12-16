@@ -20,16 +20,20 @@ def recording_rate(info):
     return forward_inputs.recording_rate(info, CAMERA)
 
 
-def prepare(root, output, start=0, seed=0, num_inference_steps=35, steps=forward_inputs.STEPS):
+def load_dataset(**kwargs):
     from cosmos_framework.data.generator.action.datasets.umi_lerobot_dataset import UMILeRobotDataset
 
+    return UMILeRobotDataset(**kwargs)
+
+
+def prepare(root, output, start=0, seed=0, num_inference_steps=35, steps=forward_inputs.STEPS):
     forward_inputs.prepare_lerobot(
         root,
         output,
         start,
         seed,
         num_inference_steps,
-        loader=UMILeRobotDataset,
+        loader=load_dataset,
         camera=CAMERA,
         read_rate=recording_rate,
         steps=steps,
@@ -52,5 +56,5 @@ if __name__ == "__main__":
     args = parser.parse_args()
     try:
         prepare(args.root, args.output, args.start_index, args.seed, args.num_inference_steps, args.steps)
-    except (ValueError, KeyError, OSError) as exc:
+    except (ValueError, KeyError, OSError, OverflowError) as exc:
         parser.error(str(exc))
