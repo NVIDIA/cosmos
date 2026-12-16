@@ -249,6 +249,31 @@ starts at 3.20 s. Compare `submitted_actions` with
 `null`. A matching report confirms the values reached the server. Check the
 video separately to judge whether the predicted motion completes the task.
 
+### Longer action sequences
+
+By default the command accepts exactly one chunk. Pass `--chain` only when you want
+one model request per 16 steps, rounded up. This requires system FFmpeg with PNG and
+MPEG-4 support. The plugin checks the codecs before it submits the first request.
+The original single-call path works without FFmpeg.
+
+```bash
+cosmos action forward-dynamics --domain umi --image "$assets/images/umi.png" \
+  --actions "$assets/actions/umi.json" --prompt "mouse arrangement" --seed 0 \
+  --chain --output "$work/long.mp4"
+```
+
+Each call starts from a predicted frame. If the last chunk would be short, the plugin
+moves its start back to use a full window. A 28-step trajectory uses actions 0–15,
+then 12–27 from predicted frame 12. The output keeps frames 0–12 of the first clip
+and 1–16 of the second, giving 29 frames. No padding or later recorded images are used.
+
+For multiple calls, `chunks` lists each zero-based action offset, backend request ID,
+model, effective settings and action report. The local MP4 has no single request ID
+or backend settings. A missing report or disagreement in the overlap makes the combined
+`reported_actions` null. The job records each backend ID even if a later call fails.
+Use `--async` and set `--timeout` for the entire sequence. Retrying the whole command
+can repeat completed requests.
+
 ## Harness skill
 
 [`skills/cosmos/SKILL.md`](skills/cosmos/SKILL.md) is the minimal agent entry point.
