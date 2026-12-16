@@ -17,6 +17,7 @@ sys.path.insert(0, str(AUTO / "scripts" / "helpers"))
 sys.path.insert(0, str(SKILLS / "cosmos3-inference-action-inverse-dynamics" / "scripts"))
 sys.path.insert(0, str(SKILLS / "cosmos3-inference-action-forward-dynamics" / "scripts"))
 import auto_helpers  # noqa: E402
+import forward_inputs  # noqa: E402
 import prepare_umi  # noqa: E402
 from verify_av import verify_av  # noqa: E402
 
@@ -33,12 +34,12 @@ class UmiTest(unittest.TestCase):
 
     def test_window(self):
         rows = [{"episode_index": 2, "task_index": 1, "frame_index": i, "timestamp": i / 60} for i in range(40, 57)]
-        prepare_umi.check_window(rows, 60)
+        forward_inputs.check_window(rows, 60)
         with self.assertRaisesRegex(ValueError, "17 observations"):
-            prepare_umi.check_window(rows[:-1], 60)
+            forward_inputs.check_window(rows[:-1], 60)
         for key, value in (("episode_index", 3), ("task_index", 0), ("frame_index", 42), ("timestamp", 0)):
             with self.subTest(key=key), self.assertRaises(ValueError):
-                prepare_umi.check_window([*rows[:-1], {**rows[-1], key: value}], 60)
+                forward_inputs.check_window([*rows[:-1], {**rows[-1], key: value}], 60)
 
     @unittest.skipUnless(
         importlib.util.find_spec("cosmos_framework") and importlib.util.find_spec("lerobot"),
