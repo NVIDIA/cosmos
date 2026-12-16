@@ -186,6 +186,69 @@ the deployment allows URL inputs. Unreported settings remain null in `effective`
 
 [Cosmos3 Generator API](https://docs.nvidia.com/nim/cosmos/latest/api-reference.html)
 
+## Predict video from actions
+
+The optional `action` plugin predicts one clip from a starting image and a prepared action sequence.
+It requires toolkit 0.1.1 or later in the 0.1 series to read actions from the
+completed job. It uses the `generate image2video` server and credentials. The plugin
+selects the asynchronous `/v1/videos` route even if `configure` chose the synchronous
+route for Generate. It leaves the saved configuration unchanged.
+
+Tested with Cosmos3-Nano on vLLM-Omni. Use the model ID or alias served by your
+deployment. `cosmos action --check` verifies that the server lists the configured
+model. To verify forward dynamics support, run a prediction and check the action
+report and the video.
+
+From the repository root, activate the toolkit environment and substitute your server
+URL below. Skip `configure` if Generate already points to that server.
+
+```bash
+source toolkit/.venv/bin/activate
+cosmos plugin install --name action
+cosmos configure --endpoint http://localhost:8001/v1
+cosmos action --check
+```
+
+Read `capabilities.layouts` from `cosmos action --check` for the step count, row
+width, default frame rate and image size of each domain. Supply a JSON file or pass
+the array in the `actions` field of `--json`. Each row represents one step and must
+contain only finite numbers. The plugin checks the shape and values before submission.
+
+The bundled UMI mouse example has two chunks of 16 steps with 10 values per step.
+This command runs the first chunk with its matching starting image.
+
+```bash
+assets=skills/cosmos3-inference-action/assets
+work=$(mktemp -d)
+python -c 'import json,sys; print(json.dumps(json.load(sys.stdin)[:16]))' \
+  < "$assets/actions/umi.json" > "$work/actions.json"
+cosmos action forward-dynamics --domain umi --image "$assets/images/umi.png" \
+  --actions "$work/actions.json" --prompt "mouse arrangement" --seed 0 \
+  --output "$work/umi.mp4"
+```
+
+| Prepared input | `--domain` | Default frame rate | Default camera | `extra_params.image_size` |
+|---|---|---|---|---|
+| UMI mouse | `umi` | 20 Hz | `ego_view` | 256 |
+| Bridge LeRobot | `bridge_orig_lerobot` | 5 Hz | `ego_view` | 480 |
+
+Use the [forward dynamics recipe](../skills/cosmos3-inference-action-forward-dynamics/SKILL.md)
+to prepare model inputs. Align the starting image and actions in time, apply the
+dataset's normalization once if needed and set the domain explicitly. For a 60 Hz UMI wrist
+recording prepared at its original rate, add `--fps 60 --view wrist_view`.
+Changing `--fps` does not resample actions. The plugin sets `extra_params.image_size`
+from the domain preset and sends the starting image's actual width and height in `size`.
+
+The plugin sends the domain and numeric array as `extra_params.domain_name`
+and `extra_params.action`. The model receives a separate text description.
+
+Expect one predicted frame per action plus the starting image. For example, a
+16-step Bridge clip at 5 fps has 17 frames and plays for 3.40 s. Its final frame
+starts at 3.20 s. Compare `submitted_actions` with
+`reported_actions` in the result. A missing or malformed action report gives
+`null`. A matching report confirms the values reached the server. Check the
+video separately to judge whether the predicted motion completes the task.
+
 ## Harness skill
 
 [`skills/cosmos/SKILL.md`](skills/cosmos/SKILL.md) is the minimal agent entry point.
@@ -398,8 +461,8 @@ even when one claimant is disabled.
 
 [`catalog.json`](catalog.json) is committed alongside the toolkit. It describes
 plugins stored in the monorepo, including their package directory, manifest path,
-tool references, toolkit version range, and manifest SHA-256 digest. The agent guide
-plugin is the initial entry.
+tool references, toolkit version range, and manifest SHA-256 digest. It includes the agent
+guide and the optional Action plugin.
 
 From an editable source checkout, the CLI defaults to this local catalog and
 installs directly from its local package directory. No catalog server is needed.
@@ -581,7 +644,10 @@ uv sync --project toolkit --extra dev
 uv run --project toolkit ruff check toolkit
 uv run --project toolkit ruff format --check toolkit
 uv run --project toolkit pytest -q toolkit/tests
+uv run --project toolkit --with-editable ./toolkit/plugins/action --with-editable ./toolkit \
+  pytest -q toolkit/plugins/action/tests
 (cd toolkit && uv build)
+uv build toolkit/plugins/action --out-dir toolkit/dist
 ```
 
 Tests exercise the unified dispatcher, generated flags, JSON input and output,

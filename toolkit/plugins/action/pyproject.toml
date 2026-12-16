@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: OpenMDW-1.1
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "cosmos-action"
+version = "0.1.0"
+description = "Predict video from a starting image and a prepared action sequence"
+requires-python = ">=3.11"
+license = "LicenseRef-OpenMDW-1.1"
+dependencies = ["cosmos-toolkit>=0.1.1,<0.2", "pillow>=10"]
+
+[project.entry-points."cosmos.plugins"]
+action = "cosmos_action"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/cosmos_action"]
+
+[tool.uv]
+cache-keys = [{ file = "pyproject.toml" }, { file = "src/cosmos_action/*" }]
