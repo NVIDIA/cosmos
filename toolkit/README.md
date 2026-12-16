@@ -346,6 +346,7 @@ Each JPEG follows a text block `Frame <index> at <seconds> s`. The source frame 
 Seconds are relative to the first video frame and have six decimal places. The reply records both
 values in `effective.sent_frame_indices` and `effective.sent_timestamps`.
 
+`cosmos video --probe` encodes and inspects a one-frame MPEG-4 clip without a model call.
 `cosmos video --check` checks the installed FFmpeg tools. With both executables available,
 local actions are ready even if the VLM is unconfigured. Before using `video chat`, check
 `capabilities.chat`. If VLM settings are invalid, `capabilities.chat_reason` gives the error
@@ -375,6 +376,21 @@ directory on a filesystem that supports hard links. Before publishing any files,
 plugin checks the part count and each decoded frame count against the source. It runs up to
 eight single-threaded frame-count probes concurrently, limited by the CPU count. A mismatch
 returns `invalid_input` (exit 2). An existing empty directory keeps its permissions and ownership.
+
+### Frame I/O for other plugins
+
+Resolve the enabled `video` tool through discovery and check `video.frame_io.API_VERSION == 1`.
+The following async operations run locally and create no toolkit jobs.
+
+* `check_inspection()` checks ffprobe. `inspect(path)` returns the stream metadata
+  and `frames`, the decoded frame count. The ordinary `video probe` command stays fast.
+* `check_chain(fps)` exercises both codecs. `prepare(folder, fps)` runs this check
+  and creates a sequence in a new folder inside the caller's temporary directory.
+* `sequence.append(path, expected=n, start=i, stop=j)` checks that the MP4 has
+  exactly `n` frames, keeps frames in the zero-based interval `[i, j)` and returns
+  the last retained PNG path. All frames must have the same dimensions.
+* `sequence.encode(target)` writes the retained frames to a new silent MP4.
+  Keep the temporary directory until encoding finishes.
 
 ## Agent guide
 

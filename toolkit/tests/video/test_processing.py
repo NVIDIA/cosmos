@@ -441,3 +441,50 @@ def test_local_video_timeout_has_no_remote_outcome(action, tmp_path, monkeypatch
     )
     with pytest.raises(ProcessLookupError):
         os.kill(int(pidfile.read_text()), 0)
+
+
+def test_frame_io_probe_and_join(system_ffmpeg, invoke, tmp_path):
+    from cosmos_video import Video
+
+    assert invoke("video", "--probe")["probe"] == {"frames": 1, "codec": "mpeg4"}
+    assert not (tmp_path / "home/jobs.sqlite3").exists()
+    io = Video.frame_io
+    assert io.API_VERSION == 1
+
+    async def join():
+        await io.check_inspection()
+        assert (await io.inspect(VIDEO)).frames == 3
+        codecs = subprocess.check_output(["ffmpeg", "-hide_banner", "-codecs"], text=True)
+        if not any(
+            line.strip().startswith("DE") and " png " in line for line in codecs.splitlines()
+        ):
+            # Some builds ship MPEG-4 without PNG. Local inspection must still work.
+            with pytest.raises(ToolkitError, match="PNG and MPEG-4"):
+                await io.prepare(tmp_path / "frames", 5)
+            return
+        seq = await io.prepare(tmp_path / "frames", 5)
+        with pytest.raises(ToolkitError, match="Expected 2"):
+            await seq.append(VIDEO, expected=2, start=0, stop=2)
+        last = await seq.append(VIDEO, expected=3, start=0, stop=2)
+        assert last.read_bytes().startswith(b"\x89PNG")
+        await seq.append(VIDEO, expected=3, start=1, stop=3)
+        target = tmp_path / "joined.mp4"
+        await seq.encode(target)
+        info = await io.inspect(target)
+        assert (info.frames, info.fps) == (4, 5)
+        assert decoded_colors(target) == "RGGB"
+
+    asyncio.run(join())
+
+
+def test_frame_io_checks_codecs_even_with_valid_version(tmp_path, monkeypatch):
+    from cosmos_video import Video
+
+    ffmpeg = tmp_path / "ffmpeg"
+    ffmpeg.write_text('#!/bin/sh\n[ "$1" = "-version" ] || exit 1\necho "ffmpeg version 6.1"\n')
+    ffmpeg.chmod(0o700)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    with pytest.raises(ToolkitError, match="PNG and MPEG-4"):
+        asyncio.run(Video.frame_io.check_chain(5))
+    with pytest.raises(ToolkitError, match="ffprobe"):
+        asyncio.run(Video.frame_io.check_inspection())

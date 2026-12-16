@@ -7,7 +7,7 @@ from pydantic import Field, PositiveInt
 from cosmos_toolkit import Action, Empty, Tool, ToolkitError, __version__
 from cosmos_toolkit.vlm import ChatInput, ChatOutput, Effective, user_media
 
-from . import processing
+from . import frame_io, processing
 from .processing import ChunkOutput
 from .sampling import sample_frames_async, version_async
 
@@ -102,6 +102,12 @@ async def chunk_video(ctx, inputs, settings):
 
 
 class Video(Tool):
+    frame_io = frame_io
+
+    async def probe(self, ctx, settings):
+        # Check a real local round trip without a VLM request or a user job.
+        return await frame_io.probe()
+
     reports_backend_requests = True
     name = "video"
     summary = "Inspect, clip, chunk and sample local video with system FFmpeg"

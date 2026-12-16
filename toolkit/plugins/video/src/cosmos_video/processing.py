@@ -49,7 +49,7 @@ def _probe_args(source):
         "-select_streams",
         "V:0",
         "-show_entries",
-        "stream=codec_name,width,height,avg_frame_rate,duration:stream_side_data_list:format=duration",
+        "stream=codec_name,width,height,avg_frame_rate,duration,nb_read_frames:stream_side_data_list:format=duration",
         "-of",
         "json",
         str(_source(source)),
@@ -69,6 +69,21 @@ async def probe_async(source: str | Path) -> VideoInfo:
     await version_async("ffprobe")
     with _probe_errors():
         return _metadata(await capture(*args))
+
+
+class Inspection(VideoInfo):
+    frames: int
+
+
+async def inspect_video(source: str | Path) -> Inspection:
+    """Count decoded frames, including on streams without a reliable duration or frame count."""
+    args = _probe_args(source)
+    await version_async("ffprobe")
+    with _probe_errors():
+        raw = await capture(*args[:-1], "-count_frames", args[-1])
+        info = _metadata(raw)
+        count = int(json.loads(raw)["streams"][0]["nb_read_frames"])
+        return Inspection(**info.model_dump(), frames=count)
 
 
 def _metadata(output, *, empty_message="Input has no video stream"):
