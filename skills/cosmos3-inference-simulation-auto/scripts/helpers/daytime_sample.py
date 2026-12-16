@@ -14,6 +14,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import re
 from pathlib import Path
 
 from helpers.auto_helpers import CAMERA_ORDER, require_asset
@@ -37,6 +38,15 @@ def sample_files() -> list[str]:
     ] + ["input-transfer-auto.jsonl", "input-sim-auto.jsonl", f"{SAMPLE_SCENE}/lidar/control.tar"]
 
 
+def file_sha256(path: Path) -> str:
+    """Hash media in chunks so memory use stays independent of video length."""
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def verify_sample(root: Path) -> Path:
     """Check every needed file against the sample's ``SHA256SUMS``; report all problems at once."""
     root = Path(root).expanduser().resolve()
@@ -54,7 +64,7 @@ def verify_sample(root: Path) -> Path:
             continue
         if relative not in expected:
             errors.append(f"{relative} is not listed in SHA256SUMS.")
-        elif hashlib.sha256(path.read_bytes()).hexdigest() != expected[relative]:
+        elif file_sha256(path) != expected[relative]:
             errors.append(f"Checksum mismatch: {path}")
     if errors:
         raise ValueError(f"The sample at {root} is incomplete or modified:\n" + "\n".join(errors))
@@ -67,13 +77,32 @@ def fetch_sample(local_root: str | Path | None = None) -> Path:
     Downloads inputs, both caption styles and native requests, but no model weights
     or recorded LiDAR targets. Later runs reuse the Hugging Face cache.
     """
-    if local_root is None:
-        from huggingface_hub import snapshot_download
+    root, _ = fetch_sample_with_source(local_root)
+    return root
 
-        patterns = [f"{SAMPLE_PREFIX}/{relative}" for relative in ("SHA256SUMS", *sample_files())]
-        snapshot = snapshot_download(SAMPLE_REPO, revision=SAMPLE_REVISION, allow_patterns=patterns)
-        local_root = Path(snapshot) / SAMPLE_PREFIX
-    return verify_sample(Path(local_root))
+
+def fetch_sample_with_source(
+    local_root: str | Path | None = None, *, revision: str = SAMPLE_REVISION
+) -> tuple[Path, dict]:
+    """Return the verified sample and the source used for this download or local read."""
+    if local_root is not None:
+        root = verify_sample(Path(local_root))
+        return root, {"sample_source": "local", "sample_root": str(root)}
+
+    from huggingface_hub import snapshot_download
+
+    patterns = [f"{SAMPLE_PREFIX}/{relative}" for relative in ("SHA256SUMS", *sample_files())]
+    snapshot = Path(snapshot_download(SAMPLE_REPO, revision=revision, allow_patterns=patterns))
+    # The returned cache path ends in snapshots/<commit>, even on a cache hit.
+    # Looking up a moving branch again could identify a different snapshot.
+    if not re.fullmatch(r"[0-9a-f]{40}", snapshot.name):
+        raise ValueError(f"Expected a Hub snapshot directory named by commit, got {snapshot}.")
+    return verify_sample(snapshot / SAMPLE_PREFIX), {
+        "sample_source": "huggingface",
+        "sample_repo": SAMPLE_REPO,
+        "sample_revision": revision,
+        "sample_commit": snapshot.name,
+    }
 
 
 def read_caption(path: Path, num_frames: int) -> str:
@@ -137,6 +166,7 @@ def resolve_request(
     *,
     caption_folder: str | None = "captions_with_timestamp",
     lidar_output: Path | None = None,
+    caption_files: list[Path] | None = None,
 ) -> dict:
     """Load a request file and make it self-contained for the vLLM-Omni helpers.
 
@@ -145,6 +175,7 @@ def resolve_request(
     ``prompt_from_camera`` selects the top-level Videos API prompt. Native range-map
     archives are converted only for vLLM-Omni, into the caller's output directory.
     Requests with inline prompts pass through with only their paths resolved.
+    If supplied, ``caption_files`` collects the selected files before paths become prompts.
     """
     request_path = require_asset(Path(request_path))
     sample_root = Path(sample_root).resolve()
@@ -161,6 +192,8 @@ def resolve_request(
             if caption_folder is not None:
                 caption = caption.parent.parent / caption_folder / caption.name
             view["prompt"] = read_caption(sample_root / caption, manifest["num_frames"])
+            if caption_files is not None:
+                caption_files.append(sample_root / caption)
     if "prompt_from_camera" in manifest:
         prompts = {view["camera_key"]: view.get("prompt") for view in views}
         source = manifest.pop("prompt_from_camera")
