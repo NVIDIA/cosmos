@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: OpenMDW-1.1
 
-"""Offline checks for AV artifacts, WSM results, and LiDAR outputs."""
+"""Offline checks for action inputs, AV artifacts, WSM results, and LiDAR outputs."""
 
 import importlib.util
 import json
@@ -15,8 +15,53 @@ SKILLS = Path(__file__).resolve().parents[2] / "skills"
 AUTO = SKILLS / "cosmos3-inference-simulation-auto"
 sys.path.insert(0, str(AUTO / "scripts" / "helpers"))
 sys.path.insert(0, str(SKILLS / "cosmos3-inference-action-inverse-dynamics" / "scripts"))
+sys.path.insert(0, str(SKILLS / "cosmos3-inference-action-forward-dynamics" / "scripts"))
 import auto_helpers  # noqa: E402
+import prepare_umi  # noqa: E402
 from verify_av import verify_av  # noqa: E402
+
+
+class UmiTest(unittest.TestCase):
+    root = SKILLS / "cosmos3-inference-action" / "assets" / "umi_lerobot_example"
+
+    def test_camera_and_state_rate(self):
+        info = json.loads((self.root / "meta/info.json").read_text())
+        self.assertEqual(prepare_umi.recording_rate(info), 60)
+        for key, value in (("robot_type", "Bridge"), ("fps", 20), ("fps", 0), ("fps", 59.94)):
+            with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                prepare_umi.recording_rate({**info, key: value})
+
+    def test_window(self):
+        rows = [{"episode_index": 2, "task_index": 1, "frame_index": i, "timestamp": i / 60} for i in range(40, 57)]
+        prepare_umi.check_window(rows, 60)
+        with self.assertRaisesRegex(ValueError, "17 observations"):
+            prepare_umi.check_window(rows[:-1], 60)
+        for key, value in (("episode_index", 3), ("task_index", 0), ("frame_index", 42), ("timestamp", 0)):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                prepare_umi.check_window([*rows[:-1], {**rows[-1], key: value}], 60)
+
+    @unittest.skipUnless(
+        importlib.util.find_spec("cosmos_framework") and importlib.util.find_spec("lerobot"),
+        "UMI decoding requires the Framework environment with LeRobot",
+    )
+    def test_cup_episode(self):
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp) / "cup"
+            prepare_umi.prepare(self.root, run)
+            request = json.loads((run / "request.json").read_text())
+            source = json.loads((run / "provenance.json").read_text())
+            self.assertEqual(request["prompt"], "cup arrangement")
+            self.assertEqual((request["domain"], request["view"], request["fps"]), ("umi", "wrist_view", 60))
+            self.assertEqual(source["frame_indices"], list(range(17)))
+            self.assertEqual(source["action_names"][-1], "gripper")
+            with Image.open(request["image"]) as image:
+                self.assertEqual(image.size, (224, 224))
+            actions = json.loads(Path(request["actions"]).read_text())
+            self.assertEqual([len(row) for row in actions], [10] * 16)
+            # The first gripper width after one pass through the UMI quantile transform.
+            self.assertAlmostEqual(actions[0][-1], 0.690917, places=5)
 
 
 class OutputTest(unittest.TestCase):
