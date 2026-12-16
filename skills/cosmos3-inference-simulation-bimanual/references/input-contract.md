@@ -1,6 +1,6 @@
 # Input contract
 
-> **Skill note (not in the source):** this file is the input part of the Sim-Bimanual data contract, moved verbatim from the data contract reference of the Sim-Bimanual post-training skill (cosmos-framework `main` 45fecab): its sections "Geometry and action mapping" and "Timing and sampling", then the inference action sidecar that closed it, here under an added heading. No link target changed. The local training bundle part of that data contract is the [data contract](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cosmos3-post-train-simulation-bimanual/references/data-contract.md) of the Sim-Bimanual post-training skill.
+> The geometry and timing sections follow the Sim-Bimanual data contract at Framework commit `45fecab`. The inference sidecar examples cover the native CLI and SGLang. For local training bundles, see the [post-training data contract](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cosmos3-post-train-simulation-bimanual/references/data-contract.md).
 
 ## Geometry and action mapping
 
@@ -123,12 +123,30 @@ For inference, the public action sidecar is:
 {
   "action_space": "normalized_unified_v1",
   "action": [[0.0]],
-  "domain_names": ["<supported-domain>"]
+  "domain_names": "agibotworld"
 }
 ```
 
 Replace the illustrative action row with exactly `T` rows of 59 finite,
-already-normalized values. `domain_names` contains either the manifest's robot
-domain once for the whole sequence or one name per action row. A per-row list
-may switch only between that robot domain and `camera_pose`. Every
-`camera_pose` row must zero action slots 9 through 58 as defined above.
+already-normalized values. **For the pinned Framework revision, use a string
+or a full per-row list.** Its preflight checker rejects a one-element list
+when `T > 1`. The native CLI loader and SGLang helper can expand a single
+name. Framework revisions that include [#494](https://github.com/NVIDIA/cosmos-framework/pull/494)
+also support this form in preflight.
+
+These examples show how four AgiBot action rows are routed.
+
+| Form | JSON value | Domain IDs in row order |
+| --- | --- | --- |
+| String | `"agibotworld"` | 15, 15, 15, 15 |
+| One name per row | `["agibotworld", "camera_pose", "camera_pose", "agibotworld"]` | 15, 2, 2, 15 |
+| One-element list (requires updated preflight) | `["agibotworld"]` | 15, 15, 15, 15 |
+
+An empty list or a list of any length other than 1 or `T` is invalid.
+Include `domain_names` explicitly for the native CLI. The SGLang walkthrough
+uses the manifest's `domain_name` only for the example's own sidecar. When
+overriding `ACTION_PATH`, include `domain_names` or supply your own
+`BIMANUAL_DOMAIN_NAME` for a single-domain sequence.
+
+A per-row list may switch between the robot domain and `camera_pose`.
+Every `camera_pose` row must zero action slots 9 through 58.
