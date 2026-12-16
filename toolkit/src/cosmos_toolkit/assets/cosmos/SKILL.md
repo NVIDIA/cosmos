@@ -57,6 +57,10 @@ Keep arguments in argv arrays; serialize user content into one `--json` argument
 Keep onboarding small: per-tool help and schemas are authoritative. Optional
 `cosmos guide` provides general recipe links; never require it for tool discovery.
 
+The optional `action` plugin uses the configured `generate image2video` endpoint.
+Run `cosmos action --check` to find the supported domains and input layouts
+before calling `cosmos action forward-dynamics`.
+
 When chaining `generate image-edit` and `generate image2video`, select the editing and video deployments with their respective `--endpoint`, `--backend` and `--model` settings, or configure each: every generate action keeps its own settings in `config.yaml`. Use the saved edited image as the next action’s `--image`.
 
 For Cosmos3 video generation on native NIM, use `--backend nim` and pass the full

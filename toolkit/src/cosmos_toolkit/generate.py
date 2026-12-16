@@ -3,7 +3,7 @@
 """Generate media through a configured Cosmos backend."""
 
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import ExitStack, asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -211,8 +211,13 @@ async def video_request(ctx, inputs, settings):
 
 
 async def generate_video(
-    ctx: Context, inputs: ImageToVideo | Predict | Transfer, settings: Settings
+    ctx: Context,
+    inputs: ImageToVideo | Predict | Transfer,
+    settings: Settings,
+    *,
+    on_completed: Callable[[dict], None] | None = None,
 ) -> Generated:
+    """Generate one video. Plugins can read the completed async job without polling twice."""
     if settings.backend == "nim":
         return await generate_nim(ctx, inputs, settings)
     if settings.backend not in VIDEO_BACKENDS:
@@ -222,7 +227,9 @@ async def generate_video(
         async with httpx.AsyncClient(timeout=None, headers=headers) as client:
             async with video_request(ctx, inputs, settings) as (fields, files):
                 endpoint_info.record(ctx, settings.endpoint, settings.model)
-                async with open_video(ctx, client, settings, fields, files) as video:
+                async with open_video(
+                    ctx, client, settings, fields, files, on_completed=on_completed
+                ) as video:
                     response, request_id, model, observed = video
                     status = response.status_code
                     await check_status(response, settings.api_key)
