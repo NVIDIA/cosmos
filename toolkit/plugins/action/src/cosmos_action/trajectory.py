@@ -75,6 +75,7 @@ class DomainConfig(NamedTuple):
     translation: str = "End-effector delta in the previous pose frame, in metres"
     normalization: str = ""
     top_view: str = ""
+    default_prompt: str = "A robot manipulates an object."
 
     def describe(self) -> dict:
         """Document units before normalization and the order of the prepared values."""
@@ -161,6 +162,7 @@ DOMAINS: dict[Domain, DomainConfig] = {
         default_fps=30,
         image_size=480,
         views=("ego_view",),
+        default_prompt="The camera moves through the scene.",
         columns=POSE,
         translation="Camera delta in the previous OpenCV camera frame, in metres",
         normalization="Use the prepared backward_framewise camera poses unchanged.",
@@ -171,6 +173,7 @@ DOMAINS: dict[Domain, DomainConfig] = {
         default_fps=15,
         image_size=480,
         views=("ego_view",),
+        default_prompt="Human hands move in the scene.",
         columns=(
             named("camera", POSE)
             + named("right_wrist", POSE)
@@ -220,13 +223,17 @@ class ForwardInput(Empty):
         json_schema_extra={"x-domain-layouts": layouts()},
     )
     prompt: str = Field(
-        "A robot manipulates an object.", min_length=1, description="Task description"
+        default_factory=lambda data: DOMAINS[data["domain"]].default_prompt,
+        min_length=1,
+        description="Task description. Defaults to a generic description for the selected domain",
     )
     fps: int | None = Field(
         None, gt=0, strict=True, description="Prepared action rate in Hz. See --check for defaults"
     )
     view: View | None = Field(
-        None, description="Camera layout. Defaults to the selected domain's default_view."
+        None,
+        validate_default=True,
+        description="Camera layout. Defaults to the selected domain's default_view.",
     )
     seed: int | None = Field(None, strict=True, description="Sampling seed")
     num_inference_steps: int = Field(
@@ -236,8 +243,10 @@ class ForwardInput(Empty):
     @field_validator("view")
     @classmethod
     def check_view(cls, value, info):
-        if value is not None and "domain" in info.data:
+        if "domain" in info.data:
             domain = info.data["domain"]
+            if value is None:
+                return DOMAINS[domain].views[0]
             if value not in DOMAINS[domain].views:
                 raise ValueError(f"Unsupported camera view for {domain}")
         return value
@@ -310,7 +319,7 @@ def caption(inputs: ForwardInput, width: int, height: int, fps: int) -> str:
     duration = f"{(config.layout.steps + 1) / fps:.2f}s"
     return json.dumps(
         {
-            "cinematography": {"framing": framing[inputs.view or config.views[0]]},
+            "cinematography": {"framing": framing[inputs.view]},
             "actions": [{"time": f"0.00-{duration}", "description": prompt}],
             "duration": duration,
             "fps": float(fps),

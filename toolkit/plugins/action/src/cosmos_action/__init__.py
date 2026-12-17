@@ -101,7 +101,6 @@ async def predict(ctx: Context, inputs: ForwardInput, server: Settings) -> Predi
 
     async def generate(source: Path, rows: Trajectory, output: Path | None):
         width, height = original_size if source == image else dimensions(source)
-        view = inputs.view or config.views[0]
         request = ImageToVideo(
             image=str(source),
             prompt=caption(inputs, width, height, fps),
@@ -119,7 +118,7 @@ async def predict(ctx: Context, inputs: ForwardInput, server: Settings) -> Predi
                 "domain_name": inputs.domain,
                 "action_chunk_size": layout.steps,
                 "image_size": config.image_size,
-                **({"action_view_point": view} if view == "concat_view" else {}),
+                **({"action_view_point": inputs.view} if inputs.view == "concat_view" else {}),
             },
         )
 
@@ -189,8 +188,8 @@ class ActionTool(Tool):
 
     async def check(self, ctx, settings):
         capabilities = {
-            "domains": list(DOMAINS),
-            "layouts": layouts(),
+            "local_layouts": layouts(),
+            "server_domains": None,
             "backends": [BACKEND],
             "forward-dynamics": False,
             **await video_capabilities(frame_io(ctx), DOMAINS["umi"].default_fps),
@@ -209,7 +208,12 @@ class ActionTool(Tool):
                 ],
             }
         status = await GENERATE_TOOL.check(ctx, server)
-        capabilities["forward-dynamics"] = status["capabilities"].get("image2video") is not False
+        # /models reports model IDs. Image-to-video alone cannot establish
+        # action conditioning or which domains a deployment accepts.
+        if status["capabilities"].get("image2video") is False:
+            capabilities["server_domains"] = []
+        else:
+            capabilities["forward-dynamics"] = None
         status["capabilities"] = capabilities
         return status
 

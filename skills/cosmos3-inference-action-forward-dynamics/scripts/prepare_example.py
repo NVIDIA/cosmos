@@ -39,7 +39,8 @@ def agibot_rows(data):
         if data.get(key) != expected:
             raise ValueError(f"Expected {key}={expected} for the AgiBotWorld example")
     chunks = data.get("action_chunks")
-    if not isinstance(chunks, list) or not chunks or data.get("num_chunks") != len(chunks):
+    count = data.get("num_chunks")
+    if type(count) is not int or not isinstance(chunks, list) or not chunks or count != len(chunks):
         raise ValueError("Expected num_chunks to match the supplied AgiBotWorld chunks")
     if not isinstance(data.get("prompt"), str) or not data["prompt"].strip():
         raise ValueError("Expected the recorded AgiBotWorld prompt")

@@ -98,6 +98,7 @@ def digest(path):
 # The hashes are of the media bytes, not the Git LFS pointer files.
 class Example(NamedTuple):
     count: int
+    declared_camera_fps: int
     # (byte count, SHA-256) for the state table, then each camera in recipe order.
     files: tuple[tuple[int, str], ...]
     alignment: Alignment
@@ -107,6 +108,7 @@ EXAMPLES = {
     # Fractal episode 12202 starts one state ahead of the packaged camera index.
     "fractal": Example(
         37,
+        3,
         (
             (6792, "d915eec9c31631c064cee66ed5884b5c73241b03ddff158aa5a38bbcf91f8fc2"),
             (184777, "6e45459dc96a700bbe77e99a749ca15bd90d963eb732d588534549bbcc00b153"),
@@ -117,6 +119,7 @@ EXAMPLES = {
     # frames already advance at 10 Hz. Compare against the original episode 80.
     "robomind-franka-dual": Example(
         477,
+        30,  # All three declarations are 30, although these exact MP4s play at 10 fps.
         (
             (85968, "35ec605a2c09d27338408fb61fc883408346d5a53a714e0d579defb8a9cf6a7c"),
             (24741792, "e8e83d80d6a240d1497db0ae1a44f84a2b5ad1527dfb505bf8e05503c48a3c6a"),
@@ -128,18 +131,53 @@ EXAMPLES = {
 }
 
 
+def example_files(root, recipe):
+    states = root / "data/chunk-000/file-000.parquet"
+    videos = [root / "videos" / key / "chunk-000/file-000.mp4" for key in recipe.cameras]
+    return states, videos
+
+
 def matches_example(root, recipe, example):
     # Use file sizes to skip unrelated recordings without trusting meta/info.json
     # or hashing potentially large videos from other datasets.
-    paths = [root / "data/chunk-000/file-000.parquet"]
-    paths.extend(root / "videos" / camera / "chunk-000/file-000.mp4" for camera in recipe.cameras)
+    states, videos = example_files(root, recipe)
     matches = [
         path.is_file() and path.stat().st_size == size and digest(path) == expected
-        for path, (size, expected) in zip(paths, example.files, strict=True)
+        for path, (size, expected) in zip([states, *videos], example.files, strict=True)
     ]
     if any(matches) and not all(matches):
         raise ValueError("Check the example's original states and video files. Fetch media with Git LFS")
     return all(matches)
+
+
+def check_example_episode(dataset, recipe, example):
+    """Bind the special timing correction to the files the loader actually reads."""
+    states, videos = example_files(dataset._root, recipe)
+    # Framework concatenates every matching parquet file before indexing a window.
+    if list((dataset._root / "data").glob("chunk-*/file-*.parquet")) != [states]:
+        raise ValueError("Expected a single matching state file for this episode")
+    if set(dataset._episodes) != {0} or len(dataset._rows) != example.count:
+        raise ValueError("Expected the original example episode and state count")
+    episode = dataset._episodes[0]
+    offsets = {
+        "data/chunk_index": 0,
+        "data/file_index": 0,
+        "dataset_from_index": 0,
+        "dataset_to_index": example.count,
+    }
+    if any(episode.get(key, expected) != expected for key, expected in offsets.items()):
+        raise ValueError("Unexpected state file or offsets in the example episode")
+    duration = example.count / recipe.fps
+    for camera, video in zip(recipe.cameras, videos, strict=True):
+        start = episode.get(f"videos/{camera}/from_timestamp", 0.0)
+        end = episode.get(f"videos/{camera}/to_timestamp", duration)
+        if (
+            dataset._video_path(episode, camera) != video
+            or start != 0
+            or type(end) not in (int, float)
+            or not math.isclose(end, duration, abs_tol=forward_inputs.TOLERANCE_S)
+        ):
+            raise ValueError(f"Unexpected video file or offsets for {camera} in the example episode")
 
 
 def alignment_for(root, domain, info):
@@ -151,6 +189,8 @@ def alignment_for(root, domain, info):
         for field, expected in (("total_frames", example.count), ("total_episodes", 1), ("fps", recipe.fps)):
             if info.get(field) != expected:
                 raise ValueError(f"Expected {field}={expected} in meta/info.json for the bundled {domain} example")
+        for camera in recipe.cameras:
+            forward_inputs.recording_rate(info, camera, expected_camera_fps=example.declared_camera_fps)
         return example.alignment
 
     rates = {forward_inputs.recording_rate(info, camera) for camera in recipe.cameras}
@@ -215,6 +255,9 @@ def prepare(domain, root, output, start=0, steps=forward_inputs.STEPS, seed=0, n
         action_normalization="quantile",
         tolerance_s=forward_inputs.TOLERANCE_S,
     )
+    example = EXAMPLES.get(domain)
+    if example and alignment == example.alignment:
+        check_example_episode(dataset, recipe, example)
     rows, timing = aligned_window(
         dataset._rows,
         start,
@@ -227,6 +270,10 @@ def prepare(domain, root, output, start=0, steps=forward_inputs.STEPS, seed=0, n
     if domain == "hand_pose":
         # This loader already strides through the original rows. Its sample
         # indices exclude incomplete starts at the end of every episode.
+        first = rows[0].get("subtask_index")
+        stop = start + steps * alignment.state_stride + 1
+        if any(row.get("subtask_index") != first for row in dataset._rows[start:stop]):
+            raise ValueError("Choose a hand window within one subtask")
         if dataset._source_stride != alignment.state_stride:
             raise ValueError("Unexpected sampling stride in the hand loader")
         index = dataset._valid_starts.index(start)

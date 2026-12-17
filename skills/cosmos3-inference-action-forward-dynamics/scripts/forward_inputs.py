@@ -11,7 +11,7 @@ STEPS = 16
 TOLERANCE_S = 1e-4
 
 
-def recording_rate(info, camera):
+def recording_rate(info, camera, *, expected_camera_fps=None):
     features = info.get("features")
     feature = features.get(camera) if isinstance(features, dict) else None
     if not isinstance(feature, dict) or feature.get("dtype") != "video":
@@ -23,7 +23,10 @@ def recording_rate(info, camera):
     camera_fps = metadata.get("video.fps") if isinstance(metadata, dict) else None
     if type(camera_fps) not in (int, float):
         raise ValueError(f"Declare video.fps for {camera} before preparing actions")
-    if camera_fps != fps:
+    if expected_camera_fps is not None:
+        if camera_fps != expected_camera_fps:
+            raise ValueError(f"Expected video.fps={expected_camera_fps} for {camera} in this example")
+    elif camera_fps != fps:
         raise ValueError("Video and state rates differ. Align them before preparing actions")
     return int(fps)
 

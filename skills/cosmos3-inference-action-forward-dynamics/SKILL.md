@@ -45,7 +45,9 @@ The small sample media live under `$COSMOS_ACTION_SKILL/assets/`. The larger dat
 ## Run forward dynamics with the Action plugin
 
 Use this path when Generate already points to a vLLM-Omni server that supports forward dynamics.
-Run `cosmos action --check` and confirm the endpoint, model, readiness and the layout for your domain.
+Run `cosmos action --check` and confirm the endpoint, model and readiness. Look up the domain in
+`capabilities.local_layouts` to prepare the input. A null `capabilities.server_domains` means server
+support is unknown. Verify it with the requested prediction and its action report.
 The camera example uses 60 steps. Robot manipulation examples use 16 per chunk.
 See the [toolkit instructions](../../toolkit/README.md) for plugin installation and server configuration.
 Keep the toolkit environment active for `cosmos`. Use the Framework Python from Variant 1 for
@@ -173,8 +175,9 @@ and prepared dimensions alongside the three camera paths in `provenance.json`.
 | Single, trash can | Select camera and state rows 0, 3, …, 48 from the 30 Hz recording | 10 values, including one minus joint command 7 |
 | Dual, pouring water | Match camera frames 0–16 to state rows 0, 3, …, 48 | 20 values, left arm first. Invert joint commands 7 and 15 for the grippers |
 
-The dual example retains 30 Hz state rows despite its 10 Hz label. Its camera frames already
-advance at 10 Hz. The helper checks the exact source files before applying this correction.
+The dual example retains 30 Hz state rows despite its 10 Hz label. All three camera metadata
+entries say 30 Hz, but the MP4s play at 10 Hz. The helper verifies the state file, all three
+videos, their declared rates and the episode offsets before applying this correction.
 Only 159 camera frames have matched states. The last complete 16-step window starts at 142.
 Use the base model's 20-value layout here. The separate Sim-Bimanual model uses a different schema.
 
@@ -200,6 +203,7 @@ The loader selects observations 0, 2, …, 32 at 30 Hz for a 16-step prediction 
 It computes camera motion (9), then right and left wrist motion (9 each) and the five
 fingertip positions in each corresponding wrist frame (15 each). It applies the hand
 quantiles once and clamps to [-1, 1]. Keep the camera columns and the recorded subtask.
+Choose a window within one subtask so the caption describes every step.
 
 ```bash
 run="$(mktemp -d)/hands"
@@ -210,7 +214,9 @@ PYTHONPATH="$COSMOS_FRAMEWORK_ROOT${PYTHONPATH:+:$PYTHONPATH}" "$prep_python" sc
 ### AgiBotWorld multi-view rollout
 
 Use the [Nano model card](https://huggingface.co/nvidia/Cosmos3-Nano/blob/2cb71cf6eccc2a8146b1fe1de958835cdb6266d1/README.md)
-example. Confirm `capabilities.chain` and that four model calls are intended before submission.
+example. First [install the Video plugin](../../toolkit/README.md#install-video-for-this-checkout)
+with frame I/O v1 and system FFmpeg 4.4 or later. The catalog on this branch omits Video.
+Confirm `capabilities.chain` and that four model calls are intended before submission.
 The first image shows the head camera above both wrist cameras. The
 [Framework loader](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/cosmos_framework/data/generator/action/datasets/agibotworld_beta_lerobot_dataset.py)
 orders each action as head motion (9), right wrist and gripper (10), then left wrist and gripper (10).

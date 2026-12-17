@@ -302,22 +302,45 @@ def test_hand_includes_camera_and_fingertips(tmp_path, server):
     assert params["domain_name"] == "hand_pose" and params["image_size"] == 480
 
 
+@pytest.mark.parametrize("domain,subject", [("camera_pose", "camera"), ("hand_pose", "hands")])
+def test_domain_default_prompt(tmp_path, server, domain, subject):
+    layout = DOMAINS[domain].layout
+    rows = [[0] * layout.action_dim] * layout.steps
+    (tmp_path / "a.json").write_text(json.dumps(rows))
+    server.action_report = {"action": {"data": rows}, "num_frames": layout.steps + 1}
+    predict(domain=domain)
+    prompt = json.loads(form_fields(server[0])["prompt"])["actions"][0]["description"].lower()
+    assert subject in prompt and "robot" not in prompt
+
+
+@pytest.mark.parametrize("domain", ["umi", "bridge_orig_lerobot"])
+def test_default_view_retry(server, domain):
+    args = ("--idempotency-key", "same-view")
+    first = predict(*args, domain=domain)["job"]
+    assert first["input"]["inputs"]["view"] == "ego_view"
+    retry = predict(*args, "--view", "ego_view", domain=domain)["job"]
+    assert retry["job_id"] == first["job_id"]
+    predict(*args, "--view", "wrist_view", domain=domain, code=2)
+    assert sum(request.method == "POST" for request in server) == 1
+
+
 def test_check_does_not_submit(server):
     state = run("action", "--check")["result"]
     assert state["ready"]
-    assert state["capabilities"]["domains"] == list(DOMAINS)
+    assert "domains" not in state["capabilities"]
+    assert state["capabilities"]["server_domains"] is None
     schema = run("plugin", "schema", "--tool", "action")["result"]["actions"]["forward-dynamics"]
     assert (
-        state["capabilities"]["layouts"]
+        state["capabilities"]["local_layouts"]
         == schema["input_schema"]["properties"]["actions"]["x-domain-layouts"]
     )
-    assert state["capabilities"]["forward-dynamics"]
+    assert state["capabilities"]["forward-dynamics"] is None
     assert {
         "steps": 16,
         "action_dim": 10,
         "default_fps": 20,
         "image_size": 256,
-    }.items() <= state["capabilities"]["layouts"]["umi"].items()
+    }.items() <= state["capabilities"]["local_layouts"]["umi"].items()
     assert [str(c.url) for c in server] == [ENDPOINT + "/models"]
 
 
@@ -337,6 +360,9 @@ def test_served_model_id_passes_through_unchanged(server, model):
     server.model = model
     status = run("action", "forward-dynamics", "--check", "--model", model)["result"]
     assert status["ready"] and status["model"] == model
+    assert set(status["capabilities"]["local_layouts"]) == set(DOMAINS)
+    assert status["capabilities"]["server_domains"] is None
+    assert status["capabilities"]["forward-dynamics"] is None
     predict("--model", model)
     assert server[1].url.path == "/v1/videos"
     assert form_fields(server[1])["model"].decode() == model
@@ -566,6 +592,12 @@ def test_chunk_plan(length, expected):
     assert chain.starts(length, 16) == expected
 
 
+def test_generated_only_needs_video_before_submission(server, monkeypatch):
+    monkeypatch.setattr(cosmos_action, "frame_io", lambda ctx: None)
+    predict("--generated-only", code=3)
+    assert not server
+
+
 def test_chain_preflight(tmp_path, server, monkeypatch):
     file = tmp_path / "a.json"
     monkeypatch.setenv("PATH", "")
@@ -665,7 +697,8 @@ def test_generated_only_handoffs(tmp_path, server, monkeypatch, length):
         return Sequence()
 
     monkeypatch.setattr(cosmos_action, "frame_io", lambda ctx: SimpleNamespace(prepare=prepare))
-    result = predict("--chain", "--generated-only", domain="agibotworld")["result"]
+    flags = ["--chain"] if length > 16 else []
+    result = predict(*flags, "--generated-only", domain="agibotworld")["result"]
     assert result["reported_actions"] == rows
     assert [chunk["start"] for chunk in result["chunks"]] == offsets
     requests = [form_fields(req) for req in server if req.method == "POST"]
@@ -719,6 +752,43 @@ def test_chained_frames_preserve_brightness(tmp_path):
     expected = ImageStat.Stat(frame.convert("L")).mean[0]
     with Image.open(source) as result:
         assert ImageStat.Stat(result.convert("L")).mean[0] == pytest.approx(expected, abs=2)
+
+
+@video_integration
+@pytest.mark.parametrize("chunks", [1, 4])
+def test_real_generated_only_frame_order(tmp_path, server, chunks):
+    # Each reconstructed input is white. Predictions have a unique increasing
+    # brightness across the whole sequence, including all three joins.
+    expected = [16 + 3 * i for i in range(16 * chunks)]
+    for chunk in range(chunks):
+        levels = [255, *expected[16 * chunk : 16 * (chunk + 1)]]
+        path = tmp_path / f"clip-{chunk}.mp4"
+        for i, level in enumerate(levels):
+            Image.new("L", (64, 64), level).save(tmp_path / f"{i}.png")
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-framerate",
+                "10",
+                "-i",
+                "%d.png",
+                "-c:v",
+                "mpeg4",
+                str(path),
+            ],
+            check=True,
+        )
+        server.videos.append(path.read_bytes())
+    (tmp_path / "a.json").write_text(json.dumps([[0] * 29] * len(expected)))
+    flags = ["--chain"] if chunks > 1 else []
+    result = predict(*flags, "--generated-only", domain="agibotworld")["result"]
+    assert result["observed"] == {"frames": len(expected), "fps": 10, "resolution": "64x64"}
+    subprocess.run(["ffmpeg", "-v", "error", "-i", result["path"], "joined-%d.png"], check=True)
+    for i, level in enumerate(expected, start=1):
+        with Image.open(f"joined-{i}.png") as frame:
+            assert frame.convert("L").getpixel((32, 32)) == pytest.approx(level, abs=2)
 
 
 @video_integration
@@ -784,14 +854,6 @@ def test_real_chain_and_short_output(tmp_path, server, monkeypatch):
         )
     )["streams"][0]
     assert stream["nb_read_frames"] == "29" and stream["avg_frame_rate"] == "5/1"
-
-    server.clear()
-    server.videos = [good] * 4
-    (tmp_path / "a.json").write_text(json.dumps([[0] * 29] * 64))
-    result = predict("--chain", "--generated-only", domain="agibotworld")["result"]
-    assert result["observed"] == {"frames": 64, "fps": 10, "resolution": "64x64"}
-    assert not any("requested 65" in w for w in result["warnings"])
-    (tmp_path / "a.json").write_text(json.dumps((TRAJECTORY * 2)[:28]))
 
     server.clear()
     original = httpx.AsyncClient.send
@@ -900,6 +962,7 @@ def test_model_without_image2video(server, monkeypatch):
     monkeypatch.setenv("COSMOS_GENERATE_MODEL", server.model)
     status = run("action", "--check", code=3)["result"]
     assert not status["ready"] and status["capabilities"]["forward-dynamics"] is False
+    assert status["capabilities"]["server_domains"] == []
     assert "job" not in predict(code=3)
     assert [request.method for request in server] == ["GET"]
 

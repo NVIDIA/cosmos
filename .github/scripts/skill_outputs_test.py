@@ -6,6 +6,8 @@
 import importlib.util
 import io
 import json
+import os
+import shutil
 import struct
 import sys
 import tempfile
@@ -196,6 +198,9 @@ class PreparedTest(unittest.TestCase):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 prepare_example.agibot_rows({**data, field: None})
         chunks = data["action_chunks"]
+        for count in (True, 1.0):
+            with self.subTest(count=count), self.assertRaisesRegex(ValueError, "num_chunks"):
+                prepare_example.agibot_rows({**data, "num_chunks": count, "action_chunks": chunks[:1]})
         chunks[1].append(chunks[2].pop())
         with self.assertRaisesRegex(ValueError, "16 actions"):
             prepare_example.agibot_rows(data)
@@ -270,6 +275,36 @@ class RobotTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "63 finite values"):
                     prepare_robot.prepare("hand_pose", root, root / "bad", start=2)
 
+    @unittest.skipUnless(
+        importlib.util.find_spec("cosmos_framework") and importlib.util.find_spec("lerobot"),
+        "Hand decoding requires the Framework environment with LeRobot",
+    )
+    def test_hand_recording_and_subtask_boundary(self):
+        root = Path(os.environ.get("COSMOS_ROOT", ""))
+        hand = root / "cookbooks/cosmos3/generator/action/assets/human_hand_pose_lerobot_example"
+        if not hand.is_dir():
+            self.skipTest("Set COSMOS_ROOT to the Framework skills directory with the hand example")
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "hand"
+            prepare_robot.prepare("hand_pose", hand, out)
+            request = json.loads((out / "request.json").read_text())
+            actions = json.loads((out / "actions.json").read_text())
+            self.assertEqual(request["prompt"], "unscrew nut with screwdriver")
+            self.assertEqual(request["fps"], 15)
+            self.assertEqual([len(row) for row in actions], [57] * 16)
+            # Camera, right wrist, right fingertips, left wrist and left fingertips.
+            for row, col, expected in (
+                (0, 0, -0.006826),
+                (0, 9, -0.175394),
+                (1, 22, 0.813529),
+                (7, 33, -0.072652),
+                (15, 56, 0.350159),
+            ):
+                self.assertAlmostEqual(actions[row][col], expected, places=5)
+            # In task 0 the subtask changes from unscrewing to putting the tool down at row 287.
+            with self.assertRaisesRegex(ValueError, "subtask"):
+                prepare_robot.prepare("hand_pose", hand, out / "mixed", start=270)
+
     def test_ur_resamples_observations_before_pose_deltas(self):
         info = {
             "robot_type": "ur_1rgb",
@@ -300,6 +335,11 @@ class RobotTest(unittest.TestCase):
         for field, value in (("total_frames", 36), ("total_frames", 38), ("total_episodes", 2)):
             with self.subTest(field=field, value=value), self.assertRaisesRegex(ValueError, field):
                 prepare_robot.alignment_for(self.fractal, "fractal", {**info, field: value})
+        camera = info["features"]["observation.images.image"]["info"]
+        camera["video.fps"] = 30
+        with self.assertRaisesRegex(ValueError, "video.fps"):
+            prepare_robot.alignment_for(self.fractal, "fractal", info)
+        camera["video.fps"] = 3
         del info["total_frames"]
         with self.assertRaisesRegex(ValueError, "total_frames"):
             prepare_robot.alignment_for(self.fractal, "fractal", info)
@@ -312,7 +352,7 @@ class RobotTest(unittest.TestCase):
             "total_episodes": 1,
             "total_frames": 476,
             "fps": 10,
-            "features": {cam: {"dtype": "video", "info": {"video.fps": 10}} for cam in recipe.cameras},
+            "features": {cam: {"dtype": "video", "info": {"video.fps": 30}} for cam in recipe.cameras},
         }
         # Stand in for the large Framework recording with a state file and three distinct views.
         with tempfile.TemporaryDirectory() as tmp:
@@ -329,6 +369,11 @@ class RobotTest(unittest.TestCase):
                     prepare_robot.alignment_for(root, domain, info)
                 info["total_frames"] = 477
                 self.assertEqual(prepare_robot.alignment_for(root, domain, info), prepare_robot.Alignment(3, 1))
+                for camera in recipe.cameras:
+                    info["features"][camera]["info"]["video.fps"] = 10
+                    with self.assertRaisesRegex(ValueError, "video.fps"):
+                        prepare_robot.alignment_for(root, domain, info)
+                    info["features"][camera]["info"]["video.fps"] = 30
                 # Matching sizes alone must not allow an unrelated camera recording.
                 paths[-1].write_bytes(b"x")
                 with self.assertRaisesRegex(ValueError, "video files"):
@@ -357,6 +402,9 @@ class RobotTest(unittest.TestCase):
         "Robot decoding requires the Framework environment with LeRobot",
     )
     def test_bundled_fractal(self):
+        import av
+        from PIL import Image
+
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "fractal"
             prepare_robot.prepare("fractal", self.fractal, out, start=19)
@@ -366,7 +414,47 @@ class RobotTest(unittest.TestCase):
             self.assertEqual(len(actions), 16)
             self.assertTrue(all(len(row) == 10 for row in actions))
             self.assertAlmostEqual(actions[0][0], -0.14916617, places=5)
-            self.assertTrue((out / "observation.png").exists())
+            source = self.fractal / "videos/observation.images.image/chunk-000/file-000.mp4"
+            with av.open(str(source)) as clip, Image.open(out / "observation.png") as image:
+                frame = next(frame for i, frame in enumerate(clip.decode(video=0)) if i == 19)
+                self.assertEqual(image.tobytes(), frame.to_image().tobytes())
+
+    @unittest.skipUnless(
+        importlib.util.find_spec("cosmos_framework") and importlib.util.find_spec("lerobot"),
+        "Robot decoding requires the Framework environment with LeRobot",
+    )
+    def test_fractal_rejects_redirected_episode(self):
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "fractal"
+            shutil.copytree(self.fractal, root)
+            meta = root / "meta/episodes/chunk-000/file-000.parquet"
+            episode = pq.read_table(meta)
+            camera = "videos/observation.images.image"
+            video = root / camera / "chunk-000/file-000.mp4"
+            shutil.copyfile(video, video.with_name("file-001.mp4"))
+            for key, value in (
+                (f"{camera}/file_index", 1),
+                (f"{camera}/from_timestamp", 1.0),
+                (f"{camera}/to_timestamp", 10.0),
+                ("data/file_index", 1),
+                ("dataset_from_index", 1),
+            ):
+                with self.subTest(key=key):
+                    field = episode.schema.field(key)
+                    edited = episode.set_column(
+                        episode.schema.get_field_index(key), field, pa.array([value], type=field.type)
+                    )
+                    pq.write_table(edited, meta)
+                    with self.assertRaisesRegex(ValueError, "episode"):
+                        prepare_robot.prepare("fractal", root, root / "out")
+            pq.write_table(episode, meta)
+            states = root / "data/chunk-000/file-000.parquet"
+            shutil.copyfile(states, states.with_name("file-001.parquet"))
+            with self.assertRaisesRegex(ValueError, "state"):
+                prepare_robot.prepare("fractal", root, root / "out")
 
     def test_validate_robot_fields_before_slicing(self):
         row = {"frame_index": 12, "observation.states.end_effector": [0.0] * 12, "actions.joint_position": [0.0] * 16}

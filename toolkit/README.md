@@ -219,8 +219,14 @@ different actions, the probe fails. If it omits the report or the report is malf
 the probe warns that it could not verify the submitted values. In that case,
 `ready: true` only confirms that the endpoint returned a video.
 
-Read `capabilities.layouts` or the `x-domain-layouts` field on `actions` in the input
-schema for the column order, units, normalization and default frame rate. UMI uses
+`capabilities.local_layouts` and the input schema's `x-domain-layouts` on `actions` describe
+the formats the plugin accepts. They list column order, units, normalization and default
+frame rate. `capabilities.server_domains` and `capabilities.forward-dynamics` are `null`
+when support is unknown. A model ID or alias in `/v1/models` cannot establish which
+action domains the server accepts. If the model cannot generate video from an image,
+the check reports an empty domain list and `false`.
+
+UMI uses
 the next observation's gripper width. Bridge uses the current action's gripper command.
 Supply a JSON file or pass the array in the `actions` field of `--json`. Each row represents
 one step and must contain only finite numbers. The plugin checks the shape and values
@@ -270,6 +276,9 @@ from the domain preset and sends the starting image's actual width and height in
 
 The plugin sends the domain and numeric array as `extra_params.domain_name`
 and `extra_params.action`. The model receives a separate text description.
+If you omit `--prompt`, camera trajectories default to camera motion and hand trajectories
+to hand movement. Supply the recorded task for a more specific description. An omitted
+`--view` and its explicit default identify the same request when retrying with an idempotency key.
 
 By default expect one predicted frame per action plus the starting image. For example, a
 16-step Bridge clip at 5 fps has 17 frames and plays for 3.40 s. Its final frame
@@ -286,6 +295,28 @@ with frame I/O v1 and system FFmpeg 4.4+ with PNG and MPEG-4 support.
 Check `capabilities.chain` before use. The plugin tests the codecs again at the
 requested rate before submitting the first request. Single predictions work
 without the video plugin or FFmpeg when keeping the starting frame.
+
+#### Install Video for this checkout
+
+The catalog on this branch does not yet include Video. From the repository root with
+Toolkit 0.1.1 and Action installed in `toolkit/.venv`, install the tested Video revision
+from [PR #418](https://github.com/NVIDIA/cosmos/pull/418) in the same environment.
+These commands leave the current branch unchanged.
+
+```bash
+source toolkit/.venv/bin/activate
+video_rev=604e87c17fcfc9ebd9987bae1c2de3b3d8d8fff2
+video_src=$(mktemp -d)
+git fetch --no-tags https://github.com/NVIDIA/cosmos.git "$video_rev"
+git archive "$video_rev" toolkit/plugins/video | tar -x -C "$video_src"
+uv pip install --python toolkit/.venv/bin/python "$video_src/toolkit/plugins/video"
+cosmos action --check
+```
+
+With FFmpeg and ffprobe on PATH, confirm that `capabilities.chain` and
+`capabilities.video_validation` are both true before running AgiBotWorld.
+
+#### Keep only predicted frames
 
 Pass `--generated-only` to exclude the first conditioning frame as well as
 the reconstructed inputs at each join. This option uses the video plugin
