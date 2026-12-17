@@ -78,8 +78,8 @@ def digest(path):
 # The hashes are of the media bytes, not the Git LFS pointer files.
 class Example(NamedTuple):
     count: int
-    states: str
-    videos: tuple[str, ...]
+    # (byte count, SHA-256) for the state table, then each camera in recipe order.
+    files: tuple[tuple[int, str], ...]
     alignment: Alignment
 
 
@@ -87,23 +87,39 @@ EXAMPLES = {
     # Fractal episode 12202 starts one state ahead of the packaged camera index.
     "fractal": Example(
         37,
-        "d915eec9c31631c064cee66ed5884b5c73241b03ddff158aa5a38bbcf91f8fc2",
-        ("6e45459dc96a700bbe77e99a749ca15bd90d963eb732d588534549bbcc00b153",),
+        (
+            (6792, "d915eec9c31631c064cee66ed5884b5c73241b03ddff158aa5a38bbcf91f8fc2"),
+            (184777, "6e45459dc96a700bbe77e99a749ca15bd90d963eb732d588534549bbcc00b153"),
+        ),
         Alignment(1, 1, 1),
     ),
     # The dual-arm pouring example keeps all 30 Hz robot rows but its camera
     # frames already advance at 10 Hz. Compare against the original episode 80.
     "robomind-franka-dual": Example(
         477,
-        "35ec605a2c09d27338408fb61fc883408346d5a53a714e0d579defb8a9cf6a7c",
         (
-            "e8e83d80d6a240d1497db0ae1a44f84a2b5ad1527dfb505bf8e05503c48a3c6a",
-            "5a8b2615517cd6ff05b9d0ec2f28dcb2158c6c32eb34ecf484ef2905bcc5cc95",
-            "12d9cf62c08057c9cd2c7d4e2b40cc4d8f3176d50374c06020dc3f0c042d6f1c",
+            (85968, "35ec605a2c09d27338408fb61fc883408346d5a53a714e0d579defb8a9cf6a7c"),
+            (24741792, "e8e83d80d6a240d1497db0ae1a44f84a2b5ad1527dfb505bf8e05503c48a3c6a"),
+            (9263950, "5a8b2615517cd6ff05b9d0ec2f28dcb2158c6c32eb34ecf484ef2905bcc5cc95"),
+            (6953206, "12d9cf62c08057c9cd2c7d4e2b40cc4d8f3176d50374c06020dc3f0c042d6f1c"),
         ),
         Alignment(3, 1),
     ),
 }
+
+
+def matches_example(root, recipe, example):
+    # Use file sizes to skip unrelated recordings without trusting meta/info.json
+    # or hashing potentially large videos from other datasets.
+    paths = [root / "data/chunk-000/file-000.parquet"]
+    paths.extend(root / "videos" / camera / "chunk-000/file-000.mp4" for camera in recipe.cameras)
+    matches = [
+        path.is_file() and path.stat().st_size == size and digest(path) == expected
+        for path, (size, expected) in zip(paths, example.files, strict=True)
+    ]
+    if any(matches) and not all(matches):
+        raise ValueError("Check the example's original states and video files. Fetch media with Git LFS")
+    return all(matches)
 
 
 def alignment_for(root, domain, info):
@@ -111,17 +127,11 @@ def alignment_for(root, domain, info):
     if not isinstance(info, dict) or info.get("robot_type") != recipe.robot_type:
         raise ValueError(f"Expected a {recipe.robot_type} recording for {domain}")
     example = EXAMPLES.get(domain)
-    if example and info.get("total_episodes") == 1 and info.get("total_frames") == example.count:
-        paths = [root / "data/chunk-000/file-000.parquet"]
-        paths.extend(root / "videos" / camera / "chunk-000/file-000.mp4" for camera in recipe.cameras)
-        matches = [
-            path.is_file() and digest(path) == expected
-            for path, expected in zip(paths, (example.states, *example.videos), strict=True)
-        ]
-        if any(matches):
-            if not all(matches) or info.get("fps") != recipe.fps:
-                raise ValueError("Check the example's original states, video files and rate. Fetch media with Git LFS")
-            return example.alignment
+    if example and matches_example(root, recipe, example):
+        for field, expected in (("total_frames", example.count), ("total_episodes", 1), ("fps", recipe.fps)):
+            if info.get(field) != expected:
+                raise ValueError(f"Expected {field}={expected} in meta/info.json for the bundled {domain} example")
+        return example.alignment
 
     rates = {forward_inputs.recording_rate(info, camera) for camera in recipe.cameras}
     source_fps = rates.pop()  # Every camera was checked against the same recording rate.

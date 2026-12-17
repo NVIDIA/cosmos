@@ -188,6 +188,45 @@ class RobotTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "interpolation"):
             prepare_robot.alignment_for(self.assets, "robomind-ur", info)
 
+    def test_fractal_rejects_stale_counts_before_loading(self):
+        info = json.loads((self.fractal / "meta/info.json").read_text())
+        for field, value in (("total_frames", 36), ("total_frames", 38), ("total_episodes", 2)):
+            with self.subTest(field=field, value=value), self.assertRaisesRegex(ValueError, field):
+                prepare_robot.alignment_for(self.fractal, "fractal", {**info, field: value})
+        del info["total_frames"]
+        with self.assertRaisesRegex(ValueError, "total_frames"):
+            prepare_robot.alignment_for(self.fractal, "fractal", info)
+
+    def test_dual_franka_rejects_stale_frame_count(self):
+        domain = "robomind-franka-dual"
+        recipe = prepare_robot.RECIPES[domain]
+        info = {
+            "robot_type": recipe.robot_type,
+            "total_episodes": 1,
+            "total_frames": 476,
+            "fps": 10,
+            "features": {cam: {"dtype": "video", "info": {"video.fps": 10}} for cam in recipe.cameras},
+        }
+        # Stand in for the large Framework recording with a state file and three distinct views.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            paths = [root / "data/chunk-000/file-000.parquet"]
+            paths.extend(root / "videos" / camera / "chunk-000/file-000.mp4" for camera in recipe.cameras)
+            for index, path in enumerate(paths):
+                path.parent.mkdir(parents=True)
+                path.write_bytes(bytes([index]))
+            files = tuple((1, prepare_robot.digest(path)) for path in paths)
+            example = prepare_robot.EXAMPLES[domain]._replace(files=files)
+            with patch.dict(prepare_robot.EXAMPLES, {domain: example}):
+                with self.assertRaisesRegex(ValueError, "total_frames"):
+                    prepare_robot.alignment_for(root, domain, info)
+                info["total_frames"] = 477
+                self.assertEqual(prepare_robot.alignment_for(root, domain, info), prepare_robot.Alignment(3, 1))
+                # Matching sizes alone must not allow an unrelated camera recording.
+                paths[-1].write_bytes(b"x")
+                with self.assertRaisesRegex(ValueError, "video files"):
+                    prepare_robot.alignment_for(root, domain, info)
+
     def test_fractal_last_aligned_window(self):
         info = json.loads((self.fractal / "meta/info.json").read_text())
         plan = prepare_robot.alignment_for(self.fractal, "fractal", info)
