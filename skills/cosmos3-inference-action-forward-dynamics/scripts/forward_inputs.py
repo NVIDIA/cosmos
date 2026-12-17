@@ -19,7 +19,7 @@ def recording_rate(info, camera):
     fps = info.get("fps")
     if type(fps) not in (int, float) or not float(fps).is_integer() or fps <= 0:
         raise ValueError("Expected a positive whole-number recording rate")
-    metadata = feature.get("info")
+    metadata = feature.get("info", feature.get("video_info"))
     camera_fps = metadata.get("video.fps") if isinstance(metadata, dict) else None
     if type(camera_fps) not in (int, float):
         raise ValueError(f"Declare video.fps for {camera} before preparing actions")
@@ -126,7 +126,9 @@ def save_window(dataset, sample, rows, camera, output, seed, num_inference_steps
 
     steps = len(rows) - 1
     actions, video = sample["action"], sample["video"]
-    width = get_action_dim(dataset.domain_name)
+    # The pinned registry has a domain ID for hand_pose but only its loader
+    # declares the raw width. The camera-inclusive hand representation is 57D.
+    width = 57 if dataset.domain_name == "hand_pose" else get_action_dim(dataset.domain_name)
     if dataset.action_dim != width or actions.shape != (steps, width):
         raise ValueError(f"{dataset.domain_name} action shape disagrees with the domain registry")
     if video.shape[:2] != (3, steps + 1):

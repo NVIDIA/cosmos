@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: OpenMDW-1.1
 
-"""Prepare a time-aligned LeRobot window using Cosmos Framework's robot loaders."""
+"""Prepare a time-aligned LeRobot window using the Framework robot or hand loader."""
 
 import argparse
 import hashlib
@@ -22,6 +22,19 @@ class Recipe(NamedTuple):
 
 SIDE_VIEWS = ("observation.images.camera_left", "observation.images.camera_right")
 RECIPES = {
+    "hand_pose": Recipe(
+        "human_demo",
+        15,
+        ("observation.images.main",),
+        {
+            "observation.state.camera_position": 3,
+            "observation.state.camera_rotation": 4,
+            "observation.state.hand_right_cam": 63,
+            "observation.state.hand_right_cam_rotation": 84,
+            "observation.state.hand_left_cam": 63,
+            "observation.state.hand_left_cam_rotation": 84,
+        },
+    ),
     "robomind-ur": Recipe("ur_1rgb", 10, ("observation.images.camera_top",), {"actions.joint_position": 7}),
     "fractal": Recipe("google_robot", 3, ("observation.images.image",), {"observation.state": 8, "action": 7}),
     "robomind-franka": Recipe(
@@ -40,6 +53,13 @@ RECIPES = {
 
 
 def load_dataset(domain, **kwargs):
+    if domain == "hand_pose":
+        from cosmos_framework.data.generator.action.datasets.human_hand_pose_lerobot_dataset import (
+            HumanHandPoseLeRobotDataset,
+        )
+
+        return HumanHandPoseLeRobotDataset(**kwargs)
+
     if domain == "robomind-ur":
         from cosmos_framework.data.generator.action.datasets.robomind_ur_dataset import RoboMINDURDataset
 
@@ -204,9 +224,17 @@ def prepare(domain, root, output, start=0, steps=forward_inputs.STEPS, seed=0, n
         float32=info["features"].get("timestamp", {}).get("dtype") == "float32",
     )
     check_robot_rows(rows, recipe)
-    # Framework sample_stride changes the start index only. Give this private
-    # loader exactly the aligned rows so its FK and normalization run once.
-    dataset._rows_cache = rows
+    if domain == "hand_pose":
+        # This loader already strides through the original rows. Its sample
+        # indices exclude incomplete starts at the end of every episode.
+        if dataset._source_stride != alignment.state_stride:
+            raise ValueError("Unexpected sampling stride in the hand loader")
+        index = dataset._valid_starts.index(start)
+    else:
+        # Robot sample_stride changes the start index only. Give this private
+        # loader exactly the aligned rows so its FK and normalization run once.
+        dataset._rows_cache = rows
+        index = 0
     episode = dataset._episodes[rows[0]["episode_index"]]
     timing["cameras"] = [
         {
@@ -216,10 +244,12 @@ def prepare(domain, root, output, start=0, steps=forward_inputs.STEPS, seed=0, n
         }
         for camera in recipe.cameras
     ]
-    sample = dataset[0]
+    sample = dataset[index]
     # Some loaders randomly choose a paraphrase. Use a stable task description
     # for repeatable requests, independently of the model's sampling seed.
     task = dataset._tasks[rows[0]["task_index"]]
+    if domain == "hand_pose":
+        task = dataset._subtasks.get(rows[0].get("subtask_index", -1), task)
     sample["ai_caption"] = next((part.strip() for part in task.split(" | ") if part.strip()), "")
     forward_inputs.save_window(
         dataset, sample, rows, recipe.cameras[0], output, seed, num_inference_steps, alignment=timing

@@ -276,6 +276,32 @@ def test_camera_pose_horizon_and_columns(tmp_path, server):
     assert params["action"] == result["reported_actions"] == rows
 
 
+def test_hand_includes_camera_and_fingertips(tmp_path, server):
+    layout = DOMAINS["hand_pose"].describe()
+    assert "gripper" not in layout
+    assert [layout["columns"][i] for i in (0, 9, 18, 33, 42, 56)] == [
+        "camera_pos_x",
+        "right_wrist_pos_x",
+        "right_thumb_x",
+        "left_wrist_pos_x",
+        "left_thumb_x",
+        "left_little_z",
+    ]
+    rows = [[(i + j) / 100 for j in range(57)] for i in range(16)]
+    (tmp_path / "a.json").write_text(json.dumps([row[9:] for row in rows]))
+    predict(domain="hand_pose", code=2)
+    (tmp_path / "a.json").write_text(json.dumps(rows))
+    predict("--view", "wrist_view", domain="hand_pose", code=2)
+    assert not server
+    server.action_report = {"action": {"data": rows}}
+    result = predict("--prompt", "Unscrew nut", domain="hand_pose")["result"]
+    fields = form_fields(server[0])
+    assert (fields["num_frames"], fields["fps"]) == (b"17", b"15")
+    params = json.loads(fields["extra_params"])
+    assert params["action"] == result["reported_actions"] == rows
+    assert params["domain_name"] == "hand_pose" and params["image_size"] == 480
+
+
 def test_check_does_not_submit(server):
     state = run("action", "--check")["result"]
     assert state["ready"]

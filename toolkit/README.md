@@ -247,11 +247,14 @@ cosmos action forward-dynamics --domain umi --image "$assets/images/umi.png" \
 | RoboMIND Franka | `robomind-franka` | 10 Hz | `concat_view` | 480 |
 | RoboMIND dual Franka | `robomind-franka-dual` | 10 Hz | `concat_view` | 480 |
 | Camera poses | `camera_pose` | 30 Hz | `ego_view` | 480 |
+| Human hands | `hand_pose` | 15 Hz | `ego_view` | 480 |
 
 Camera chunks contain 60 relative poses with 9 values each. All other chunks
 have 16 steps. Dual Franka uses the base model's 20 values per step
 (left arm, then right arm). Single-arm robots use 10. For both Franka domains,
 pass a single composite image with the main camera above the left and right views.
+Human hands use 57 values per step. Start with the camera pose delta, then
+the right wrist and fingertips, then the left wrist and fingertips.
 
 Use the [forward dynamics recipe](../skills/cosmos3-inference-action-forward-dynamics/SKILL.md)
 to prepare model inputs. Align the starting image and actions in time, apply the

@@ -192,6 +192,21 @@ PYTHONPATH="$COSMOS_FRAMEWORK_ROOT${PYTHONPATH:+:$PYTHONPATH}" "$prep_python" sc
   "$COSMOS_ROOT/cookbooks/cosmos3/generator/action/assets/robomind_lerobot_example/franka_dual" "$run"
 ```
 
+### Human hands
+
+Use the [hand loader](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/cosmos_framework/data/generator/action/datasets/human_hand_pose_lerobot_dataset.py)
+with the full egocentric camera image. Fetch this example from Framework with Git LFS.
+The loader selects observations 0, 2, …, 32 at 30 Hz for a 16-step prediction at 15 Hz.
+It computes camera motion (9), then right and left wrist motion (9 each) and the five
+fingertip positions in each corresponding wrist frame (15 each). It applies the hand
+quantiles once and clamps to [-1, 1]. Keep the camera columns and the recorded subtask.
+
+```bash
+run="$(mktemp -d)/hands"
+PYTHONPATH="$COSMOS_FRAMEWORK_ROOT${PYTHONPATH:+:$PYTHONPATH}" "$prep_python" scripts/prepare_robot.py hand_pose \
+  "$COSMOS_ROOT/cookbooks/cosmos3/generator/action/assets/human_hand_pose_lerobot_example" "$run"
+```
+
 ### Predict a longer recording
 
 For a longer LeRobot prediction, pass `--steps N` to the preparation command above.

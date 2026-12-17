@@ -18,6 +18,7 @@ Domain = Literal[
     "robomind-franka",
     "robomind-franka-dual",
     "camera_pose",
+    "hand_pose",
 ]
 View = Literal["ego_view", "wrist_view", "third_person_view", "concat_view"]
 Number = Annotated[float, Field(strict=True, allow_inf_nan=False)]
@@ -52,6 +53,13 @@ ARM = (*POSE, "gripper")
 
 def named(prefix, columns):
     return tuple(f"{prefix}_{name}" for name in columns)
+
+
+FINGERTIPS = tuple(
+    f"{finger}_{axis}"
+    for finger in ("thumb", "index", "middle", "ring", "little")
+    for axis in "xyz"
+)
 
 
 class DomainConfig(NamedTuple):
@@ -89,7 +97,7 @@ class DomainConfig(NamedTuple):
         }
 
 
-# Prepared action widths follow Cosmos Framework's EMBODIMENT_TO_RAW_ACTION_DIM.
+# See the Framework domain registry and the hand loader for the prepared widths.
 # https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/cosmos_framework/datasets/generator/action/utils/domain_utils.py#L64-L95
 # Each request predicts one chunk. Dataset skills handle resampling and normalization.
 DOMAINS: dict[Domain, DomainConfig] = {
@@ -155,6 +163,25 @@ DOMAINS: dict[Domain, DomainConfig] = {
         columns=POSE,
         translation="Camera delta in the previous OpenCV camera frame, in metres",
         normalization="Use the prepared backward_framewise camera poses unchanged.",
+    ),
+    # HumanHandPoseLeRobotDataset includes the moving camera and both hands.
+    "hand_pose": DomainConfig(
+        ActionLayout(steps=16, action_dim=57),
+        default_fps=15,
+        image_size=480,
+        views=("ego_view",),
+        columns=(
+            named("camera", POSE)
+            + named("right_wrist", POSE)
+            + named("right", FINGERTIPS)
+            + named("left_wrist", POSE)
+            + named("left", FINGERTIPS)
+        ),
+        translation=(
+            "Camera and wrist deltas in their previous frames, in metres. "
+            "Fingertips are positions in the corresponding next wrist frame, in metres."
+        ),
+        normalization="Apply human_hand_pose_lerobot_stats.json once, then clamp to [-1, 1].",
     ),
 }
 

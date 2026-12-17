@@ -193,6 +193,36 @@ class RobotTest(unittest.TestCase):
             for i in range(n)
         ]
 
+    def test_hands_use_one_stride_and_the_matched_subtask(self):
+        camera = "observation.images.main"
+        info = {
+            "robot_type": "human_demo",
+            "fps": 30,
+            "features": {camera: {"dtype": "video", "video_info": {"video.fps": 30}}},
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "meta").mkdir()
+            (root / "meta/info.json").write_text(json.dumps(info))
+            recipe = prepare_robot.RECIPES["hand_pose"]
+            rows = self.rows(35, 30)
+            for row in rows:
+                row.update({field: [0.0] * width for field, width in recipe.fields.items()})
+                row["subtask_index"] = 7
+            dataset = MagicMock(_rows=rows, _source_stride=2, _valid_starts=[0, 2], _subtasks={7: "Unscrew | Turn"})
+            dataset.__getitem__.return_value = {}
+            with patch.object(prepare_robot, "load_dataset", return_value=dataset), patch.object(
+                forward_inputs, "save_window"
+            ) as save:
+                prepare_robot.prepare("hand_pose", root, root / "run", start=2)
+                dataset.__getitem__.assert_called_once_with(1)
+                self.assertEqual(save.call_args.args[1]["ai_caption"], "Unscrew")
+                self.assertEqual([r["frame_index"] for r in save.call_args.args[2]], list(range(2, 35, 2)))
+                self.assertEqual(len(dataset._rows), 35)
+                rows[6]["observation.state.hand_left_cam"].pop()
+                with self.assertRaisesRegex(ValueError, "63 finite values"):
+                    prepare_robot.prepare("hand_pose", root, root / "bad", start=2)
+
     def test_ur_resamples_observations_before_pose_deltas(self):
         info = {
             "robot_type": "ur_1rgb",
