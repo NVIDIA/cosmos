@@ -264,28 +264,30 @@ def test_explicit_resume_continues_same_job_and_retains_observations(disk, runti
     ).write_text("""from cosmos_toolkit import Action, Empty, Tool, ToolkitError
 class Input(Empty):
     text: str
+    image: str = "https://media.test/image?token=resume-test"
 class Output(Empty):
     text: str
 async def run(ctx, inputs, settings):
+    assert inputs.image == "https://media.test/image?token=resume-test"
     ctx.observe("progress", {"step": "downloaded"})
     raise ToolkitError("interrupted", "Try explicit resume")
 async def resume(ctx, inputs, settings):
     assert any(o["data"].get("step") == "downloaded" for o in ctx.jobstore.observations(ctx.job_id))
-    assert inputs.text == "https://media.test/image?token=resume-test"
-    return Output(text="x")
+    assert inputs.image == "https://media.test/image?token=resume-test"
+    return Output(text=inputs.text)
 class Echo(Tool):
     name = "echo"
     summary = "Resumable example"
     actions = {"run": Action(Input, Output, run, resume=resume)}
 """)
-    response = invoke("echo", "run", "--text", "https://media.test/image?token=resume-test")
-    assert "resume-test" not in response.output
+    response = invoke("echo", "run", "--text", "x")
     assert response.exit_code == 1
     job_id = json.loads(response.stdout)["job"]["job_id"]
     payload(invoke("jobs", "resume", job_id))
     job = wait_terminal(runtime.jobstore, job_id)
     assert job.status == "completed"
     assert job.attempt == 2
+    assert "resume-test" not in response.output
     assert not list((runtime.home / "job-urls").iterdir())
     assert job.result == {"text": "x"}
     assert len(runtime.jobstore.list()) == 1
@@ -357,3 +359,13 @@ def test_missing_or_changed_url_file_fails_closed(runtime):
     path.unlink()
     with pytest.raises(ToolkitError, match="protected job URLs"):
         store.execution_input(job)
+
+
+def test_url_with_unescaped_space_in_a_filename(runtime):
+    store = runtime.jobstore
+    url = "https://media.test/clip 1.mp4?token=private-media"
+    job, _ = store.create("chat", {"video": url})
+    assert "private-media" not in json.dumps(store.record(job.job_id))
+    assert store.execution_input(job)["video"] == url
+    store.finish(job.job_id, 1, "completed", result={"nested": [{"video": url}]})
+    assert "private-media" not in json.dumps(store.record(job.job_id))
