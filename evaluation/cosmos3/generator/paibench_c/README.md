@@ -93,6 +93,12 @@ The export preserves the existing prompts. It does not regenerate them from
 dataset captions or establish parity with the paper's internal evaluation.
 The generation commands already read the prompts directly from the task list.
 
+The public task list does not record a caption-conversion script, its version,
+conversion model/settings, or a mapping to the paper's internal prompt artifacts.
+Exporting these strings verifies the public generation inputs only. Reconstructing
+the original conversion requires the authors' conversion code and input revisions,
+plus hashes or another explicit mapping to the Table 16 prompts.
+
 ## Dataset
 
 The GT videos and pre-computed control signals come from the Hugging Face dataset
@@ -191,6 +197,102 @@ and evaluates tasks in fixed-size batches (`PAIBENCH_C_EVAL_BATCH_SIZE`, default
 Regression checks for the patched scorer live in `tests/metric_alignment_patch_test.py`. Run them from this directory
 with an environment that has the scorer's dependencies (the checkout's own `.venv` after `uv sync` works):
 `PAIBENCH_EVAL_ROOT=<checkout>/physical-ai-bench/conditional_generation python -m pytest tests/`.
+
+## Small segmentation reproducibility check
+
+[validate_segmentation.py](validate_segmentation.py) checks the real public sampler
+and compares saved SAM2 detections with official GT. It does not run Cosmos generation,
+depth, DOVER, or the full benchmark. Run the commands below from this recipe directory.
+Use a trusted evaluator checkout and trusted assets. The loader accepts only plain
+data opcodes and the detection/RLE schema; it rejects globals, object construction,
+persistent references, and extension opcodes, including cached extensions. It does
+not provide resource limits for large files or sandbox the evaluator's native RLE decoder.
+
+Use the patched evaluator environment prepared by the notebook's evaluator setup cell,
+or prepare a separate checkout at the same pin and apply the recipe patch:
+
+```bash
+git clone https://github.com/SHI-Labs/physical-ai-bench.git /tmp/paibench-c-evaluator
+git -C /tmp/paibench-c-evaluator checkout --detach 2f3b687410029b98397fbc51fa4de36bfd45627d
+git -C /tmp/paibench-c-evaluator apply "$PWD/patches/physical-ai-bench-metric-alignment.patch"
+export PAIBENCH_EVAL_ROOT=/tmp/paibench-c-evaluator/conditional_generation
+```
+
+The sampler command needs only NumPy. The comparison and tests also need the scorer's
+CPU dependencies (`torch`, `opencv-python-headless`, `scipy`, `pycocotools`, `attrs`,
+`cattrs`, `matplotlib`, `imageio`, `loguru`; tests additionally need `pytest` and
+`nbformat`). Install missing packages in a private virtual environment. Neither CPU
+check imports SAM2 or needs model checkpoints.
+Sampler, loader, identity, and recompute failure-path unit tests also run without an
+evaluator checkout; only real-schema/scorer integration cases skip when unavailable.
+The negative sampler control uses a fixed unseeded fixture, so it also works with
+non-Git evaluator copies or an evaluator with the recipe patch committed to HEAD.
+
+```bash
+python validate_segmentation.py --evaluator-root "$PAIBENCH_EVAL_ROOT" sampler > sampler.json
+python -m pytest -c tests/pytest.ini tests/
+```
+
+The sampler check covers both replacement branches, valid `(x, y)` coordinates,
+mask-order independence, and preservation of global NumPy RNG state across 20 seeds.
+This establishes point-sampling reproducibility only. It does not establish repeated
+GroundingDINO detections, SAM2 propagation, or determinism across devices or versions.
+
+For a single source-video check, obtain these three files from a fixed revision of the
+[official dataset](https://huggingface.co/datasets/shi-labs/physical-ai-bench-conditional-generation):
+`videos/task_0000.mp4`, `captions/task_0000.json`, and `sam2_pkls/task_0000.pkl`.
+For example, dataset revision `3357122d526dfdb7beaa97ccea138694c0cff9b7` contains them.
+Keep the original GT pickle separate: the normal evaluation launcher forces GT
+recomputation and can overwrite its dataset cache. Do not use a rewritten cache as
+the official baseline. Record the dataset revision and downloaded file SHA-256 hashes.
+
+The following optional step requires a CUDA evaluator environment with the recipe's
+`sam2==1.1.0`, `transformers==4.46.3`, Grounded-SAM-2 setup, and SAM2/GroundingDINO
+checkpoints already installed under `$PAIBENCH_EVAL_ROOT/checkpoint/`.
+Use a reserved GPU and sufficient host memory for one full source clip. Each command
+starts a fresh process and runs exactly the public model's `setup()` and
+`generate_single()` methods once, with the dataset caption. New output paths are
+required. The source video and official GT remain untouched.
+The tool validates evaluator files, captions (including blank text), output parent,
+nonempty checkpoint files, and video dimensions before model setup. It rejects
+empty results and results whose shape differs from the source video metadata.
+Temporary results are schema-checked before publication; failed writes are removed,
+and publication refuses to overwrite a file created by another writer.
+
+```bash
+python validate_segmentation.py --evaluator-root "$PAIBENCH_EVAL_ROOT" recompute \
+  --video /path/to/dataset/videos/task_0000.mp4 \
+  --caption /path/to/dataset/captions/task_0000.json \
+  --output /tmp/task_0000-repeat-a.pkl > /tmp/task_0000-repeat-a.json
+python validate_segmentation.py --evaluator-root "$PAIBENCH_EVAL_ROOT" recompute \
+  --video /path/to/dataset/videos/task_0000.mp4 \
+  --caption /path/to/dataset/captions/task_0000.json \
+  --output /tmp/task_0000-repeat-b.pkl > /tmp/task_0000-repeat-b.json
+python validate_segmentation.py --evaluator-root "$PAIBENCH_EVAL_ROOT" compare \
+  --official-gt /path/to/preserved-official/task_0000.pkl \
+  --recomputed /tmp/task_0000-repeat-a.pkl /tmp/task_0000-repeat-b.pkl \
+  --max-frames 121 > /tmp/task_0000-comparison.json
+```
+
+The JSON records evaluator source hashes, Git HEAD, package versions, input hashes,
+and, for recomputation, checkpoint hashes. The comparison reports full decoded-mask
+equality, including detection order and phrases, across repeats. Separately, it reports
+each repeat's Hungarian mIoU/recall against official GT using the patched public scorer.
+`--max-frames` limits the metric to a prefix; equality still covers every decoded frame.
+Every detection must share the exact official GT `(frames, height, width)` shape;
+the tool does not resize mismatched clips. Official GT and each repeat must have
+nonzero pixels in the evaluated prefix. Inputs must be distinct files, including
+symlink and hard-link aliases. The JSON includes each mask's prefix pixel count.
+Different repeats or prefix-empty segmentations return exit status 1. Identical repeats can
+pass while differing from official GT; inspect both the equality flag and GT scores.
+Supplying copies of one pickle checks serialization/scoring only and cannot establish
+independent inference. Equal scalar scores alone cannot establish equal masks.
+
+CPU regression tests use synthetic RLE fixtures and the real scorer. A separate official
+GT self-comparison can validate dataset loading and metric wiring without SAM2 weights;
+label it as a self-control. These checks do not verify caption-conversion provenance,
+the creation settings of official GT, the paper's internal evaluation, or bitwise
+Table 16 parity. Full SAM2 repeats require the CUDA step above.
 
 ## Requirements
 

@@ -5,9 +5,7 @@
 Follow the [inference Skill](../SKILL.md) and its source,
 [Framework Bimanual inference](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/docs/inference_bimanual.md).
 They provide the native install, HF download, input checker, generation command
-and output checks. Use the current default revision of
-`nvidia/Cosmos3-Nano-Sim-Bimanual` and run the checkpoint metadata preflight in
-the inference Skill before loading weights.
+and output checks. Use the Framework revision selected by `framework-env.sh` and the default model revision.
 Use `tools/check_bimanual_mixed_inputs.py` to validate the manifests and assets
 in the downloaded Hugging Face snapshot before loading weights.
 
@@ -50,10 +48,16 @@ manifest may mix robot and camera domains in the same sequence. The focused
 mixed-action manifest is an overlapping selection, not a mutually exclusive
 action schema. Follow the
 [native input preparation](../SKILL.md#2-prepare-the-data-contract-and-one-input-row)
-for user-authored rows. Download the published manifests without a revision as
-shown in the inference Skill, then run
-`tools/check_bimanual_mixed_inputs.py --checkpoint-path "$CHECKPOINT_DIR"`.
-Their Hugging Face asset URLs and remote user inputs are materialized through
+for user-authored rows. After setting `CHECKPOINT_DIR` and `INPUT_MANIFEST` in
+[the launch instructions](../SKILL.md#5-generate-video), validate the exact file
+you will pass to inference. Without `--input`, the checker reads only the
+published manifests. Run from the Framework root with the assets downloaded.
+
+```bash
+python tools/check_bimanual_mixed_inputs.py --checkpoint-path "$CHECKPOINT_DIR" --input "$INPUT_MANIFEST" || exit 1
+```
+
+The published Hugging Face asset URLs and remote user inputs are materialized through
 the inference download hook. For gated files, export `HF_TOKEN` into
 the runtime process and explicitly pass that variable by name into Pyxis; a
 token stored only under a custom `HF_HOME` does not authenticate direct URL
@@ -75,17 +79,23 @@ The action file has this shape:
 {
   "action_space": "normalized_unified_v1",
   "action": [[0.0]],
-  "domain_names": ["<supported-domain>"]
+  "domain_names": "agibotworld"
 }
 ```
 
 After following the canonical data contract, replace the illustrative row with
 59 finite values per action row. Values are already mapped, masked, and
 normalized. Do not apply another normalization.
-`domain_names` contains one value for the sequence or one value per action row.
-When `domain_names` is omitted, the manifest's `domain_name` supplies the
-sequence-level fallback. Each supplied value must name a domain supported by
-the checkpoint. The mixed AgiBot examples route `agibotworld` and
+
+For four AgiBot rows, `"agibotworld"` and `["agibotworld"]` both pass
+preflight and route all four rows to domain 15. To switch domains, supply
+four names in row order. See the
+[sidecar examples](input-contract.md#inference-action-sidecar).
+
+Include `domain_names` in the sidecar for the native inference CLI even when
+the manifest sets `domain_name`. Run `tools/check_bimanual_mixed_inputs.py`
+before inference to check every row against its checkpoint domain and validity
+mask. The mixed AgiBot examples route `agibotworld` and
 `camera_pose` per row, supporting the Domain 2 conversion defined by the
 canonical data contract. Every `camera_pose` row must zero robot-only action
 slots 9 through 58.
