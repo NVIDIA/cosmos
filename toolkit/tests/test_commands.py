@@ -29,8 +29,8 @@ def test_manager_is_an_ordinary_tool(runtime):
 
 
 def test_flags_and_json_share_results_for_external_and_builtin_tools(disk, invoke):
-    assert body(invoke("echo", "execute", "--text", "hi", "--count", "2")) == {"text": "hihi"}
-    assert body(invoke("echo", "execute", "--json", '{"text":"hi","count":2}')) == {"text": "hihi"}
+    assert body(invoke("echo", "--text", "hi", "--count", "2")) == {"text": "hihi"}
+    assert body(invoke("echo", "--json", '{"text":"hi","count":2}')) == {"text": "hihi"}
     assert body(invoke("plugin", "list", "--json", "{}"))["plugins"][0]["name"] == "sample"
     assert body(invoke("plugin", "disable", "--json", '{"name":"sample"}')) == {
         "name": "sample",
@@ -50,15 +50,15 @@ def test_plugin_invoke_is_unavailable(invoke):
 @pytest.mark.parametrize(
     "arguments",
     [
-        ("--human", "echo", "execute", "--json", '{"text":"hello"}'),
-        ("echo", "execute", "--human", "--json", '{"text":"hello"}'),
+        ("--human", "echo", "--json", '{"text":"hello"}'),
+        ("echo", "--human", "--json", '{"text":"hello"}'),
     ],
 )
 def test_human_output_is_opt_in_and_accepts_json_inputs(disk, invoke, arguments):
     response = invoke(*arguments)
     assert response.exit_code == 0, response.output
     assert response.stdout == "text: hello\n"
-    assert body(invoke("echo", "execute", "--text", "hello")) == {"text": "hello"}
+    assert body(invoke("echo", "--text", "hello")) == {"text": "hello"}
 
 
 @pytest.mark.parametrize(
@@ -104,7 +104,7 @@ def test_human_flag_cannot_collide_with_plugin_parameters(disk, invoke):
             "class Input(Empty):", "class Input(Empty):\n    human: bool = False"
         )
     )
-    response = invoke("echo", "execute", "--text", "hello")
+    response = invoke("echo", "--text", "hello")
     assert response.exit_code == 3
     assert json.loads(response.stdout)["error"]["code"] == "plugin_contract"
 
@@ -114,7 +114,7 @@ def test_metadata_and_help_do_not_import_plugins(disk, invoke):
     assert invoke("--help").exit_code == 0
     assert any(tool["name"] == "echo" for tool in body(invoke("--describe"))["tools"])
     assert body(invoke("plugin", "list"))["plugins"][0]["name"] == "sample"
-    result = invoke("echo", "execute", "--text", "hi")
+    result = invoke("echo", "--text", "hi")
     assert result.exit_code == 3
     assert json.loads(result.stdout)["error"]["code"] == "plugin_load"
     assert body(invoke("plugin", "disable", "--name", "sample"))["enabled"] is False
@@ -122,44 +122,38 @@ def test_metadata_and_help_do_not_import_plugins(disk, invoke):
 
 def test_settings_precedence(disk, runtime, invoke, monkeypatch):
     runtime.save(Config(settings={"echo": {"prefix": "file:"}}))
-    assert body(invoke("echo", "execute", "--text", "x"))["text"] == "file:x"
+    assert body(invoke("echo", "--text", "x"))["text"] == "file:x"
     monkeypatch.setenv("COSMOS_ECHO_PREFIX", "env:")
-    assert body(invoke("echo", "execute", "--text", "x"))["text"] == "env:x"
-    assert body(invoke("echo", "execute", "--text", "x", "--prefix", "flag:"))["text"] == "flag:x"
-    assert (
-        body(invoke("echo", "execute", "--json", '{"text":"x"}', "--prefix", "json:"))["text"]
-        == "json:x"
-    )
+    assert body(invoke("echo", "--text", "x"))["text"] == "env:x"
+    assert body(invoke("echo", "--text", "x", "--prefix", "flag:"))["text"] == "flag:x"
+    assert body(invoke("echo", "--json", '{"text":"x"}', "--prefix", "json:"))["text"] == "json:x"
 
 
 def test_disable_and_enable_block_and_restore_invocation(disk, invoke):
     assert body(invoke("plugin", "disable", "--name", "sample"))["enabled"] is False
-    result = invoke("echo", "execute", "--text", "hi")
+    result = invoke("echo", "--text", "hi")
     assert result.exit_code == 3
     assert json.loads(result.stdout)["error"]["code"] == "disabled"
     assert body(invoke("plugin", "enable", "--name", "sample"))["enabled"] is True
-    assert body(invoke("echo", "execute", "--text", "hi")) == {"text": "hi"}
+    assert body(invoke("echo", "--text", "hi")) == {"text": "hi"}
 
 
 def test_schema_is_available_for_both_command_types(disk, invoke):
     external = body(invoke("plugin", "schema", "--tool", "echo"))
     builtin = body(invoke("plugin", "schema", "--tool", "plugin", "--action", "disable"))
-    assert external["actions"]["execute"]["input_schema"]["required"] == ["text"]
+    assert external["actions"][""]["input_schema"]["required"] == ["text"]
     assert builtin["actions"]["disable"]["input_schema"]["required"] == ["name"]
 
 
 @pytest.mark.parametrize(
     "args",
     [
-        ("echo", "execute", "--text", "x", "--json", '{"text":"y"}'),
-        ("echo", "execute", "--json", "[]"),
-        ("echo", "execute", "--json", '{"text":"x","unknown":1}'),
-        ("echo", "execute", "--json", '{"text":1}'),
-        ("echo", "execute", "--count", "not-a-number", "--text", "x"),
-        (
-            "echo",
-            "execute",
-        ),
+        ("echo", "--text", "x", "--json", '{"text":"y"}'),
+        ("echo", "--json", "[]"),
+        ("echo", "--json", '{"text":"x","unknown":1}'),
+        ("echo", "--json", '{"text":1}'),
+        ("echo", "--count", "not-a-number", "--text", "x"),
+        ("echo",),
     ],
 )
 def test_invalid_input_is_one_json_error(disk, invoke, args):
@@ -174,7 +168,7 @@ def test_plugin_output_does_not_pollute_json(disk, invoke):
         "return Output(text=", 'print("debug")\n        return Output(text='
     )
     path.write_text('print("import-debug")\n' + text)
-    result = invoke("echo", "execute", "--text", "x")
+    result = invoke("echo", "--text", "x")
     assert body(result) == {"text": "x"}
     assert "import-debug" in result.stderr and "debug" in result.stderr
 
@@ -187,14 +181,14 @@ def test_wrong_output_and_invalid_contract_fail(disk, invoke):
             'return {"text": inputs.text}',
         )
     )
-    result = invoke("echo", "execute", "--text", "x")
+    result = invoke("echo", "--text", "x")
     assert result.exit_code == 1
     assert json.loads(result.stdout)["error"]["code"] == "output_contract"
 
 
 def test_broken_tool_settings_do_not_block_management(disk, runtime, invoke):
     runtime.save(Config(settings={"echo": {"prefix": [1]}}))
-    assert invoke("echo", "execute", "--text", "x").exit_code == 3
+    assert invoke("echo", "--text", "x").exit_code == 3
     assert invoke("plugin", "list").exit_code == 0
     assert invoke("plugin", "disable", "--name", "sample").exit_code == 0
 
@@ -212,7 +206,7 @@ def test_two_manifests_cannot_claim_a_tool(disk, invoke, monkeypatch, tmp_path):
         (disk / discovery.MANIFEST).read_text().replace('name = "sample"', 'name = "other"')
     )
     monkeypatch.setenv("COSMOS_PLUGIN_PATH", f"{disk.parent}:{other.parent}")
-    result = invoke("echo", "execute", "--text", "x")
+    result = invoke("echo", "--text", "x")
     assert result.exit_code == 3
     assert json.loads(result.stdout)["error"]["code"] == "conflict"
     assert invoke("plugin", "list").exit_code == 0
@@ -233,17 +227,15 @@ def test_secrets_are_not_flags(disk, runtime, invoke, monkeypatch):
         .replace("from pydantic import BaseModel", "from pydantic import BaseModel, SecretStr")
         .replace('prefix: str = ""', 'prefix: str = ""\n    token: SecretStr = SecretStr("hidden")')
     )
-    assert "--token" not in invoke("echo", "execute", "--help").stdout
-    result = invoke("echo", "execute", "--text", "x", "--token", "do-not-print")
+    assert "--token" not in invoke("echo", "--help").stdout
+    result = invoke("echo", "--text", "x", "--token", "do-not-print")
     assert result.exit_code == 2
     assert "do-not-print" not in result.output
 
 
 def test_settings_have_no_json_option(disk, invoke):
     # Settings come from their flags, COSMOS_<TOOL>_<FIELD> or config.yaml, never from JSON.
-    result = invoke(
-        "echo", "execute", "--json", '{"text":"x"}', "--settings-json", '{"prefix":"json:"}'
-    )
+    result = invoke("echo", "--json", '{"text":"x"}', "--settings-json", '{"prefix":"json:"}')
     error = json.loads(result.stdout)["error"]
     assert (result.exit_code, error["message"]) == (2, "No such option '--settings-json'.")
 
@@ -252,18 +244,18 @@ def test_incompatible_plugin_is_not_executed(disk, invoke):
     path = disk / discovery.MANIFEST
     path.write_text(path.read_text() + "\n")
     path.write_text(path.read_text().replace("[tools]", 'requires_toolkit = ">=99"\n[tools]'))
-    assert invoke("echo", "execute", "--text", "x").exit_code == 3
+    assert invoke("echo", "--text", "x").exit_code == 3
     assert invoke("plugin", "list").exit_code == 0
 
 
 def test_numeric_environment_strings_remain_strings(disk, invoke, monkeypatch):
     monkeypatch.setenv("COSMOS_ECHO_PREFIX", "123")
-    assert body(invoke("echo", "execute", "--text", "x"))["text"] == "123x"
+    assert body(invoke("echo", "--text", "x"))["text"] == "123x"
 
 
 def test_unknown_configured_settings_are_not_silently_ignored(disk, runtime, invoke):
     runtime.save(Config(settings={"echo": {"typo": "value"}}))
-    result = invoke("echo", "execute", "--text", "x")
+    result = invoke("echo", "--text", "x")
     assert result.exit_code == 3
     assert json.loads(result.stdout)["error"]["code"] == "configuration"
     assert invoke("plugin", "list").exit_code == 0
@@ -277,7 +269,7 @@ def test_execution_errors_do_not_echo_sensitive_exception_text(disk, invoke):
             'raise RuntimeError("credential-do-not-echo")',
         )
     )
-    result = invoke("echo", "execute", "--text", "x")
+    result = invoke("echo", "--text", "x")
     assert result.exit_code == 1
     assert "credential-do-not-echo" not in result.output
     assert json.loads(result.stdout)["error"]["code"] == "execution"
@@ -293,10 +285,10 @@ def test_typed_secrets_are_redacted_from_outputs(disk, invoke):
             'class Output(Empty):\n    text: str\n    token: SecretStr = SecretStr("do-not-echo")',
         )
     )
-    result = invoke("echo", "execute", "--text", "x")
+    result = invoke("echo", "--text", "x")
     assert body(result)["token"] == "[REDACTED]"
     assert "do-not-echo" not in result.output
-    readable = invoke("echo", "execute", "--text", "x", "--human")
+    readable = invoke("echo", "--text", "x", "--human")
     assert readable.exit_code == 0, readable.output
     assert "token: [REDACTED]" in readable.stdout
     assert "do-not-echo" not in readable.output
@@ -333,9 +325,9 @@ def test_schema_and_invocation_use_the_same_names_with_pydantic_aliases(disk, in
         .replace("    text: str\n    count:", '    text: str = Field(alias="message")\n    count:')
     )
     schema = body(invoke("plugin", "schema", "--tool", "echo"))
-    assert "text" in schema["actions"]["execute"]["input_schema"]["properties"]
-    assert "message" not in schema["actions"]["execute"]["input_schema"]["properties"]
-    assert body(invoke("echo", "execute", "--json", '{"text":"hi"}')) == {"text": "hi"}
+    assert "text" in schema["actions"][""]["input_schema"]["properties"]
+    assert "message" not in schema["actions"][""]["input_schema"]["properties"]
+    assert body(invoke("echo", "--json", '{"text":"hi"}')) == {"text": "hi"}
 
 
 def test_numeric_environment_secret_is_kept_as_text(disk, invoke, monkeypatch):
@@ -351,7 +343,7 @@ def test_numeric_environment_secret_is_kept_as_text(disk, invoke, monkeypatch):
         )
     )
     monkeypatch.setenv("COSMOS_ECHO_TOKEN", "123")
-    assert body(invoke("echo", "execute", "--text", "x")) == {"text": "valid"}
+    assert body(invoke("echo", "--text", "x")) == {"text": "valid"}
 
 
 @pytest.mark.parametrize(
@@ -414,7 +406,6 @@ class Input(Empty):
     module.write_text(source)
     result = invoke(
         "echo",
-        "execute",
         "--text",
         "ok",
         "--output",

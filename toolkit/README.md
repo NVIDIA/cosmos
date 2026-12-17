@@ -18,26 +18,23 @@ See [agent integration](docs/agent-integration.md) for setup, recovery and NeMo 
 
 Registered tools use `cosmos <tool> [command] [flags] [arguments]`.
 Use `cosmos <tool> --help` to list commands, then
-`cosmos <tool> <command> --help` to inspect one. Omitting the command invokes
-`execute`, the default for VLM and single-operation plugins. A plugin can customize
-`Tool.default_command`. Named-action tools may declare an `execute` action;
-otherwise a command is required rather than guessing an operation.
-Schemas report the explicit command names.
+`cosmos <tool> <command> --help` to inspect a named command. VLM and other
+single-operation tools run directly. Tools with named actions require a command
+unless the plugin declares `Tool.default_command`.
 
 ```bash
 cosmos vlm guide
-cosmos vlm execute --help
-cosmos vlm execute --prompt "Describe a Newton's cradle."
-cosmos vlm --prompt "Describe a Newton's cradle."  # same default execute command
-cosmos vlm check
-cosmos generate check
+cosmos vlm --help
+cosmos vlm --prompt "Describe a Newton's cradle."
+cosmos vlm --check
+cosmos generate --check
 cosmos generate image2video --help
 ```
 
 The short forms `cosmos vlm --prompt ...` and `cosmos guide --topic ...` invoke
 the default command. Shared `guide`, `check`, and `probe` commands are reserved by
 the framework. Command-specific `--check`/`--probe` remain available when setting
-overrides are needed, for example `cosmos vlm execute --check --endpoint URL`.
+overrides are needed, for example `cosmos vlm --check --endpoint URL`.
 Help, discovery, and checks do not submit inference; `probe` does.
 Framework commands (`configure`, `jobs`, `setup`) are listed separately from tools.
 
@@ -53,8 +50,8 @@ cosmos --describe
 cosmos plugin search --query guide
 cosmos plugin info --name guide
 cosmos plugin install --name guide
-cosmos guide execute
-cosmos guide execute --topic harness
+cosmos guide
+cosmos guide --topic harness
 ```
 
 Install into a dedicated environment: `plugin install`, `update` and `remove` run
@@ -73,7 +70,7 @@ and the routes in `/openapi.json`.
 cosmos configure --endpoint http://localhost:8000/v1   # a vLLM reasoner: vlm
 cosmos configure --endpoint http://localhost:8001/v1   # vLLM-Omni: the generate actions
 cosmos --help                                          # what is configured
-cosmos generate check
+cosmos generate --check
 ```
 
 | Server | How configure knows it | What it binds |
@@ -120,7 +117,7 @@ anything is sent, as is one whose function has a key in `config.yaml` and no end
 Such a call sets its own key in `COSMOS_<TOOL>_API_KEY`, empty for none, or the server is bound
 in `config.yaml`, as `cosmos configure` does. A full route URL is posted to as given, whatever
 the backend.
-`cosmos <tool> check` reports each configured function's status: see [Single-turn model
+`cosmos <tool> --check` reports each configured function's status: see [Single-turn model
 chat](#single-turn-model-chat).
 
 ## Generate a video
@@ -235,20 +232,18 @@ cosmos --describe
 cosmos plugin schema --tool plugin --action search
 cosmos plugin search --json '{"query":"guide"}'
 cosmos plugin schema --tool guide
-cosmos guide execute --json '{"topic":"harness"}'
+cosmos guide --json '{"topic":"harness"}'
 ```
 
-Invoke a named command, or omit the default command:
+Use a tool directly or select a named action:
 
 ```bash
-cosmos guide execute --json '{"topic":"harness"}'
 cosmos guide --json '{"topic":"harness"}'
 cosmos plugin list --json '{}'
 ```
 
-Single-operation tools use `execute`, or their declared `default_command`.
-JSON schema descriptions use the same nonempty action names. CLI and Python
-dispatcher calls with no action resolve to that tool's default command.
+JSON schema descriptions use an empty action key for single-operation tools
+that run directly and use the action name for named commands.
 Multi-action tools such as `generate` and `plugin` have no default execution
 action and require an explicit command. Input fields become CLI options;
 objects, arrays and numbers can be passed as JSON option values. `--json` replaces
@@ -269,10 +264,10 @@ Commands default to one JSON object on stdout, with a process exit code. For exa
 Use `--human` to render the same validated result as indented text with list items:
 
 ```bash
-cosmos guide execute --human
+cosmos guide --human
 cosmos plugin list --human
 cosmos --human --describe
-cosmos guide execute --human --json '{"topic":"models"}'
+cosmos guide --human --json '{"topic":"models"}'
 ```
 
 The flag works globally, on a tool group or on an individual command. Human output
@@ -384,7 +379,7 @@ Include packaged files in your plugin wheel. Discovery imports the selected tool
 just like schema inspection, so constructors must remain free of network work.
 `guide`, `check`, and `probe` are reserved as action names.
 `cosmos vlm guide` is handled by the framework, not the job dispatcher;
-inference uses `cosmos vlm execute`. `--human` also works on discovery.
+inference uses `cosmos vlm`. `--human` also works on discovery.
 
 ## Single-turn model chat
 
@@ -393,18 +388,18 @@ the full chat completions URL and `COSMOS_VLM_MODEL` to the served model ID. An
 authenticated endpoint uses `COSMOS_VLM_API_KEY`, or a secret reference in
 `settings.vlm.api_key` in `config.yaml` with the endpoint beside it in `settings.vlm.endpoint`.
 
-`cosmos vlm check` and `cosmos generate check` report the status of the configured
+`cosmos vlm --check` and `cosmos generate --check` report the status of the configured
 functions, with no inference and no discovery: the endpoint, model and backend, and from the
 endpoint's `/v1/models` whether it answers, accepts the API key and serves the model, and the
 model's context limit (`max_model_len`) when the server gives it. The server's name and version
 are the ones `cosmos configure` stored. When `config.yaml` gives generate actions settings of
-their own, as configure writes them, `generate check` checks each configured action and lists
+their own, as configure writes them, `generate --check` checks each configured action and lists
 it under `functions`. An action with neither settings of its own nor an endpoint set for the
 whole tool is not configured and left out; any other whose settings do not resolve is a
 blocker. `capabilities[action]` is false when the action's binding has a blocker, its model
 is known not to run it, or the call refuses its backend. `cosmos generate <action> --check`
 checks that action, with its setting flags, and is not ready when its model is known not to
-run it or the call refuses its backend. `cosmos generate check` is not ready when
+run it or the call refuses its backend. `cosmos generate --check` is not ready when
 `capabilities[action]` is false for every action it checks. An endpoint path without `/v1` is a
 blocker when it is a server root, or a prefix the server lists models under, since calls post
 to it as given. A check sends nothing to the function's route, so it cannot tell that the
@@ -416,8 +411,8 @@ revision, as a `server` observation (`cosmos jobs get JOB_ID`). A job on an endp
 never read records none.
 
 ```bash
-cosmos vlm execute --prompt "Describe a Newton’s cradle."
-cosmos vlm execute --messages '[{"role":"user","content":"Describe a Newton’s cradle."}]' --timeout 300
+cosmos vlm --prompt "Describe a Newton’s cradle."
+cosmos vlm --messages '[{"role":"user","content":"Describe a Newton’s cradle."}]' --timeout 300
 ```
 
 For Cosmos Reasoner boxes and points, `cosmos vlm --help` includes coordinate
@@ -440,10 +435,10 @@ reads local files in place. The request can inline up to 64 MiB of media.
 HTTP(S) URLs pass through and must be reachable from the backend.
 
 ```bash
-cosmos vlm execute --video assets/demos/mp4/physics_newton_cradle.mp4 --prompt "Which ball moves first?"
-cosmos vlm execute --video "$VIDEO_URL" --prompt "Which ball moves first?"
+cosmos vlm --video assets/demos/mp4/physics_newton_cradle.mp4 --prompt "Which ball moves first?"
+cosmos vlm --video "$VIDEO_URL" --prompt "Which ball moves first?"
 # To request a sampling rate of 4 frames per second on vLLM
-cosmos vlm execute --backend vllm --fps 4 --video assets/demos/mp4/physics_newton_cradle.mp4 --prompt "Which ball moves first?"
+cosmos vlm --backend vllm --fps 4 --video assets/demos/mp4/physics_newton_cradle.mp4 --prompt "Which ball moves first?"
 ```
 
 The `openai` profile uses the endpoint's default sampling rate. The `vllm` and
@@ -469,13 +464,13 @@ The `--image` and `--video` flags reject `file://` and `s3://` with exit 2.
 ## Agent guide
 
 The `guide` plugin replaces the echo demo with an offline guide for agents. Install
-it with `cosmos plugin install --name guide`, then run `cosmos guide execute`. It uses the
+it with `cosmos plugin install --name guide`, then run `cosmos guide`. It uses the
 same typed tool contract as any external plugin and needs no model endpoint.
 
 ```bash
-cosmos guide execute --topic harness
-cosmos guide execute --json '{"topic":"recipes"}'
-cosmos guide execute --json '{"topic":"models"}'
+cosmos guide --topic harness
+cosmos guide --json '{"topic":"recipes"}'
+cosmos guide --json '{"topic":"models"}'
 ```
 
 Topics are `overview` (default), `harness`, `recipes`, `models`, `plugins` and
@@ -647,7 +642,7 @@ For development without installation, set `COSMOS_PLUGIN_PATH` to a directory
 whose children are importable packages containing `cosmos-plugin.toml`:
 
 ```bash
-COSMOS_PLUGIN_PATH="$PWD/toolkit/examples/guide/src" cosmos guide execute --topic harness
+COSMOS_PLUGIN_PATH="$PWD/toolkit/examples/guide/src" cosmos guide --topic harness
 ```
 
 Multiple roots are separated by the platform's path separator (`:` on Linux/macOS).

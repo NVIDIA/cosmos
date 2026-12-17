@@ -17,13 +17,19 @@ from cosmos_toolkit.tool_discovery import discover_resources
 
 @pytest.mark.parametrize(
     ("tool", "operation"),
-    [("vlm", "execute"), ("generate", "predict"), ("plugin", "list"), ("echo", "execute")],
+    [("vlm", None), ("generate", "predict"), ("plugin", "list"), ("echo", None)],
 )
 def test_every_registered_tool_has_standard_command_help(disk, invoke, tool, operation):
     help_result = invoke(tool, "--help")
     assert help_result.exit_code == 0, help_result.output
     assert "COMMAND" in help_result.output
-    for name in ("guide", "check", "probe", operation):
+    assert "--check" in help_result.output
+    commands = ["guide", "probe"]
+    if tool != "generate":
+        commands.append("check")
+    if operation:
+        commands.append(operation)
+    for name in commands:
         assert name in help_result.output
         response = invoke(tool, name, "--help")
         assert response.exit_code == 0, response.output
@@ -35,8 +41,6 @@ def test_every_registered_tool_has_standard_command_help(disk, invoke, tool, ope
 @pytest.mark.parametrize(
     "arguments",
     [
-        ("generate", "--check"),
-        ("plugin", "--check"),
         ("vlm", "--probe", "guide"),
         ("generate", "--probe", "guide"),
     ],
@@ -56,30 +60,31 @@ def test_invalid_default_calls_are_rejected_before_settings_or_execution(
     assert "job" not in payload
 
 
-def test_vlm_schema_and_help_agree_on_execute(invoke):
-    response = invoke("plugin", "schema", "--tool", "vlm", "--action", "execute")
+def test_vlm_schema_and_help_describe_direct_execution(invoke):
+    response = invoke("plugin", "schema", "--tool", "vlm")
     assert response.exit_code == 0, response.output
     actions = json.loads(response.stdout)["result"]["actions"]
-    assert set(actions) == {"execute"}
-    assert "prompt" in actions["execute"]["input_schema"]["properties"]
-    assert "--prompt" not in invoke("vlm", "--help").output
-    assert "defaults to 'execute'" in invoke("vlm", "--help").output
-    assert "--prompt" in invoke("vlm", "execute", "--help").output
+    assert set(actions) == {""}
+    assert "prompt" in actions[""]["input_schema"]["properties"]
+    assert "--prompt" in invoke("vlm", "--help").output
+    response = invoke("vlm", "execute", "--help")
+    assert response.exit_code == 2
+    assert "No such command 'execute'" in response.output
 
 
 def test_default_plugin_command_matches_schema_settings_and_python_calls(disk, runtime, invoke):
     tool = discovery.resolve(runtime, "echo")
-    assert set(describe(tool)["actions"]) == {"execute"}
-    assert set(describe(tool, "")["actions"]) == {"execute"}
-    runtime.save(Config(settings={"echo": {"actions": {"execute": {"prefix": "bound:"}}}}))
-    response = invoke("echo", "execute", "--text", "hello")
+    assert set(describe(tool)["actions"]) == {""}
+    assert set(describe(tool, "")["actions"]) == {""}
+    runtime.save(Config(settings={"echo": {"prefix": "bound:"}}))
+    response = invoke("echo", "--text", "hello")
     assert response.exit_code == 0, response.output
     assert json.loads(response.stdout)["result"] == {"text": "bound:hello"}
     assert asyncio.run(execute(runtime, "echo", inputs={"text": "python"})) == {
         "text": "bound:python"
     }
-    assert all(job.input["action"] == "execute" for job in runtime.jobstore.list())
-    index = invoke("echo", "guide", "--action", "execute")
+    assert all(job.type == "echo" and job.input["action"] == "" for job in runtime.jobstore.list())
+    index = invoke("echo", "guide")
     assert index.exit_code == 0, index.output
 
 
@@ -96,7 +101,7 @@ def test_named_default_can_scope_resources():
     assert index["resources"][0]["id"] == "guide"
 
 
-@pytest.mark.parametrize("command_name", ["", "BadName", "guide", "check", "probe"])
+@pytest.mark.parametrize("command_name", ["BadName", "guide", "check", "probe"])
 def test_invalid_or_reserved_default_commands_are_rejected(command_name):
     class Example(Tool):
         name = "example"
@@ -142,7 +147,7 @@ def test_retained_actionless_plugin_job_still_runs(disk, runtime, monkeypatch):
             "action": "",
             "inputs": {"text": "legacy"},
             "settings": {"prefix": "saved:"},
-            "definition": action_signature(tool.commands()["execute"]),
+            "definition": action_signature(tool.commands()[""]),
         },
     )
     monkeypatch.setattr(runner, "Runtime", lambda: runtime)
@@ -163,37 +168,28 @@ def test_retained_actionless_plugin_job_still_runs(disk, runtime, monkeypatch):
         ("--human", "--text", "guide"),
     ],
 )
-def test_omitted_command_matches_explicit_execution(disk, runtime, invoke, arguments):
-    implicit = invoke("echo", *arguments)
-    explicit = invoke("echo", "execute", *arguments)
-    assert implicit.exit_code == explicit.exit_code == 0
+def test_direct_execution_keeps_framework_names_in_input_values(disk, runtime, invoke, arguments):
+    response = invoke("echo", *arguments)
+    assert response.exit_code == 0, response.output
     jobs = runtime.jobstore.list()
-    assert len(jobs) == 2
-    assert jobs[0].result == jobs[1].result
-    assert all(job.input["action"] == "execute" for job in jobs)
-
-
-def test_implicit_and_explicit_commands_share_idempotency(disk, invoke):
-    implicit = invoke("echo", "--text", "hello", "--idempotency-key", "same")
-    explicit = invoke("echo", "execute", "--text", "hello", "--idempotency-key", "same")
-    assert implicit.exit_code == explicit.exit_code == 0
-    assert (
-        json.loads(implicit.stdout)["job"]["job_id"] == json.loads(explicit.stdout)["job"]["job_id"]
-    )
+    assert len(jobs) == 1
+    assert jobs[0].result == {"text": "--check" if "--check" in arguments else "guide"}
+    assert jobs[0].type == "echo" and jobs[0].input["action"] == ""
 
 
 def test_bare_tool_invokes_default_with_input_defaults(disk, runtime, invoke, monkeypatch):
     tool = discovery.resolve(runtime, "echo")
 
-    async def run(ctx, inputs, settings):
+    async def run(self, ctx, inputs, settings):
         return Empty()
 
-    monkeypatch.setattr(type(tool), "actions", {"execute": Action(Empty, Empty, run)})
-    monkeypatch.setattr(type(tool), "execute", Tool.execute)
+    monkeypatch.setattr(type(tool), "Input", Empty)
+    monkeypatch.setattr(type(tool), "Output", Empty)
+    monkeypatch.setattr(type(tool), "execute", run)
     response = invoke("echo")
     assert response.exit_code == 0, response.output
     assert json.loads(response.stdout)["result"] == {}
-    assert runtime.jobstore.list()[0].input["action"] == "execute"
+    assert runtime.jobstore.list()[0].input["action"] == ""
 
 
 def test_multi_action_tool_can_declare_default_execution(disk, runtime, invoke, monkeypatch):
@@ -211,6 +207,7 @@ def test_multi_action_tool_can_declare_default_execution(disk, runtime, invoke, 
         },
     )
     monkeypatch.setattr(type(tool), "execute", Tool.execute)
+    monkeypatch.setattr(type(tool), "default_command", "execute")
     response = invoke("echo", "--text", "default")
     assert response.exit_code == 0, response.output
     assert json.loads(response.stdout)["result"] == {"text": "default"}
@@ -227,7 +224,7 @@ def test_multi_action_tool_without_default_does_not_guess(tool, invoke, monkeypa
     monkeypatch.setattr(Runtime, "jobstore", property(forbidden))
     response = invoke(tool)
     assert response.exit_code == 2
-    assert "has no default 'execute' command" in json.loads(response.stdout)["error"]["message"]
+    assert "has no default command" in json.loads(response.stdout)["error"]["message"]
 
 
 def test_guide_does_not_resolve_settings_or_create_jobs(invoke, monkeypatch):
@@ -245,7 +242,9 @@ def test_guide_does_not_resolve_settings_or_create_jobs(invoke, monkeypatch):
     [
         ("echo", "--check"),
         ("echo", "--human", "--check"),
+        ("echo", "--check", "--human"),
         ("--human", "echo", "--check"),
+        ("plugin", "--check"),
     ],
 )
 def test_implicit_readiness_checks_do_not_create_jobs(disk, invoke, monkeypatch, arguments):
@@ -255,6 +254,24 @@ def test_implicit_readiness_checks_do_not_create_jobs(disk, invoke, monkeypatch,
     monkeypatch.setattr(Runtime, "jobstore", property(forbidden))
     response = invoke(*arguments)
     assert response.exit_code == 0, response.output
+
+
+def test_generate_check_is_a_flag(invoke):
+    response = invoke("generate", "check")
+    assert response.exit_code == 2
+    assert "No such command 'check'" in response.output
+
+
+def test_tool_readiness_flags_share_the_readiness_handler(invoke, monkeypatch):
+    async def check(runtime, tool, *, probe=False):
+        return {"ready": not probe, "tool": tool.name}
+
+    monkeypatch.setattr("cosmos_toolkit.readiness.check", check)
+    for flag, code in (("check", 0), ("probe", 3)):
+        subcommand = invoke("plugin", flag)
+        response = invoke("plugin", f"--{flag}")
+        assert response.exit_code == subcommand.exit_code == code
+        assert json.loads(response.stdout) == json.loads(subcommand.stdout)
 
 
 def test_default_input_help_does_not_execute(invoke, monkeypatch):

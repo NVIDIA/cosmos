@@ -56,12 +56,9 @@ GUIDES: dict[str, GuideContent] = {
         commands=[
             Command(purpose="Discover available tools", argv=["cosmos", "--describe"]),
             Command(
-                purpose="Read harness protocol",
-                argv=["cosmos", "guide", "execute", "--topic", "harness"],
+                purpose="Read harness protocol", argv=["cosmos", "guide", "--topic", "harness"]
             ),
-            Command(
-                purpose="Find a recipe", argv=["cosmos", "guide", "execute", "--topic", "recipes"]
-            ),
+            Command(purpose="Find a recipe", argv=["cosmos", "guide", "--topic", "recipes"]),
         ],
     ),
     "harness": GuideContent(
@@ -72,9 +69,8 @@ GUIDES: dict[str, GuideContent] = {
             "Discover tools with --describe, then obtain input_schema, output_schema and "
             "settings_schema with plugin schema. JSON fields use Python field names.",
             "Expose each tool/action to your harness using its input schema. Invoke cosmos "
-            "<tool> [command] --json <inputs>. The default command is execute and may be omitted. "
-            "Use vlm execute for chat and guide execute for this guide. Multi-action tools "
-            "without a default execute action need an explicit command.",
+            "<tool> --json <inputs>, or cosmos <tool> <action> --json <inputs> for a named "
+            "action. Omit the action for a single-command tool.",
             "Serialize inputs with your JSON library into one --json argument; do not mix "
             "it with input flags. Pass non-secret settings with their own flags.",
             "Parse the single JSON object on stdout and check ok and the process exit code. "
@@ -98,7 +94,6 @@ GUIDES: dict[str, GuideContent] = {
                 argv=[
                     "cosmos",
                     "guide",
-                    "execute",
                     "--json",
                     '{"topic":"overview"}',
                 ],
@@ -140,7 +135,7 @@ GUIDES: dict[str, GuideContent] = {
             "Use the cookbook to find the matching inference or serving recipe. Read Framework "
             "instructions before executing it; do not infer a CLI command from a model name.",
             "For an existing endpoint, inspect the installed tool's settings schema for its "
-            "URL, model and credential fields. Use cosmos vlm execute for a chat turn or call "
+            "URL, model and credential fields. Use cosmos vlm for a chat turn or call "
             "ctx.vlm.chat from a registered tool.",
         ],
         resources=[

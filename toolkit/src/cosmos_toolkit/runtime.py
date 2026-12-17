@@ -308,7 +308,7 @@ class Runtime:
         actions = config.settings.get(tool.name, {}).get("actions") or {}
         if not actions:
             return {}
-        if not isinstance(actions, dict) or set(actions) - set(tool.commands()):
+        if not isinstance(actions, dict) or set(actions) - (set(tool.commands()) - {""}):
             raise ToolkitError("configuration", f"Unknown actions in settings.{tool.name}", 3)
         # An action written with nothing under it, or {}, has no settings of its own.
         actions = {name: own for name, own in actions.items() if own not in (None, {})}

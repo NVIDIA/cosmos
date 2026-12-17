@@ -52,9 +52,7 @@ def served(monkeypatch):
 
 
 def test_vlm_base_url(served, invoke):
-    reply = invoke(
-        "vlm", "execute", "--endpoint", "http://h:8000/v1", "--model", "m", "--prompt", "hi"
-    )
+    reply = invoke("vlm", "--endpoint", "http://h:8000/v1", "--model", "m", "--prompt", "hi")
     assert reply.exit_code == 0, reply.output
     assert served == ["http://h:8000/v1/chat/completions"]
 
@@ -97,7 +95,7 @@ def test_video_base_url(served, invoke, tmp_path):
 def test_check_counts_per_call_settings(invoke, monkeypatch):
     monkeypatch.delenv("COSMOS_VLM_ENDPOINT", raising=False)
     monkeypatch.delenv("COSMOS_VLM_MODEL", raising=False)
-    missing = invoke("vlm", "execute", "--check")
+    missing = invoke("vlm", "--check")
     assert missing.exit_code == 3
     assert "endpoint" in json.loads(missing.output)["result"]["blockers"][0]["message"]
     # --check now reads the endpoint's model list, so the flags' endpoint must answer.
@@ -109,6 +107,6 @@ def test_check_counts_per_call_settings(invoke, monkeypatch):
 
     transport = httpx.MockTransport(serve)
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(transport=transport, **kw))
-    given = invoke("vlm", "execute", "--check", "--endpoint", "http://h:8000/v1", "--model", "m")
+    given = invoke("vlm", "--check", "--endpoint", "http://h:8000/v1", "--model", "m")
     assert given.exit_code == 0, given.output
     assert json.loads(given.output)["result"]["ready"] is True

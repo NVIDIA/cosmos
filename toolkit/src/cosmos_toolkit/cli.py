@@ -233,7 +233,8 @@ def command(runtime: Runtime, tool: Tool, name: str, action: Action) -> click.Co
         emit(asyncio.run(run(values)))
 
     return click.Command(
-        name,
+        name or tool.name,
+        hidden=name == "",
         callback=callback,
         help=action.summary or tool.summary,
         epilog=f"Guidance and examples: cosmos {tool.name} guide"
@@ -265,20 +266,43 @@ def command(runtime: Runtime, tool: Tool, name: str, action: Action) -> click.Co
     )
 
 
-def readiness_command(runtime: Runtime, tool: Tool, *, probe: bool) -> click.Command:
-    def callback() -> None:
-        from .readiness import check
+def run_readiness(runtime: Runtime, tool: Tool, *, probe: bool) -> None:
+    from .readiness import check
 
-        result = asyncio.run(check(runtime, tool, probe=probe))
-        emit({"ok": result["ready"], "result": result})
-        if not result["ready"]:
-            raise click.exceptions.Exit(3)
+    result = asyncio.run(check(runtime, tool, probe=probe))
+    emit({"ok": result["ready"], "result": result})
+    if not result["ready"]:
+        raise click.exceptions.Exit(3)
+
+
+READINESS_HELP = {
+    "check": "Check configured tool readiness; no inference or job.",
+    "probe": "Check then run one minimal request; no job.",
+}
+
+
+def readiness_option(runtime: Runtime, tool: Tool, name: str) -> click.Option:
+    def callback(ctx: click.Context, param: click.Parameter, value: bool) -> None:
+        if value and not ctx.resilient_parsing:
+            run_readiness(runtime, tool, probe=name == "probe")
+            ctx.exit()
+
+    return click.Option(
+        [f"--{name}"],
+        is_flag=True,
+        expose_value=False,
+        callback=callback,
+        help=READINESS_HELP[name],
+    )
+
+
+def readiness_command(runtime: Runtime, tool: Tool, name: str) -> click.Command:
+    def callback() -> None:
+        run_readiness(runtime, tool, probe=name == "probe")
 
     return click.Command(
-        "probe" if probe else "check",
-        help="Check then run one minimal request; no job."
-        if probe
-        else "Check configured tool readiness; no inference or job.",
+        name,
+        help=READINESS_HELP[name],
         params=[human_option()],
         callback=callback,
     )
@@ -314,17 +338,37 @@ class ToolCommands(click.Group):
         if default_command in self.commands:
             self.subcommand_metavar = "[COMMAND] [ARGS]..."
 
+    def format_options(self, ctx: click.Context, formatter: click.HelpFormatter) -> None:
+        click.Command.format_options(self, ctx, formatter)
+        if direct := self.commands.get(""):
+            group_options = {param.name for param in self.get_params(ctx)}
+            rows = [
+                record
+                for param in direct.get_params(ctx)
+                if param.name not in group_options and (record := param.get_help_record(ctx))
+            ]
+            if rows:
+                with formatter.section("Execution options"):
+                    formatter.write_dl(rows)
+        self.format_commands(ctx, formatter)
+
     def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
         args = list(args)
         index = 0
         while index < len(args) and args[index] == "--human":
             index += 1
+        # A readiness flag with action options still belongs to the default action.
+        if (
+            index < len(args)
+            and args[index] in ("--check", "--probe")
+            and all(arg in ("--human", "--help") for arg in args[index + 1 :])
+        ):
+            return super().parse_args(ctx, args)
         if index == len(args) or (args[index].startswith("-") and args[index] != "--help"):
             if self.default_command not in self.commands:
                 raise ToolkitError(
                     "invalid_input",
-                    f"Tool {self.name!r} has no default {self.default_command!r} command; "
-                    "choose a command with --help.",
+                    f"Tool {self.name!r} has no default command; choose a command with --help.",
                     2,
                 )
             args.insert(index, self.default_command)
@@ -362,7 +406,7 @@ class Commands(click.Group):
         default_hint = (
             f"Command may be omitted (defaults to {tool.default_command!r}). "
             f"Default options: cosmos {tool.name} {tool.default_command} --help. "
-            if tool.default_command in actions
+            if tool.default_command and tool.default_command in actions
             else ""
         )
         return ToolCommands(
@@ -372,12 +416,19 @@ class Commands(click.Group):
             + f"Guidance and examples: cosmos {tool.name} guide"
             + (f"\n\n{tool.help_epilog.strip()}" if tool.help_epilog else ""),
             default_command=tool.default_command,
-            params=[human_option()],
+            params=[
+                human_option(),
+                *(readiness_option(runtime, tool, name) for name in READINESS_HELP),
+            ],
             commands={
                 **{name: command(runtime, tool, name, action) for name, action in actions.items()},
                 "guide": guide_command(runtime, tool),
-                "check": readiness_command(runtime, tool, probe=False),
-                "probe": readiness_command(runtime, tool, probe=True),
+                "probe": readiness_command(runtime, tool, "probe"),
+                **(
+                    {"check": readiness_command(runtime, tool, "check")}
+                    if tool.name != "generate"
+                    else {}
+                ),
             },
         )
 

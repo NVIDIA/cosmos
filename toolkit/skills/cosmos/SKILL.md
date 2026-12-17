@@ -24,7 +24,7 @@ Keep arguments in argv arrays; serialize user content into one `--json` argument
    model/backend profiles against saved bindings, then retrieve a returned ID.
    Matching is offline; profiles are recommendations, not applied defaults.
    Missing capabilities require a plugin; a recipe is not automatically a CLI tool.
-2. Run `cosmos <tool> check`. Read its blockers and next actions. It also reports
+2. Run `cosmos <tool> --check`. Read its blockers and next actions. It also reports
    each configured function's endpoint, model, backend and server, and the model's
    reported limits and capabilities, not validation of generation inputs.
    Run `cosmos <tool> probe` only when the user has
@@ -48,10 +48,8 @@ Keep arguments in argv arrays; serialize user content into one `--json` argument
    Setup's endpoint metadata check does not send inference. The endpoint profile is
    connection metadata; install a model plugin and use its actual settings schema
    to bind that profile or set its URL/model. Never claim inference before a probe.
-5. Invoke `cosmos <tool> [command] [flags]`: omitting the command invokes
-   `execute` when available. `cosmos vlm --prompt ...` and
-   `cosmos vlm execute --prompt ...` are equivalent. Multi-action tools without
-   an `execute` action, including `generate`, need an explicit action.
+5. Run single-operation tools directly, for example `cosmos vlm --prompt ...`.
+   Select a named action for tools such as `cosmos generate text2image`.
    Use the selected command's `--help` for its inputs. Use `--async` for video generation
    and other long calls, and a stable `--idempotency-key` for each intended call.
    Save `job.job_id` from the JSON response and reattach using `cosmos jobs wait ID`
@@ -67,7 +65,7 @@ Keep arguments in argv arrays; serialize user content into one `--json` argument
    prompts. Optional NeMo Relay export uses `COSMOS_RELAY_CONFIG` and the traces extra.
 
 Keep onboarding small: per-tool help and schemas are authoritative. Optional
-`cosmos guide execute` provides general recipe links; never require it for tool discovery.
+`cosmos guide` provides general recipe links; never require it for tool discovery.
 
 When chaining `generate image-edit` and `generate image2video`, select the editing and video deployments with their respective `--endpoint`, `--backend` and `--model` settings, or configure each: every generate action keeps its own settings in `config.yaml`. Use the saved edited image as the next action’s `--image`.
 

@@ -147,7 +147,7 @@ def test_describe_unreachable_and_credentials(monkeypatch):
 def test_vlm_check_reports_the_binding(invoke, monkeypatch, runtime):
     seen = []
     mock(monkeypatch, vllm(seen=seen))
-    args = ["vlm", "execute", "--check", "--endpoint", "http://h:8000/v1", "--model", MODEL]
+    args = ["vlm", "--check", "--endpoint", "http://h:8000/v1", "--model", MODEL]
     code, result = check(invoke, *args)
     assert code == 0 and seen == ["/v1/models"]
     assert result["capabilities"] == {"fps": False}
@@ -173,7 +173,7 @@ def test_vlm_check_reports_the_binding(invoke, monkeypatch, runtime):
 def test_check_drops_credentials(invoke, monkeypatch):
     mock(monkeypatch, vllm())
     endpoint = "http://u:s3cr3t@h:8000/v1?key=t0ken"
-    reply = invoke("vlm", "execute", "--check", "--endpoint", endpoint, "--model", MODEL)
+    reply = invoke("vlm", "--check", "--endpoint", endpoint, "--model", MODEL)
     assert reply.exit_code == 0, reply.output
     assert "s3cr3t" not in reply.output and "t0ken" not in reply.output
     assert json.loads(reply.output)["result"]["endpoint"] == "http://h:8000/v1"
@@ -191,9 +191,9 @@ def test_check_sends_the_endpoint_query_as_calls_do(invoke, monkeypatch):
 
     mock(monkeypatch, gateway)
     args = ["--endpoint", "http://h:8000/v1?tenant=a", "--model", MODEL]
-    code, result = check(invoke, "vlm", "execute", "--check", *args)
+    code, result = check(invoke, "vlm", "--check", *args)
     assert (code, result["blockers"], result["endpoint"]) == (0, [], "http://h:8000/v1")
-    reply = invoke("vlm", "execute", "--prompt", "What moves?", *args)
+    reply = invoke("vlm", "--prompt", "What moves?", *args)
     assert reply.exit_code == 0, reply.output
     assert seen == [
         "http://h:8000/v1/models?tenant=a",
@@ -202,7 +202,7 @@ def test_check_sends_the_endpoint_query_as_calls_do(invoke, monkeypatch):
 
 
 def test_vlm_check_blockers(invoke, monkeypatch, tmp_path):
-    args = ["vlm", "execute", "--check", "--endpoint", "http://h:8000/v1", "--model", MODEL]
+    args = ["vlm", "--check", "--endpoint", "http://h:8000/v1", "--model", MODEL]
     mock(monkeypatch, vllm(models=("other/model",)))
     code, result = check(invoke, *args)
     blocker = result["blockers"][0]
@@ -259,9 +259,7 @@ def timeout(request):
 )
 def test_check_needs_a_model_list(invoke, monkeypatch, models):
     mock(monkeypatch, models)
-    code, result = check(
-        invoke, "vlm", "execute", "--check", "--endpoint", "http://h:8000/v1", "--model", "m"
-    )
+    code, result = check(invoke, "vlm", "--check", "--endpoint", "http://h:8000/v1", "--model", "m")
     blocker = result["blockers"][0]
     assert (code, blocker["code"]) == (3, "backend_error")
     assert blocker["message"] == "http://h:8000/v1/models gave no model list"
@@ -279,9 +277,7 @@ def test_check_needs_a_model_list(invoke, monkeypatch, models):
 def test_check_blocks_an_endpoint_without_v1(invoke, monkeypatch, endpoint, serve, base):
     # The check reads <path>/v1/models, but calls post to a path without /v1 as given.
     mock(monkeypatch, serve)
-    code, result = check(
-        invoke, "vlm", "execute", "--check", "--endpoint", endpoint, "--model", MODEL
-    )
+    code, result = check(invoke, "vlm", "--check", "--endpoint", endpoint, "--model", MODEL)
     blocker = result["blockers"][0]
     assert code == 3 and [b["code"] for b in result["blockers"]] == ["configuration"]
     assert blocker["message"].startswith(endpoint)
@@ -292,7 +288,7 @@ def test_check_blocks_an_endpoint_without_v1(invoke, monkeypatch, endpoint, serv
 def test_check_cannot_vet_a_route_url_without_v1(invoke, monkeypatch):
     # A known limit: calls post to this route as given, but no models are listed under it.
     mock(monkeypatch, vllm())
-    args = ["vlm", "execute", "--check", "--endpoint", "http://h:8000/fn/chat", "--model", MODEL]
+    args = ["vlm", "--check", "--endpoint", "http://h:8000/fn/chat", "--model", MODEL]
     code, result = check(invoke, *args)
     assert (code, [b["code"] for b in result["blockers"]]) == (3, ["backend_error"])
 
@@ -300,7 +296,7 @@ def test_check_cannot_vet_a_route_url_without_v1(invoke, monkeypatch):
 def test_missing_settings_name_configure_and_the_config_file(invoke, monkeypatch, tmp_path):
     monkeypatch.delenv("COSMOS_VLM_ENDPOINT", raising=False)
     monkeypatch.delenv("COSMOS_VLM_MODEL", raising=False)
-    blocker = json.loads(invoke("vlm", "execute", "--check").output)["result"]["blockers"][0]
+    blocker = json.loads(invoke("vlm", "--check").output)["result"]["blockers"][0]
     assert blocker["next_action"].startswith("Run cosmos configure --endpoint")
     assert str(tmp_path / "home" / "config.yaml") in blocker["next_action"]
     assert "COSMOS_VLM_<FIELD>" in blocker["next_action"]
@@ -313,13 +309,13 @@ def test_generate_check_with_one_binding_for_every_action(invoke, monkeypatch):
     mock(monkeypatch, vllm(seen=seen))
     monkeypatch.setenv("COSMOS_GENERATE_ENDPOINT", "http://h:8001/v1")
     monkeypatch.setenv("COSMOS_GENERATE_MODEL", MODEL)
-    code, result = check(invoke, "generate", "check")
+    code, result = check(invoke, "generate", "--check")
     assert (code, result["blockers"], seen) == (0, [], ["/v1/models"])
     assert result["capabilities"] == NANO | {"image-edit": False}
     assert "functions" not in result and result["backend"] is None
     # A binding with a blocker is capable of nothing, as when each action has its own.
     monkeypatch.setenv("COSMOS_GENERATE_ENDPOINT", "http://h:8001")
-    code, result = check(invoke, "generate", "check")
+    code, result = check(invoke, "generate", "--check")
     assert code == 3 and set(result["capabilities"].values()) == {False}
     # Only the binding's own blocker: the check does not add that no action can run.
     assert len(result["blockers"]) == 1
@@ -344,7 +340,7 @@ def test_check_applies_the_backend_rule_of_the_call(invoke, monkeypatch, tmp_pat
     monkeypatch.setenv("COSMOS_GENERATE_ENDPOINT", "http://h:8001/v1")
     monkeypatch.setenv("COSMOS_GENERATE_MODEL", MODEL)
     monkeypatch.setenv("COSMOS_GENERATE_BACKEND", "openai.video.sync")
-    code, result = check(invoke, "generate", "check")
+    code, result = check(invoke, "generate", "--check")
     assert (code, result["blockers"]) == (0, [])
     assert result["capabilities"] == NANO | {"text2image": False, "image-edit": False}
 
@@ -361,7 +357,7 @@ def test_generate_check_reports_configured_actions(invoke, monkeypatch, runtime)
     edit = {"endpoint": "http://down:8002/v1", "model": "q", "backend": "openai.images.edits"}
     actions = dict.fromkeys(("image2video", "predict"), video) | {"image-edit": edit}
     runtime.save(Config(settings={"generate": {"actions": actions}}))
-    code, result = check(invoke, "generate", "check")
+    code, result = check(invoke, "generate", "--check")
     assert code == 3 and [b["code"] for b in result["blockers"]] == ["unreachable"]
     assert result["capabilities"] == {"image2video": True, "predict": True, "image-edit": False}
     assert result["functions"]["predict"]["backend"] == "openai.video.sync"
@@ -382,7 +378,7 @@ def test_generate_check_reports_configured_actions(invoke, monkeypatch, runtime)
     # An action with settings of its own that do not resolve is a blocker, not left out.
     broken = video | {"api_key": {"env": "UNSET_KEY"}}
     runtime.save(Config(settings={"generate": {"actions": actions | {"transfer": broken}}}))
-    code, result = check(invoke, "generate", "check")
+    code, result = check(invoke, "generate", "--check")
     messages = [b["message"] for b in result["blockers"]]
     assert code == 3 and "transfer: Cannot read secret reference" in messages
     assert result["capabilities"]["transfer"] is False and "transfer" not in result["functions"]
@@ -392,7 +388,7 @@ def test_generate_check_reports_configured_actions(invoke, monkeypatch, runtime)
     # other action configured the tool is not ready.
     cosmos3_edit = video | {"backend": "openai.images.edits"}
     runtime.save(Config(settings={"generate": {"actions": {"image-edit": cosmos3_edit}}}))
-    code, result = check(invoke, "generate", "check")
+    code, result = check(invoke, "generate", "--check")
     messages = [b["message"] for b in result["blockers"]]
     assert messages == ["No generate action can run with the model or backend its settings name"]
     assert (code, result["capabilities"]) == (3, {"image-edit": False})
@@ -407,17 +403,17 @@ def test_generate_check_reports_configured_actions(invoke, monkeypatch, runtime)
     # each is a blocker. A setting for the whole tool other than an endpoint binds nothing.
     own = {"actions": {"image-edit": cosmos3_edit}}
     runtime.save(Config(settings={"generate": broken | own}))
-    code, result = check(invoke, "generate", "check")
+    code, result = check(invoke, "generate", "--check")
     messages = [b["message"] for b in result["blockers"]]
     assert code == 3 and "predict: Cannot read secret reference" in messages
     runtime.save(Config(settings={"generate": {"video_url_mode": "reference"} | own}))
-    code, result = check(invoke, "generate", "check")
+    code, result = check(invoke, "generate", "--check")
     # Only image-edit is configured, and Cosmos3 does not edit images.
     assert (code, list(result["functions"])) == (3, ["image-edit"])
     assert result["capabilities"] == {"image-edit": False}
     # An endpoint set for the whole tool counts even when it is not a valid one.
     runtime.save(Config(settings={"generate": {"endpoint": ""} | own}))
-    code, result = check(invoke, "generate", "check")
+    code, result = check(invoke, "generate", "--check")
     assert code == 3 and result["capabilities"]["transfer"] is False
 
 
@@ -426,14 +422,14 @@ def test_generate_check_is_not_ready_when_no_action_can_run(invoke, monkeypatch,
     mock(monkeypatch, vllm())
     video = {"endpoint": "http://h:8001/v1", "model": MODEL, "backend": "openai.video.sync"}
     runtime.save(Config(settings={"generate": {"actions": {"text2image": video}}}))
-    code, result = check(invoke, "generate", "check")
+    code, result = check(invoke, "generate", "--check")
     messages = [b["message"] for b in result["blockers"]]
     assert (code, result["ready"]) == (3, False)
     assert messages == ["No generate action can run with the model or backend its settings name"]
     assert check(invoke, "generate", "text2image", "--check")[0] == 3
     actions = dict.fromkeys(("text2image", "predict"), video)
     runtime.save(Config(settings={"generate": {"actions": actions}}))
-    code, result = check(invoke, "generate", "check")
+    code, result = check(invoke, "generate", "--check")
     assert (code, result["capabilities"]) == (0, {"text2image": False, "predict": True})
 
     # Settings for the whole tool, with a backend no action runs on.
@@ -441,7 +437,7 @@ def test_generate_check_is_not_ready_when_no_action_can_run(invoke, monkeypatch,
     monkeypatch.setenv("COSMOS_GENERATE_ENDPOINT", video["endpoint"])
     monkeypatch.setenv("COSMOS_GENERATE_MODEL", MODEL)
     monkeypatch.setenv("COSMOS_GENERATE_BACKEND", "openai.images.edits")
-    code, result = check(invoke, "generate", "check")
+    code, result = check(invoke, "generate", "--check")
     assert code == 3 and set(result["capabilities"].values()) == {False}
 
 
@@ -506,7 +502,6 @@ def test_job_records_the_configured_server(invoke, monkeypatch, runtime):
     mock(monkeypatch, vllm(seen=seen, routes={"/v1/chat/completions": chat}))
     args = [
         "vlm",
-        "execute",
         "--prompt",
         "What moves?",
         "--endpoint",

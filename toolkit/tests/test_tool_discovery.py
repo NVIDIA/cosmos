@@ -114,7 +114,7 @@ Echo.resources = {
     (disk / "sample.json").write_text('{"text": "hello"}')
     selected = result(invoke, "echo", "guide", "--id", "sample")["resource"]
     assert selected["content"] == {"text": "hello"}
-    assert result(invoke, "echo", "execute", "--text", "guide") == {"text": "guide"}
+    assert result(invoke, "echo", "--text", "guide") == {"text": "guide"}
 
 
 @pytest.mark.parametrize(
@@ -154,7 +154,7 @@ def test_human_output_works_for_single_and_multi_action_tools(invoke, args):
 @pytest.mark.parametrize(
     "args",
     [
-        ("vlm", "execute", "--help"),
+        ("vlm", "--help"),
         ("generate", "--help"),
         ("generate", "text2image", "--help"),
         ("vlm", "guide", "--help"),

@@ -180,7 +180,7 @@ def test_openai_settings_name_missing_model(invoke, monkeypatch, backend):
         monkeypatch.delenv("COSMOS_GENERATE_BACKEND", raising=False)
     else:
         monkeypatch.setenv("COSMOS_GENERATE_BACKEND", backend)
-    for args in [("check",), ("predict", "--prompt", "go")]:
+    for args in [("--check",), ("predict", "--prompt", "go")]:
         reply = invoke("generate", *args)
         assert reply.exit_code == 3 and "Invalid settings fields: model" in reply.stdout
     schema = Settings.model_json_schema()

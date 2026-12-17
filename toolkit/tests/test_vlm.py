@@ -99,7 +99,6 @@ def test_direct_and_context_chat_share_core_client(backend, read_timeouts, invok
     with patch.object(Context, "vlm", new_callable=PropertyMock, return_value=ctx.vlm) as service:
         result = invoke(
             "vlm",
-            "execute",
             "--messages",
             json.dumps(history),
             "--timeout",
@@ -125,9 +124,9 @@ def test_direct_and_context_chat_share_core_client(backend, read_timeouts, invok
 def test_cli_error_details_and_discovery(backend, invoke, monkeypatch):
     tools = json.loads(invoke("--describe").stdout)["result"]["tools"]
     assert [t["plugin"] for t in tools if t["name"] == "vlm"] == [None]
-    assert invoke("vlm", "execute").exit_code == 2
+    assert invoke("vlm").exit_code == 2
     monkeypatch.delenv("COSMOS_VLM_MODEL")
-    response = invoke("vlm", "execute", "--prompt", "hi", "--model", "reject")
+    response = invoke("vlm", "--prompt", "hi", "--model", "reject")
     assert response.exit_code == 6
     assert json.loads(response.stdout)["error"]["details"] == {
         "status": 400,
@@ -144,7 +143,7 @@ def test_external_tool_can_call_vlm(backend, invoke, disk):
             "(await ctx.vlm.chat(prompt=inputs.text)).answer",
         )
     )
-    result = invoke("echo", "execute", "--text", "hello")
+    result = invoke("echo", "--text", "hello")
     assert result.exit_code == 0 and json.loads(result.stdout)["result"] == {"text": "one"}
     assert backend[0]["messages"] == [
         {"role": "user", "content": [{"type": "text", "text": "hello"}]}
@@ -161,7 +160,7 @@ def test_video_inputs(backend, read_timeouts, invoke, tmp_path, local, profile, 
     settings = ["--backend", profile, "--timeout", "300", "--model", "video-model"]
     if fps is not None:
         settings.extend(["--fps", str(fps)])
-    result = invoke("vlm", "execute", "--video", source, *settings)
+    result = invoke("vlm", "--video", source, *settings)
     assert result.exit_code == 0, result.output
     reply = json.loads(result.stdout)["result"]
     assert reply["requested_fps"] == fps and reply["effective"]["fps"] is None
@@ -178,23 +177,21 @@ def test_video_inputs(backend, read_timeouts, invoke, tmp_path, local, profile, 
 
 
 def test_token_budget_and_seed_reach_the_request(backend, invoke):
-    reply = invoke("vlm", "execute", "--prompt", "caption", "--max-tokens", "4096", "--seed", "0")
+    reply = invoke("vlm", "--prompt", "caption", "--max-tokens", "4096", "--seed", "0")
     assert reply.exit_code == 0, reply.output
     assert backend[0]["max_tokens"] == 4096 and backend[0]["seed"] == 0
-    assert invoke("vlm", "execute", "--prompt", "caption", "--max-tokens", "0").exit_code == 2
+    assert invoke("vlm", "--prompt", "caption", "--max-tokens", "0").exit_code == 2
     assert len(backend) == 1
 
 
 def test_default_profile_rejects_explicit_video_fps_before_sending(backend, invoke):
-    result = invoke("vlm", "execute", "--video", "https://media.example/clip.mp4", "--fps", "4")
+    result = invoke("vlm", "--video", "https://media.example/clip.mp4", "--fps", "4")
     error = json.loads(result.stdout)["error"]
     assert result.exit_code == 2 and error["code"] == "invalid_input"
     assert "--backend vllm" in error["message"] and not backend
     video = {"type": "video_url", "video_url": {"url": "https://media.example/clip.mp4"}}
     history = json.dumps([{"role": "user", "content": [video]}])
-    assert (
-        invoke("vlm", "execute", "--messages", history, "--fps", "4").exit_code == 2 and not backend
-    )
+    assert invoke("vlm", "--messages", history, "--fps", "4").exit_code == 2 and not backend
 
 
 @pytest.mark.parametrize("role", ["user", "assistant"])
@@ -210,9 +207,9 @@ def test_context_media_limits(backend, invoke, tmp_path, monkeypatch, runtime, r
     ]
     video = tmp_path / "clip.mp4"
     video.write_bytes(b"x")
-    assert invoke("vlm", "execute", "--image", str(image), "--video", str(video)).exit_code == 2
+    assert invoke("vlm", "--image", str(image), "--video", str(video)).exit_code == 2
     history = [{"role": role, "content": [{"type": "image_url", "image_url": {"url": data}}]}]
-    args = ["vlm", "execute", "--messages", json.dumps(history), "--video", str(video)]
+    args = ["vlm", "--messages", json.dumps(history), "--video", str(video)]
     video.write_bytes(b"ab")
     assert invoke(*args).exit_code == 0
     encoded = {"type": "video_url", "video_url": {"url": "data:video/mp4;base64,YWI="}}
@@ -220,10 +217,10 @@ def test_context_media_limits(backend, invoke, tmp_path, monkeypatch, runtime, r
     video.write_bytes(b"abc")
     assert invoke(*args).exit_code == 2
     image.write_bytes(b"abcd")
-    result = invoke("vlm", "execute", "--image", str(image))
+    result = invoke("vlm", "--image", str(image))
     assert result.exit_code == 2 and "64 MiB" in result.output
-    assert invoke("vlm", "execute", "--video", "s3://bucket/file.mp4").exit_code == 2
-    assert invoke("vlm", "execute", "--fps", "4", "--prompt", "hello").exit_code == 2
+    assert invoke("vlm", "--video", "s3://bucket/file.mp4").exit_code == 2
+    assert invoke("vlm", "--fps", "4", "--prompt", "hello").exit_code == 2
     assert len(backend) == 1
 
 
@@ -233,7 +230,7 @@ def test_function_call_round_trip(backend, invoke, profile, source):
     clip = Path(__file__).resolve().parents[2] / "assets/demos/mp4/physics_newton_cradle.mp4"
     url = "https://media.example/clip.mp4" if source == "url" else str(clip)
     tools = [{"type": "function", "function": {"name": "inspect", "parameters": {}}}]
-    args = ["vlm", "execute", "--backend", profile, "--tools", json.dumps(tools)]
+    args = ["vlm", "--backend", profile, "--tools", json.dumps(tools)]
     inputs = ["--prompt", "check"]
     content = [{"type": "text", "text": "check"}]
     if source != "text":
@@ -285,7 +282,7 @@ def test_cli_restores_configured_vlm_key(kind, backend, invoke, runtime, monkeyp
     monkeypatch.delenv("COSMOS_VLM_ENDPOINT")
     binding = {"endpoint": "https://unit.test/chat", "api_key": reference}
     runtime.save(Config(settings={"vlm": binding}))
-    reply = invoke("vlm", "execute", "--prompt", "hello")
+    reply = invoke("vlm", "--prompt", "hello")
     assert reply.exit_code == 0, reply.output
     assert backend and json.loads(reply.stdout)["job"]["status"] == "completed"
     assert "test-secret" not in reply.stdout

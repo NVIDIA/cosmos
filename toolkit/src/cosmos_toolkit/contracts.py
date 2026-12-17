@@ -121,7 +121,8 @@ class Tool:
 
     Classes and instances can be registered. Constructors must accept no arguments.
     ``settings_from_config=False`` keeps recovery commands independent of tool settings.
-    Omitted CLI/Python commands resolve to ``default_command`` (normally ``execute``).
+    Single-operation tools run directly. A tool can set ``default_command`` to expose a
+    named command and use it when callers omit a command.
     """
 
     api_version: ClassVar[int] = API_VERSION
@@ -131,7 +132,7 @@ class Tool:
     Settings: ClassVar[type[BaseModel]] = Empty
     Input: ClassVar[type[BaseModel]] = Empty
     Output: ClassVar[type[BaseModel]] = Empty
-    default_command: ClassVar[str] = "execute"
+    default_command: ClassVar[str] = ""
     actions: ClassVar[Mapping[str, Action]] = {}
     resources: ClassVar[Mapping[str, Resource]] = {}
     settings_from_config: ClassVar[bool] = True

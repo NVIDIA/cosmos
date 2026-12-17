@@ -52,5 +52,5 @@ Other tools expose the same `cosmos TOOL guide` interface. An empty index
 means no extra guidance or assets are bundled; use that tool's help and schema
 instead of guessing resource IDs.
 
-Commands may be omitted when a tool has a default `execute` command. Generate
-has no default execution action, so choose one of its named actions explicitly.
+Single-operation tools such as `cosmos vlm` run directly. Choose a named action
+when invoking `cosmos generate`.

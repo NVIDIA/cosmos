@@ -215,7 +215,9 @@ def validate(tool: Any, name: str) -> Tool:
             )
         if reserved & action.Input.model_fields.keys():
             raise ToolkitError("plugin_contract", "Input collides with CLI control fields", 3)
-        if not isinstance(action_name, str) or not re.fullmatch(r"[a-z][a-z0-9-]*", action_name):
+        if (action_name != "" or tool.actions) and (
+            not isinstance(action_name, str) or not re.fullmatch(r"[a-z][a-z0-9-]*", action_name)
+        ):
             raise ToolkitError("plugin_contract", f"Invalid action name {action_name!r}", 3)
         for model in (action.Input, action.Output):
             if not isinstance(model, type) or not issubclass(model, BaseModel):

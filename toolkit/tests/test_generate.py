@@ -249,7 +249,7 @@ def test_generator_rejection_reaches_cli_and_job(invoke, monkeypatch, tmp_path, 
     monkeypatch.setattr(
         httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(reject), **kw)
     )
-    assert invoke("generate", "check").exit_code == 0
+    assert invoke("generate", "--check").exit_code == 0
     result = invoke("generate", "image2video", "--prompt", "test", "--image", str(image))
     assert result.exit_code == 6, result.output
     d = json.loads(result.stdout)
@@ -260,4 +260,4 @@ def test_generator_rejection_reaches_cli_and_job(invoke, monkeypatch, tmp_path, 
     assert len(details["message"]) == 512 and key not in result.stdout
     assert d["job"]["error"]["details"] == details
     key_file.unlink()
-    assert invoke("generate", "check").exit_code == 3
+    assert invoke("generate", "--check").exit_code == 3

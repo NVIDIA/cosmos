@@ -123,7 +123,7 @@ def test_vllm_binds_vlm(invoke, monkeypatch, runtime):
         "max_model_len": 262144,
         "revision": None,
     }
-    assert result["next_action"] == "Run cosmos vlm check"
+    assert result["next_action"] == "Run cosmos vlm --check"
     # Metadata routes only, never inference.
     assert [(m, p) for m, p, _ in seen] == [
         ("GET", "/v1/models"),
@@ -364,7 +364,7 @@ def test_calls_and_checks_use_each_action_binding(invoke, monkeypatch, runtime, 
         ("vllm-omni", "0.31.0", True)
     ]
 
-    reply = invoke("generate", "check")
+    reply = invoke("generate", "--check")
     result = json.loads(reply.output)["result"]
     assert reply.exit_code == 0, reply.output
     assert result["capabilities"] == dict.fromkeys(("text2image", *VIDEO), True)
@@ -649,7 +649,7 @@ def test_endpoint_is_the_only_url_flag(invoke):
     # --endpoint names a server everywhere; there is no --base-url.
     for args in (
         ("configure",),
-        ("vlm", "execute", "--check"),
+        ("vlm", "--check"),
         ("generate", "text2image", "--check"),
     ):
         reply = invoke(*args, "--base-url", "http://h:8000/v1")
