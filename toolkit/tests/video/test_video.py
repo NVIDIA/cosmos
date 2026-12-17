@@ -7,6 +7,7 @@ import subprocess
 import tomllib
 import wave
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import httpx
@@ -344,6 +345,19 @@ def test_check_only_disables_chat_when_vlm_fails(
     assert reply.exit_code == 0, reply.output
     assert len(seen) == 1
     post.assert_not_awaited()
+
+
+def test_context_without_probe_flag_stays_offline(monkeypatch):
+    from cosmos_video import VLM_TOOL, Video
+
+    version = AsyncMock(return_value=SimpleNamespace(label="6.1.1"))
+    monkeypatch.setattr("cosmos_video.version_async", version)
+    check = AsyncMock(return_value={"blockers": []})
+    monkeypatch.setattr(VLM_TOOL, "check", check)
+    ctx = SimpleNamespace(vlm=SimpleNamespace(settings=None))
+    report = asyncio.run(Video().check(ctx, None))
+    check.assert_not_awaited()
+    assert not report["blockers"] and "chat" not in report["capabilities"]
 
 
 def test_chat_forwards_nested_signed_image_but_keeps_it_out_of_jobs(

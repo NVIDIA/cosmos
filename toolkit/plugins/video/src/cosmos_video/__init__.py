@@ -133,12 +133,13 @@ class Video(Tool):
                         "next_action": f"Install {program} 4.4 or later on PATH",
                     }
                 )
-        # A local codec probe has no reason to contact a model server.
         capabilities = {}
         report = {"versions": versions, "capabilities": capabilities, "blockers": blockers}
         if blockers:
             capabilities["chat"] = False
-        elif not getattr(ctx, "probing", False):
+        # Older contexts use this hook for both --check and --probe without
+        # distinguishing them. Contact the VLM only for an explicit check.
+        elif getattr(ctx, "probing", None) is False:
             try:
                 status = await VLM_TOOL.check(ctx, ctx.vlm.settings)
                 failures = status["blockers"]
