@@ -57,10 +57,8 @@ if [[ ! -x $python || ( $mode == image && ! -x $UV_PROJECT_ENVIRONMENT/bin/torch
     synced=true
 fi
 
-if [[ $mode == image ]]; then
-    # Match the native image recipe. Host libraries can shadow the venv's CUDA libraries.
-    export LD_LIBRARY_PATH=
-else
+# Preserve any driver compatibility directories needed by the host.
+if [[ $mode != image ]]; then
     # TorchCodec may need the SONAME aliases for PyAV's hashed FFmpeg libraries.
     links="$UV_PROJECT_ENVIRONMENT/torchcodec_ffmpeg_links"
     lib_dir=

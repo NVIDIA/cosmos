@@ -107,7 +107,7 @@ the understanding tower).
   shell; only the NIM runs as a non-root user (uid 1000), so only its mount needs the
   preflight of Variant 7.
 - **NIM (Variant 7, `nvcr.io/nim/nvidia/cosmos3:2.2.0`)**: the detailed pages are in the Framework NIM cookbook
-  ([`cookbooks/cosmos3/nim/`](https://github.com/NVIDIA/cosmos-framework/tree/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cookbooks/cosmos3/nim)); what this skill adds to them — launch detached without `--rm` (as the cookbook does) and save
+  ([`cookbooks/cosmos3/nim/`](https://github.com/NVIDIA/cosmos-framework/tree/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cookbooks/cosmos3/nim)); what this skill adds to them — launch detached without `--rm` (as the cookbook does) and save
   `docker logs` to `<OUT>/cosmos3_generator_nim/container.log` before `docker rm` (a stopped container still holds the name); the
   uid-1000 cache preflight above (the first 1.0.0 launches failed with `ManifestDownloadError … Permission denied (os error 13)`
   when the daemon created the mount root-owned); selectors `NIM_MODEL_VARIANT` / `NIM_PRECISION` / `NIM_PERF_PROFILE` checked by the
@@ -117,8 +117,9 @@ the understanding tower).
   tag and `list-model-profiles` command are no longer documented (the binary still ships). The compact-JSON `prompt` /
   `negative_prompt` (8,151 / 14,674 chars, under the 20,000 limit) were accepted with HTTP 200 on the 1.0.0 image (sent as `image`
   then). This measurement predates the 2.2.0 release.
-- **`LD_LIBRARY_PATH=` (empty)** is prefixed to every `torchrun` run cell of the
-  cosmos_framework notebook (`CUDA_VISIBLE_DEVICES="$CUDA_VISIBLE_DEVICES" LD_LIBRARY_PATH= "$COSMOS3_UV_ENV/bin/torchrun" ...`).
+- **Driver compatibility.** Keep any required CUDA compatibility directories on
+  `LD_LIBRARY_PATH`. If container libraries shadow the Framework environment,
+  remove only the conflicting entries and repeat the GPU check before generation.
 - **Benign diffusers load warnings** (measured in the eval smoke runs 2026-10-21 with
   git-main diffusers 0.42.0.dev0; not a notebook fact): `from_pretrained(..., torch_dtype=...)`
   prints a `torch_dtype is deprecated` FutureWarning (keyword kept as the README/notebook

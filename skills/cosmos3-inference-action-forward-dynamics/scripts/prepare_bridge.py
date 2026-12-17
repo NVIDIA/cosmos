@@ -3,8 +3,8 @@
 
 """Prepare a Bridge LeRobot window or a matched video and prepared action array."""
 
-# Example pair https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/inputs/omni/action_forward_dynamics_robot.json
-# Loader https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/cosmos_framework/data/generator/action/datasets/bridge_orig_lerobot_dataset.py#L56-L154
+# Example pair https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/inputs/omni/action_forward_dynamics_robot.json
+# Loader https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/cosmos_framework/data/generator/action/datasets/bridge_orig_lerobot_dataset.py#L56-L154
 
 import argparse
 import json

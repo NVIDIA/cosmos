@@ -21,7 +21,7 @@ First, clone [`cosmos-framework`](https://github.com/NVIDIA/cosmos-framework):
 ```bash
 git clone https://github.com/NVIDIA/cosmos-framework.git
 cd cosmos-framework
-git checkout 301a6246d3fe9399a5caa7671017ef3ee5d3cc94  # cosmos-framework revision this skill was validated with
+git checkout de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84  # cosmos-framework revision this skill was validated with
 ```
 
 Build the Docker image:
@@ -36,13 +36,13 @@ docker build \
 Set your Hugging Face token and launch the container, which installs the dependencies:
 
 ```bash
-# Set your Hugging Face token (https://huggingface.co/settings/tokens):
-export HF_TOKEN=<your_hf_token>
+: "${HF_TOKEN:?provide HF_TOKEN through the environment before launching the policy server}"
+export HF_TOKEN
 
 docker run \
   -it \
   -e HF_HOME=/workspace/.cache/huggingface \
-  -e HF_TOKEN=$HF_TOKEN \
+  -e HF_TOKEN \
   --net host \
   --rm \
   --runtime nvidia \

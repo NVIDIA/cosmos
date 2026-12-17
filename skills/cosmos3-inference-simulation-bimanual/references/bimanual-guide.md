@@ -1,12 +1,12 @@
 # Cosmos3-Nano-Sim-Bimanual
 
-> **Skill note (not in the source):** this file is the cookbook guide `bimanual.md` (retired into this skill from `.agents/skills/cookbooks/cosmos3/simulation/bimanual/bimanual.md`, cosmos-framework `main` 45fecab) copied verbatim. Edits are limited to three kinds: link targets that pointed at files this migration moved were re-pointed; path anchors in code blocks that the move invalidated were replaced; and location text that named the retired cookbook folder now names this skill's folder. Each code or location change is marked in place with a skill note. The changes are recorded in `docs/cookbook_to_skill_migration.md`.
+> **Skill note (not in the source):** this file is the cookbook guide `bimanual.md` (retired into this skill from `.agents/skills/cookbooks/cosmos3/simulation/bimanual/bimanual.md`, cosmos-framework `main` 45fecab) adapted for the pinned Framework checkout and validation of the selected input manifest.
 
 Generate an open-loop video rollout from an initial RGB observation, a task
 description, and a time-aligned bimanual action trajectory. The model predicts
 the visual result of supplied actions; it does not choose robot actions.
 
-Use the current Cosmos Framework `main` branch with the default revision of
+Use the Framework revision selected by `framework-env.sh` with the default revision of
 [`nvidia/Cosmos3-Nano-Sim-Bimanual`](https://huggingface.co/nvidia/Cosmos3-Nano-Sim-Bimanual).
 The released checkpoint uses schema 5, normalized unified 59D actions,
 plain-text prompts, per-row action domains, and a fixed four-step SDE schedule.
@@ -100,12 +100,16 @@ Path(sys.argv[2]).write_text(json.dumps(matches[0]) + "\n")
 PY
 ```
 
-Choose the input manifest and a new output directory:
+Choose the input manifest and a new output directory. In a custom sidecar,
+set [`domain_names`](input-contract.md#inference-action-sidecar) to a string
+or a one-element list for a single domain, or supply one name per action row.
+Validate the selected manifest before loading weights.
 
 ```bash
 INPUT_MANIFEST="${INPUT_MANIFEST:-$HF_EXAMPLE_DIR/agibot_example.jsonl}"
 OUTPUT_DIR="${OUTPUT_DIR:-$PWD/outputs/sim_bimanual_unifiedv1}"
 
+python tools/check_bimanual_mixed_inputs.py --checkpoint-path "$CHECKPOINT_DIR" --input "$INPUT_MANIFEST" || exit 1
 torchrun --standalone --nproc-per-node=1 \
   -m cosmos_framework.scripts.inference \
   -i "$INPUT_MANIFEST" \
@@ -169,13 +173,13 @@ are not fixed model limits.
 ## Adapt the model
 
 To train on another supported data source, follow the
-[Bimanual post-training Skill](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cosmos3-post-train-simulation-bimanual/SKILL.md).
+[Bimanual post-training Skill](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-post-train-simulation-bimanual/SKILL.md).
 Framework expects a completed local training bundle containing its manifest,
 samples, local resources, and tokenizer files.
 
 ## Related
 
-- [Bimanual inference guide](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/docs/inference_bimanual.md)
-- [Bimanual data preflight](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/docs/bimanual_data_preflight.md)
+- [Bimanual inference guide](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/docs/inference_bimanual.md)
+- [Bimanual data preflight](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/docs/bimanual_data_preflight.md)
 - [Hugging Face model and examples](https://huggingface.co/nvidia/Cosmos3-Nano-Sim-Bimanual)
 - [vLLM-Omni](https://github.com/vllm-project/vllm-omni)

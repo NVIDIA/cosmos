@@ -4,7 +4,7 @@
 """Prepare one UMI LeRobot window for cosmos action forward-dynamics."""
 
 # Cookbook example using create_record_from_dataset in ../references/cosmos-framework.md#9-umi-forward-dynamics
-# UMI loader https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/cosmos_framework/data/generator/action/datasets/umi_lerobot_dataset.py#L45-L177
+# UMI loader https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/cosmos_framework/data/generator/action/datasets/umi_lerobot_dataset.py#L45-L177
 
 import argparse
 from pathlib import Path

@@ -13,9 +13,9 @@ Inverse dynamics is the reverse of forward dynamics: given a video, it predicts 
 
 See `run_fd_with_cosmos_framework.ipynb` for the forward-dynamics counterpart (image + trajectory -> video).
 
-Tested path from the audit:
+Framework environment for this walkthrough
 
-- Framework checkout: `packages/cosmos3`
+- Framework checkout: `$COSMOS_FRAMEWORK_ROOT` (a separate, pinned checkout)
 - Install command: `uv sync --all-extras --group=cu130-train`
 - Backend: Cosmos Framework / `cosmos_framework.scripts.inference`
 - Models: `Cosmos3-Nano` (default), `Cosmos3-Edge`, and `Cosmos3-Super`
@@ -36,11 +36,7 @@ Before running the notebook:
 uvx hf@latest auth login
 ```
 
-or set:
-
-```bash
-export HF_TOKEN=<your_token>
-```
+Alternatively, supply `HF_TOKEN` through your environment before starting the notebook.
 
 4. Use a disk/cache location with enough free space. Nano downloads and CUDA dependencies can use tens of GiB.
 
