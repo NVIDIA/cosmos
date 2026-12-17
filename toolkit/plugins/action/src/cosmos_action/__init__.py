@@ -217,14 +217,30 @@ class ActionTool(Tool):
             image = Path(tmp) / "start.png"
             Image.new("RGB", (256, 256), "gray").save(image)
             layout = DOMAINS["umi"].layout
+            # Distinct steps catch a constant or reordered echo, even on a static scene.
+            rows = [[0.0] * layout.action_dim for _ in range(layout.steps)]
+            rows[0][0], rows[-1][0] = 0.125, -0.125
             inputs = ForwardInput(
                 image=str(image),
                 domain="umi",
-                actions=[[0.0] * layout.action_dim for _ in range(layout.steps)],
+                actions=rows,
                 seed=0,
                 num_inference_steps=1,
                 output=Path(tmp) / "probe.mp4",
             )
             async with asyncio.timeout(self.default_timeout):
                 result = await predict(ProbeContext(ctx.runtime), inputs, server)
-            return {"bytes": result.bytes, "reported_actions": result.reported_actions is not None}
+            if result.reported_actions is None:
+                return {
+                    "bytes": result.bytes,
+                    "reported_actions": False,
+                    "warnings": [
+                        *result.warnings,
+                        "No valid action report. Could not verify the submitted values.",
+                    ],
+                }
+            if result.reported_actions != result.submitted_actions:
+                raise ToolkitError(
+                    "backend_error", "The server reported different actions for the probe", 6
+                )
+            return {"bytes": result.bytes, "reported_actions": True, "warnings": result.warnings}

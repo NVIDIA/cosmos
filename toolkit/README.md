@@ -213,13 +213,17 @@ cosmos action --check
 Before submitting images or actions, confirm the `endpoint` and `model` in the check
 result. The check makes no inference request. Running `cosmos action --probe` or
 `cosmos setup` submits one small test prediction with a synthetic image, then removes
-the temporary files. The probe creates no local job record.
+the temporary files. The probe creates no local job record. If the server reports
+different actions, the probe fails. If it omits the report or the report is malformed,
+the probe warns that it could not verify the submitted values. In that case,
+`ready: true` only confirms that the endpoint returned a video.
 
 Read `capabilities.layouts` or the `x-domain-layouts` field on `actions` in the input
 schema for the column order, units, normalization and default frame rate. UMI uses
-the next observation's gripper width. Bridge uses the current action's gripper command. Supply a JSON file or pass
-the array in the `actions` field of `--json`. Each row represents one step and must
-contain only finite numbers. The plugin checks the shape and values before submission.
+the next observation's gripper width. Bridge uses the current action's gripper command.
+Supply a JSON file or pass the array in the `actions` field of `--json`. Each row represents
+one step and must contain only finite numbers. The plugin checks the shape and values
+before submission.
 
 The bundled UMI mouse example has two chunks of 16 steps with 10 values per step.
 This command runs the first chunk with its matching starting image.

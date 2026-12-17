@@ -766,15 +766,33 @@ def test_trtllm_refused_before_submission(monkeypatch):
 
 def test_setup_probes_without_job_record(server, monkeypatch, tmp_path):
     monkeypatch.setenv("HOME", str(tmp_path))
+    server.videos = [VIDEO]  # Echo the actions actually submitted by the probe.
     setup = run("setup", "--no-install", "--host", "codex")["result"]
     assert setup["ready"], setup["tools"]
     tools = {t["tool"]: t for t in setup["tools"]}
     assert tools["action"]["probe"]["bytes"] == len(VIDEO)
+    assert tools["action"]["probe"]["reported_actions"] is True
     if WITH_VIDEO:
         assert tools["video"]["ready"]
     assert sum(r.method == "POST" for r in server) == 1
     assert not (tmp_path / "home/jobs.sqlite3").exists()
     assert not list(tmp_path.rglob("*.mp4"))
+
+
+def test_probe_refuses_incorrect_echo(server, tmp_path):
+    server.action_report = {"action": {"data": [[0.0] * 10 for _ in range(16)]}}
+    state = run("action", "--probe", code=3)["result"]
+    assert not state["ready"]
+    assert "different actions" in state["blockers"][0]["message"]
+    assert sum(r.method == "POST" for r in server) == 1
+    assert not (tmp_path / "home/jobs.sqlite3").exists()
+
+
+def test_probe_distinguishes_missing_report_from_verified_actions(server):
+    server.action_report = {}
+    state = run("action", "--probe")["result"]
+    assert state["ready"] and state["probe"]["reported_actions"] is False
+    assert any("Could not verify" in message for message in state["probe"]["warnings"])
 
 
 def test_broken_video_tools_allow_single_prediction(tmp_path, monkeypatch, server):
