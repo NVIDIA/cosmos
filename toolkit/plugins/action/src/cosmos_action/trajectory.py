@@ -17,6 +17,7 @@ Domain = Literal[
     "fractal",
     "robomind-franka",
     "robomind-franka-dual",
+    "camera_pose",
 ]
 View = Literal["ego_view", "wrist_view", "third_person_view", "concat_view"]
 Number = Annotated[float, Field(strict=True, allow_inf_nan=False)]
@@ -45,34 +46,42 @@ class ActionLayout(NamedTuple):
             raise ValueError(f"Expected a finite number at actions[{row}][{column}]") from exc
 
 
+POSE = ("pos_x", "pos_y", "pos_z", *(f"rot_{i}" for i in range(6)))
+ARM = (*POSE, "gripper")
+
+
+def named(prefix, columns):
+    return tuple(f"{prefix}_{name}" for name in columns)
+
+
 class DomainConfig(NamedTuple):
     layout: ActionLayout
     default_fps: int
     image_size: int
 
-    gripper: str
-    stats: str
+    gripper: str = ""
+    stats: str = ""
     views: tuple[View, ...] = ("ego_view", "wrist_view")
-    arms: tuple[str, ...] = ()
+    columns: tuple[str, ...] = ARM
+    translation: str = "End-effector delta in the previous pose frame, in metres"
+    normalization: str = ""
     top_view: str = ""
 
     def describe(self) -> dict:
         """Document units before normalization and the order of the prepared values."""
 
-        columns = ["pos_x", "pos_y", "pos_z", *[f"rot_{i}" for i in range(6)], "gripper"]
-        if self.arms:
-            columns = [f"{arm}_{column}" for arm in self.arms for column in columns]
         return {
             **self.layout._asdict(),
             "default_fps": self.default_fps,
             "image_size": self.image_size,
             "default_view": self.views[0],
             "views": list(self.views),
-            "columns": columns,
-            "translation": "End-effector delta in the previous pose frame, in metres",
+            "columns": list(self.columns),
+            "translation": self.translation,
             "rotation": "Relative rotation, first two matrix columns in order (unitless rot6d)",
-            "gripper": self.gripper,
-            "normalization": (
+            **({"gripper": self.gripper} if self.gripper else {}),
+            "normalization": self.normalization
+            or (
                 f"Use {self.stats} once per column. Quantiles q01 and q99 map linearly to "
                 "-1 and 1 without clipping. Submit unitless normalized values."
             ),
@@ -134,8 +143,18 @@ DOMAINS: dict[Domain, DomainConfig] = {
         gripper="One minus the current joint command at index 7 (left) or 15 (right), unitless",
         stats="robomind_franka_dual_stats.json",
         views=("concat_view",),
-        arms=("left", "right"),
+        columns=named("left", ARM) + named("right", ARM),
         top_view="dual-arm Franka robot from the front",
+    ),
+    # The camera recipe in references/diffusers.md uses 60 relative poses.
+    "camera_pose": DomainConfig(
+        ActionLayout(steps=60, action_dim=9),
+        default_fps=30,
+        image_size=480,
+        views=("ego_view",),
+        columns=POSE,
+        translation="Camera delta in the previous OpenCV camera frame, in metres",
+        normalization="Use the prepared backward_framewise camera poses unchanged.",
     ),
 }
 

@@ -246,9 +246,11 @@ cosmos action forward-dynamics --domain umi --image "$assets/images/umi.png" \
 | Fractal | `fractal` | 3 Hz | `ego_view` | 480 |
 | RoboMIND Franka | `robomind-franka` | 10 Hz | `concat_view` | 480 |
 | RoboMIND dual Franka | `robomind-franka-dual` | 10 Hz | `concat_view` | 480 |
+| Camera poses | `camera_pose` | 30 Hz | `ego_view` | 480 |
 
-Each chunk has 16 steps. Dual Franka uses the base model's 20 values per step
-(left arm, then right arm). Each other domain uses 10. For both Franka domains,
+Camera chunks contain 60 relative poses with 9 values each. All other chunks
+have 16 steps. Dual Franka uses the base model's 20 values per step
+(left arm, then right arm). Single-arm robots use 10. For both Franka domains,
 pass a single composite image with the main camera above the left and right views.
 
 Use the [forward dynamics recipe](../skills/cosmos3-inference-action-forward-dynamics/SKILL.md)
@@ -271,7 +273,7 @@ video separately to judge whether the predicted motion completes the task.
 ### Longer action sequences
 
 By default the command accepts exactly one chunk. Pass `--chain` only when you want
-one model request per 16 steps, rounded up. Install the optional `video` plugin
+one model request per chunk, rounded up. Install the optional `video` plugin
 with frame I/O v1 and system FFmpeg 4.4+ with PNG and MPEG-4 support.
 Check `capabilities.chain` before use. The plugin tests the codecs again at the
 requested rate before submitting the first request. Single predictions work

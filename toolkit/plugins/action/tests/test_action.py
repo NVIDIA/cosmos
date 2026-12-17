@@ -94,6 +94,8 @@ def test_plugin_discovery_and_schema():
     assert fields["domain"]["enum"] == list(DOMAINS)
     layouts = fields["actions"]["x-domain-layouts"]
     assert set(layouts) == set(DOMAINS)
+    for layout in layouts.values():
+        assert len(set(layout["columns"])) == len(layout["columns"]) == layout["action_dim"]
     for domain, rate in [
         ("umi", 20),
         ("bridge_orig_lerobot", 5),
@@ -254,6 +256,24 @@ def server(monkeypatch, tmp_path):
     monkeypatch.setattr(async_video, "sleep", fast)
     monkeypatch.setenv("COSMOS_GENERATE_API_KEY", "fixture-secret")
     return calls
+
+
+def test_camera_pose_horizon_and_columns(tmp_path, server):
+    layout = DOMAINS["camera_pose"].describe()
+    assert "gripper" not in layout and "OpenCV" in layout["translation"]
+    rows = [[i / 100, 0, 0, 1, 0, 0, 0, 1, 0] for i in range(60)]
+    for bad in [rows[:-1], rows + rows[:1], [row + [0] for row in rows]]:
+        (tmp_path / "a.json").write_text(json.dumps(bad))
+        predict(domain="camera_pose", code=2)
+    assert not server
+    (tmp_path / "a.json").write_text(json.dumps(rows))
+    server.action_report = {"action": {"data": rows}, "num_frames": 61}
+    result = predict("--prompt", "Zoom in", domain="camera_pose")["result"]
+    fields = form_fields(server[0])
+    assert (fields["num_frames"], fields["fps"]) == (b"61", b"30")
+    params = json.loads(fields["extra_params"])
+    assert params["domain_name"] == "camera_pose" and params["action_chunk_size"] == 60
+    assert params["action"] == result["reported_actions"] == rows
 
 
 def test_check_does_not_submit(server):

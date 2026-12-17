@@ -63,7 +63,9 @@ def check_inference_steps(num_inference_steps):
         raise ValueError("Provide a positive diffusion step count")
 
 
-def write_inputs(output, image, actions, provenance, *, domain, view, fps, prompt, seed, num_inference_steps):
+def write_inputs(
+    output, image, actions, provenance, *, domain, view, fps, prompt, seed, num_inference_steps, chunk_steps=STEPS
+):
     if not prompt.strip():
         raise ValueError("Provide a task description")
     output = output.absolute()
@@ -79,7 +81,7 @@ def write_inputs(output, image, actions, provenance, *, domain, view, fps, promp
         "actions": str(output / "actions.json"),
         "output": str(output / "vision.mp4"),
     }
-    if len(actions) > STEPS:
+    if len(actions) > chunk_steps:
         request["chain"] = True
     output.mkdir(parents=True, exist_ok=False)
     image.save(request["image"])

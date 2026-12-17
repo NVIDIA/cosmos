@@ -42,11 +42,11 @@ export COSMOS_ROOT="$COSMOS_FRAMEWORK_ROOT/.agents/skills"
 The small sample media live under `$COSMOS_ACTION_SKILL/assets/`. The larger datasets live under
 `$COSMOS_ROOT/cookbooks/cosmos3/generator/action/assets/` and need Git LFS. Set the variant’s output and venv paths to a writable workspace when using a read-only installation.
 
-## Run robot forward dynamics with the Action plugin
+## Run forward dynamics with the Action plugin
 
 Use this path when Generate already points to a vLLM-Omni server that supports forward dynamics.
-Run `cosmos action --check` and confirm the endpoint, model, readiness and the 16-step layout for your domain.
-Each action contains 10 values for one arm or 20 for the dual-arm Franka.
+Run `cosmos action --check` and confirm the endpoint, model, readiness and the layout for your domain.
+The camera example uses 60 steps. Robot manipulation examples use 16 per chunk.
 See the [toolkit instructions](../../toolkit/README.md) for plugin installation and server configuration.
 Keep the toolkit environment active for `cosmos`. Use the Framework Python from Variant 1 for
 preparation. It needs PyAV and Pillow for the MP4 example and LeRobot for raw episodes.
@@ -57,6 +57,21 @@ prep_python="$COSMOS_FRAMEWORK_ROOT/.venv/bin/python"
 ```
 
 Choose one input below, then follow [Submit and verify](#submit-and-verify).
+
+### Camera trajectory
+
+Use the [camera example](references/diffusers.md) with its matched starting image and caption.
+The 60 rows describe relative motion in the previous OpenCV camera frame (translation in metres,
+then six rotation values). Keep the supplied poses unchanged. One request returns 61 frames at 30 Hz.
+The helper resizes the 720 × 540 lighthouse image to 640 × 480 without cropping the field of view.
+Compare landmark positions across the video to judge the camera motion.
+
+```bash
+run="$(mktemp -d)/camera"
+"$prep_python" scripts/prepare_example.py camera_pose "$COSMOS_ACTION_SKILL/assets/images/lighthouse_720.png" \
+  "$COSMOS_ACTION_SKILL/assets/actions/camera_action.json" "$run" \
+  --prompt "$(cat "$COSMOS_ACTION_SKILL/assets/prompts/lighthouse.txt")"
+```
 
 ### Bridge video with prepared actions
 

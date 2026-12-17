@@ -21,6 +21,7 @@ sys.path.insert(0, str(SKILLS / "cosmos3-inference-action-forward-dynamics" / "s
 import auto_helpers  # noqa: E402
 import forward_inputs  # noqa: E402
 import prepare_bridge  # noqa: E402
+import prepare_example  # noqa: E402
 import prepare_robot  # noqa: E402
 import prepare_umi  # noqa: E402
 from verify_av import verify_av  # noqa: E402
@@ -150,6 +151,35 @@ class UmiTest(unittest.TestCase):
                 self.assertEqual(image.tobytes(), frame.to_image().tobytes())
             with self.assertRaisesRegex(ValueError, "17 observations"):
                 prepare_umi.prepare(self.root, run / "short", start=401)
+
+
+class PreparedTest(unittest.TestCase):
+    assets = SKILLS / "cosmos3-inference-action" / "assets"
+
+    @unittest.skipUnless(importlib.util.find_spec("PIL"), "Requires Pillow")
+    def test_lighthouse_is_one_camera_request(self):
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder) / "run"
+            image = self.assets / "images/lighthouse_720.png"
+            actions = self.assets / "actions/camera_action.json"
+            prepare_example.prepare("camera_pose", image, actions, output, "Approach the lighthouse")
+            request = json.loads((output / "request.json").read_text())
+            self.assertEqual((request["domain"], request["view"], request["fps"]), ("camera_pose", "ego_view", 30))
+            self.assertFalse(request.get("chain"))
+            self.assertEqual(json.loads((output / "actions.json").read_text()), json.loads(actions.read_text()))
+            with Image.open(output / "observation.png") as frame:
+                self.assertEqual(frame.size, (640, 480))
+            self.assertEqual(
+                json.loads((output / "provenance.json").read_text())["sources"]["image"]["sha256"],
+                prepare_robot.digest(image),
+            )
+
+    def test_bad_prepared_rows(self):
+        for rows in ([], [[1] * 9] * 59, [[0] * 10] * 60, [[False] * 9] * 60, [[float("nan")] * 9] * 60):
+            with self.subTest(rows=len(rows)), self.assertRaises(ValueError):
+                prepare_example.validate_rows(rows, 60, 9)
 
 
 class RobotTest(unittest.TestCase):
