@@ -207,7 +207,7 @@
     },
     "cosmos_auto/wm/graphics_utils.py": {
       "source_sha256": "ec4f827f9ac22541b0f91b92b62061f9c5121f0395b69aa6114927f0b80a8074",
-      "sha256": "ec4f827f9ac22541b0f91b92b62061f9c5121f0395b69aa6114927f0b80a8074"
+      "sha256": "1aa825343c47f81c0134a2681bc7711b029c9b23b8341bb25be0e735f9f1ca8b"
     },
     "cosmos_auto/wm/laneline_utils.py": {
       "source_sha256": "4612270b0c8f44f1f2581826c323e569aee95127af8070c22616d6584d7d5b24",
@@ -243,7 +243,7 @@
     },
     "cosmos_auto/wm/shader_utils.py": {
       "source_sha256": "1ec0639c6c3c4da4ee0b1c636bccb87a7e327d29619fd79756c0ac96b82e703c",
-      "sha256": "1ec0639c6c3c4da4ee0b1c636bccb87a7e327d29619fd79756c0ac96b82e703c"
+      "sha256": "ec2615fe23646c71f2c33f1dc1fe99e89c57415cc1ebc66e9eb19f58babf71c3"
     },
     "cosmos_auto/wm/wds_utils.py": {
       "source_sha256": "5a6c8db9e259cfa67dd9b2364ee1c2b7afaf09705925b3f818e84004c7a43bbc",
@@ -502,7 +502,8 @@
     "Standalone documentation paths and portability validation",
     "Framework backsync documentation uses the full repository checkout and standalone pytest boundary",
     "Markdown table formatting follows the containing repository checks",
-    "Pinhole bounding-box edges use native calibration with per-frame GPU buffer cleanup and regression tests"
+    "Pinhole bounding-box edges use native calibration with per-frame GPU buffer cleanup and regression tests",
+    "Pinhole world-space triangles are clipped at a camera-space near plane instead of projecting mirrored"
   ],
   "incremental_sources": [
     {
