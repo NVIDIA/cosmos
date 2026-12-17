@@ -17,6 +17,49 @@ def read_timeouts():
     return []
 
 
+def test_coordinate_help_without_configuration_or_side_effects(invoke, runtime, monkeypatch):
+    def unexpected_request(*args, **kwargs):
+        pytest.fail("Help must not create an HTTP client")
+
+    monkeypatch.setattr(httpx, "AsyncClient", unexpected_request)
+    root = invoke("--help")
+    assert root.exit_code == 0 and "vlm" in root.output
+    result = invoke("vlm", "--help")
+    assert result.exit_code == 0, result.output
+    help_text = " ".join(result.output.split())
+    for hint in (
+        "normalized 0-1000",
+        "origin is top-left",
+        "x increases rightward and y downward",
+        "bbox_2d: [x1, y1, x2, y2]",
+        "point_2d: [x, y]",
+        "x_px = x / 1000 * width",
+        "y_px = y / 1000 * height",
+        "Example prompt: Return the red object's bounding box",
+        "localization accuracy must be checked against the image",
+        "https://github.com/NVIDIA/cosmos/blob/main/skills/cosmos3-inference-reasoning/"
+        "references/prompt-guide.md#2d-grounding-and-pointing-coordinate-conventions",
+    ):
+        assert hint in help_text
+    assert "bbox_2d" not in root.output
+    assert not runtime.home.exists()
+
+
+def test_spatial_prompt_is_sent_unchanged(backend, invoke):
+    prompt = "Return the red object's bbox_2d and point_2d in normalized 0-1000 coordinates."
+    result = invoke("vlm", "--image", "https://unit.test/shapes.png", "--prompt", prompt)
+    assert result.exit_code == 0, result.output
+    assert backend[0]["messages"] == [
+        {
+            "role": "user",
+            "content": [
+                {"type": "image_url", "image_url": {"url": "https://unit.test/shapes.png"}},
+                {"type": "text", "text": prompt},
+            ],
+        }
+    ]
+
+
 @pytest.fixture
 def backend(monkeypatch, read_timeouts):
     monkeypatch.delenv("COSMOS_VLM_BACKEND", raising=False)
