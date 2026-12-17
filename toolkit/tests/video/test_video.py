@@ -4,6 +4,7 @@ import asyncio
 import base64
 import json
 import subprocess
+import tomllib
 import wave
 from pathlib import Path
 from unittest.mock import AsyncMock
@@ -11,9 +12,30 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 from click.testing import CliRunner
+from packaging.requirements import Requirement
 
-from cosmos_toolkit import ToolkitError
+from cosmos_toolkit import ToolkitError, discovery
 from cosmos_toolkit.cli import cli
+
+
+def test_video_requires_toolkit_with_signed_url_protection():
+    root = Path(__file__).resolve().parents[2] / "plugins/video"
+    project = tomllib.loads((root / "pyproject.toml").read_text())["project"]
+    deps = (Requirement(item) for item in project["dependencies"])
+    toolkit = next(dep for dep in deps if dep.name == "cosmos-toolkit")
+    manifest = discovery.read_manifest(root / "src/cosmos_video/cosmos-plugin.toml")
+    assert "0.1.0" not in toolkit.specifier
+    assert "0.1.1" in toolkit.specifier
+    assert toolkit.specifier == manifest.requires_toolkit
+
+
+def test_video_rejects_old_toolkit_before_chat(monkeypatch, invoke):
+    monkeypatch.setattr(discovery, "__version__", "0.1.0")
+    reply = invoke("video", "chat", "--video", "input.mp4", "--fps", "4", "--prompt", "What moves?")
+    assert reply.exit_code == 3, reply.output
+    error = json.loads(reply.stdout)["error"]
+    assert error["code"] == "incompatible"
+    assert ">=0.1.1" in error["message"]
 
 
 async def frames(path, fps):

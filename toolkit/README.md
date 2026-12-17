@@ -336,6 +336,9 @@ The `--image` and `--video` flags reject `file://` and `s3://` with exit 2.
 
 ## Optional video plugin
 
+Video requires `cosmos-toolkit>=0.1.1,<0.2` to keep signed media URLs out of job reports
+and history. Upgrade the toolkit before installing Video if you have 0.1.0.
+
 For local frame sampling, install system FFmpeg 4.4+ (both `ffmpeg` and `ffprobe` on `PATH`), then run
 `cosmos plugin install --name video` and `cosmos video chat --video clip.mp4 --fps 4 --prompt "What moves?"`.
 For `video chat`, `--fps` controls how often the plugin samples frames locally.
