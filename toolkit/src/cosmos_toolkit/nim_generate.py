@@ -7,7 +7,7 @@ import re
 
 from .contracts import ToolkitError
 from .generate_http import check_status, endpoint_headers, openai_url
-from .outputs import source_file
+from .outputs import source_file, too_large
 
 # Cosmos3 NIM's published resolution keys map to these exact output dimensions.
 # --size takes the same tiers and keys on the OpenAI-compatible backends too.
@@ -53,7 +53,7 @@ def video_resolution(size):
 async def media_ref(ctx, source, kind, output, *, reference=False, limit=None):
     if reference and ctx.media.scheme(source) == "https":
         return source
-    path = await source_file(ctx, source, kind)
+    path = await source_file(ctx, source, kind, limit)
     if output and output.expanduser().resolve() == path.resolve():
         raise ToolkitError("invalid_input", "Input and output must be different files", 2)
     path, mime = ctx.media.local_file(str(path), kind)
@@ -63,7 +63,7 @@ async def media_ref(ctx, source, kind, output, *, reference=False, limit=None):
     except OSError as exc:
         raise ToolkitError("invalid_input", f"Could not read the input {kind}", 2) from exc
     if limit is not None and len(data) > limit:
-        raise ToolkitError("invalid_input", f"Input {kind} exceeds the NIM media limit", 2)
+        raise too_large(kind, limit)
     return f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"
 
 

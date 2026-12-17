@@ -127,6 +127,10 @@ For edge or blur, the model derives the control from the source. For WSM, add `-
 Set `COSMOS_GENERATE_VIDEO_URL_MODE=reference` to pass HTTPS source URLs to vLLM-Omni via `video_reference`.
 Use `--video-url-mode upload` (default) for client-only URLs. Local files and WSM control clips always upload.
 The video actions upload a source image or video as `input_reference`.
+An HTTP(S) source is first downloaded into the job's media folder, without the endpoint's API key.
+A download that cannot connect, times out or breaks off fails with code `media_unreachable`
+(exit 4) and names the media host, so it is not mistaken for an unreachable endpoint. An HTTP
+error, a wrong content type or a bad redirect is an `invalid_input` (exit 2) that says which.
 TensorRT-LLM 1.4.0rc4 logs that field as deprecated in favor of `image_reference` and `video_reference`, though it still used an uploaded `image2video` image.
 
 To edit a local or HTTPS image, configure an editing model and its full
@@ -181,8 +185,9 @@ cosmos generate predict --backend nim --endpoint http://localhost:8000/v1/infer 
 
 Video sizes accept the deployed Cosmos3 resolution keys or their exact pixel dimensions.
 For transfer, select the matching tier with `--resolution` (256, 480 or 720). Sources upload as
-data URLs by default. `--video-url-mode reference` passes an HTTPS source video to NIM when
-the deployment allows URL inputs. Unreported settings remain null in `effective`.
+data URLs by default, up to 15 MB for an image and 75 MB for a video; a download from a URL
+stops as soon as it passes that size. `--video-url-mode reference` passes an HTTPS source video
+to NIM when the deployment allows URL inputs. Unreported settings remain null in `effective`.
 
 [Cosmos3 Generator API](https://docs.nvidia.com/nim/cosmos/latest/api-reference.html)
 

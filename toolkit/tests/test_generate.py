@@ -261,3 +261,19 @@ def test_generator_rejection_reaches_cli_and_job(invoke, monkeypatch, tmp_path, 
     assert d["job"]["error"]["details"] == details
     key_file.unlink()
     assert invoke("generate", "--check").exit_code == 3
+
+
+@pytest.mark.parametrize("action", ["image2video", "image-edit"])
+def test_unreachable_media_url_is_not_the_endpoint(invoke, monkeypatch, action):
+    def serve(request):
+        assert request.url.host == "media.example", "the endpoint must not be called"
+        raise httpx.ConnectError("refused", request=request)
+
+    mock_video_endpoint(monkeypatch, serve)
+    if action == "image-edit":
+        monkeypatch.setenv("COSMOS_GENERATE_ENDPOINT", "https://model.example/v1/images/edits")
+    reply = invoke("generate", action, "--image", "https://media.example/a.png", "--prompt", "move")
+    assert reply.exit_code == 4, reply.output
+    error = json.loads(reply.stdout)["error"]
+    assert error["code"] == "media_unreachable"
+    assert error["message"] == "Downloading the image from media.example failed"

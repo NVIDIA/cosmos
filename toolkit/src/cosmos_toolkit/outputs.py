@@ -63,8 +63,40 @@ async def _mp4_upload(chunks, declared):
         yield chunk
 
 
-async def source_file(ctx: Context, source: str, kind: str) -> Path:
-    """Open local media in place and place downloaded inputs in the current job directory."""
+def too_large(kind: str, limit: int) -> ToolkitError:
+    return ToolkitError("invalid_input", f"Input {kind} exceeds {limit:,} bytes", 2)
+
+
+async def _bounded(chunks, limit, kind):
+    received = 0
+    async for chunk in chunks:
+        received += len(chunk)
+        if received > limit:
+            raise too_large(kind, limit)
+        yield chunk
+
+
+def _download_error(exc: httpx.RequestError, kind: str) -> ToolkitError:
+    """Blame the media URL, not the model endpoint, for a failed input download."""
+    try:
+        host = exc.request.url.host
+    except RuntimeError:
+        host = "its host"
+    if isinstance(exc, httpx.TooManyRedirects):
+        return ToolkitError("invalid_input", f"The {kind} URL redirects too many times", 2)
+    if isinstance(exc, httpx.UnsupportedProtocol):
+        return ToolkitError("invalid_input", f"The {kind} URL redirects off HTTP(S)", 2)
+    if isinstance(exc, httpx.DecodingError):
+        return ToolkitError("invalid_input", f"The {kind} from {host} could not be decoded", 2)
+    failure = "timed out" if isinstance(exc, httpx.TimeoutException) else "failed"
+    return ToolkitError("media_unreachable", f"Downloading the {kind} from {host} {failure}", 4)
+
+
+async def source_file(ctx: Context, source: str, kind: str, limit: int | None = None) -> Path:
+    """Open local media in place and place downloaded inputs in the current job directory.
+
+    A download stops once it passes `limit` bytes, when one is given.
+    """
     protocol = ctx.media.scheme(source)
     if not protocol:
         path, _ = ctx.media.local_file(source, kind)
@@ -79,10 +111,23 @@ async def source_file(ctx: Context, source: str, kind: str) -> Path:
                 chunks = response.aiter_bytes(chunk_size=65536)
                 if kind == "video" and mime in {"", "application/octet-stream", "video/mp4"}:
                     mime, chunks = "video/mp4", _mp4_upload(chunks, declared=mime == "video/mp4")
-                if response.status_code != 200 or not mime.startswith(kind + "/"):
+                if response.status_code != 200:
                     raise ToolkitError(
-                        "invalid_input", f"Could not retrieve the requested {kind}", 2
+                        "invalid_input",
+                        f"Could not retrieve the requested {kind} (HTTP {response.status_code})",
+                        2,
                     )
+                if not mime.startswith(kind + "/"):
+                    raise ToolkitError(
+                        "invalid_input",
+                        f"Could not retrieve the requested {kind} (got {mime or 'no type'})",
+                        2,
+                    )
+                if limit is not None:
+                    length = response.headers.get("content-length", "")
+                    if length.isdigit() and int(length) > limit:
+                        raise too_large(kind, limit)
+                    chunks = _bounded(chunks, limit, kind)
                 name = f"input-{uuid4().hex}{mimetypes.guess_extension(mime) or ''}"
                 saved = await save_media(
                     ctx, chunks, name=name, mime=mime, model=None, request_id=None
@@ -90,3 +135,5 @@ async def source_file(ctx: Context, source: str, kind: str) -> Path:
                 return Path(saved.path)
     except httpx.InvalidURL as exc:
         raise ToolkitError("invalid_input", "Invalid media reference", 2) from exc
+    except httpx.RequestError as exc:
+        raise _download_error(exc, kind) from exc
