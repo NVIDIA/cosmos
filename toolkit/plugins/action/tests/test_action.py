@@ -868,3 +868,43 @@ def test_skill_saves_failed_job_id_on_retry(server, monkeypatch, tmp_path):
     )
     assert result.returncode == 6
     assert (tmp_path / "job_id").read_text().strip() == first["job"]["job_id"]
+
+
+def test_signed_image_and_generate_urls_are_private(tmp_path, server, monkeypatch):
+    endpoint = ENDPOINT + "?token=private-gateway"
+    image = "https://image.test/input.png?sig=private-image&expires=9"
+    monkeypatch.delenv("COSMOS_GENERATE_ENDPOINT")
+    home = tmp_path / "home"
+    home.mkdir(exist_ok=True)
+    config = {"settings": {"generate": {"endpoint": endpoint}}}
+    (home / "config.yaml").write_text(json.dumps(config))
+    inputs = {"domain": "umi", "image": image, "actions": "a.json"}
+
+    def submit(code=0):
+        return run(
+            "action",
+            "forward-dynamics",
+            "--idempotency-key",
+            "signed",
+            "--json",
+            json.dumps(inputs),
+            code=code,
+        )
+
+    server.videos.append(VIDEO)
+    reply = submit()
+    job_id = reply["job"]["job_id"]
+    assert reply["job"]["status"] == "completed"
+    assert submit()["job"]["job_id"] == job_id
+    inputs["image"] += "&changed=1"
+    assert submit(code=2)["error"]["code"] == "invalid_input"
+    assert str(server[0].url) == image
+    assert [str(r.url) for r in server if r.method == "POST"] == [
+        ENDPOINT + "/videos?token=private-gateway"
+    ]
+    for report in (reply, run("jobs", "list"), run("jobs", "get", job_id)):
+        assert "private-image" not in json.dumps(report)
+        assert "private-gateway" not in json.dumps(report)
+    for file in home.glob("jobs.sqlite3*"):
+        assert b"private-image" not in file.read_bytes()
+        assert b"private-gateway" not in file.read_bytes()
