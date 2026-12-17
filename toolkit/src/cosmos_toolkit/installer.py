@@ -22,7 +22,8 @@ from .discovery import read_manifest
 
 def run(arguments: list[str], *, cwd: Path | None = None, timeout: int = 300) -> str:
     env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
-    env.update(GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")
+    # Every command keeps Git LFS files as pointers: a checkout by URL has no remote for git-lfs.
+    env.update(GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never", GIT_LFS_SKIP_SMUDGE="1")
     try:
         result = subprocess.run(
             arguments,
