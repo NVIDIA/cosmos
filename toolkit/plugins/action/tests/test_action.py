@@ -158,8 +158,15 @@ def test_incompatible_camera_rejected_before_submission(server, domain, view):
     assert not server
 
 
-def test_bad_file_and_domain(tmp_path):
-    assert predict(domain="unknown", code=2)["error"]["code"] == "invalid_input"
+@pytest.mark.parametrize("args", [(), ("--domain", "unknown")])
+def test_invalid_domain_without_prompt(args):
+    reply = run(
+        "action", "forward-dynamics", "--image", "start.png", "--actions", "a.json", *args, code=2
+    )
+    assert reply["error"]["code"] == "invalid_input" and "job" not in reply
+
+
+def test_bad_actions_file(tmp_path):
     assert predict("--output", "a.json", code=2)["error"]["code"] == "invalid_input"
     path = tmp_path / "a.json"
     assert json.loads(path.read_text()) == TRAJECTORY

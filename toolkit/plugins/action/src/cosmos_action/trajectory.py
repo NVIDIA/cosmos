@@ -204,6 +204,13 @@ def layouts():
     return {name: config.describe() for name, config in DOMAINS.items()}
 
 
+def _default_prompt(data: dict) -> str:
+    # Pydantic 2.11 calls default factories even when an earlier field failed validation.
+    if "domain" not in data:
+        raise ToolkitError("invalid_input", "Choose a supported domain", 2)
+    return DOMAINS[data["domain"]].default_prompt
+
+
 class ForwardInput(Empty):
     domain: Domain = Field(description="Action domain for the prepared sequence")
     image: str = Field(min_length=1, description="Starting image, local path or HTTP(S) URL")
@@ -223,7 +230,7 @@ class ForwardInput(Empty):
         json_schema_extra={"x-domain-layouts": layouts()},
     )
     prompt: str = Field(
-        default_factory=lambda data: DOMAINS[data["domain"]].default_prompt,
+        default_factory=_default_prompt,
         min_length=1,
         description="Task description. Defaults to a generic description for the selected domain",
     )
