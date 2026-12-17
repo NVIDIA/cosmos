@@ -5,10 +5,10 @@ from pathlib import Path
 from pydantic import Field, PositiveInt
 
 from cosmos_toolkit import Action, Empty, Tool, ToolkitError, __version__
-from cosmos_toolkit.vlm import ChatInput, ChatOutput, Effective, user_media
+from cosmos_toolkit.vlm import VLM_TOOL, ChatInput, ChatOutput, Effective, user_media
 
 from . import frame_io, processing
-from .processing import ChunkOutput
+from .processing import ChunkOutput, ClipOutput
 from .sampling import sample_frames_async, version_async
 
 
@@ -83,18 +83,12 @@ class ChunkInput(Source):
     output_dir: Path
 
 
-class ClipOutput(Empty):
-    path: Path
-
-
 async def inspect_video(ctx, inputs, settings):
     return await processing.probe_async(inputs.video)
 
 
 async def clip_video(ctx, inputs, settings):
-    return ClipOutput(
-        path=await processing.clip(inputs.video, inputs.start, inputs.end, inputs.output)
-    )
+    return await processing.clip(inputs.video, inputs.start, inputs.end, inputs.output)
 
 
 async def chunk_video(ctx, inputs, settings):
@@ -139,16 +133,23 @@ class Video(Tool):
                         "next_action": f"Install {program} 4.4 or later on PATH",
                     }
                 )
-        capabilities = {"chat": not blockers}
-        try:
-            _ = ctx.vlm.settings
-        except ToolkitError as exc:
-            capabilities.update(
-                chat=False,
-                chat_reason={
+        # A local codec probe has no reason to contact a model server.
+        capabilities = {}
+        report = {"versions": versions, "capabilities": capabilities, "blockers": blockers}
+        if blockers:
+            capabilities["chat"] = False
+        elif not getattr(ctx, "probing", False):
+            try:
+                status = await VLM_TOOL.check(ctx, ctx.vlm.settings)
+                failures = status["blockers"]
+                capabilities["chat"] = not failures
+                if failures:
+                    capabilities["chat_reason"] = failures[0]
+            except ToolkitError as exc:
+                capabilities["chat"] = False
+                capabilities["chat_reason"] = {
                     "code": exc.code,
                     "message": str(exc),
                     "next_action": "Configure the VLM endpoint and model for video chat",
-                },
-            )
-        return {"versions": versions, "capabilities": capabilities, "blockers": blockers}
+                }
+        return report

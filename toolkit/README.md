@@ -347,10 +347,11 @@ Seconds are relative to the first video frame and have six decimal places. The r
 values in `effective.sent_frame_indices` and `effective.sent_timestamps`.
 
 `cosmos video --probe` encodes and inspects a one-frame MPEG-4 clip without a model call.
-`cosmos video --check` checks the installed FFmpeg tools. With both executables available,
-local actions are ready even if the VLM is unconfigured. Before using `video chat`, check
-`capabilities.chat`. If VLM settings are invalid, `capabilities.chat_reason` gives the error
-`code`, `message` and `next_action`.
+`cosmos video --check` checks FFmpeg and ffprobe, then queries the configured VLM's
+model list. Local actions remain available if the VLM is missing, unreachable or
+rejects the key. Before using `video chat`, check `capabilities.chat`. For a model
+or configuration failure, `capabilities.chat_reason` gives the error `code`, `message`
+and `next_action`. The offline `--probe` skips the VLM check.
 
 The same optional plugin provides local operations without a model endpoint:
 
@@ -361,19 +362,22 @@ cosmos video chunk --video input.mp4 --seconds 2 --output-dir parts
 ```
 
 `inspect` reports the first video stream's codec, encoded dimensions, counterclockwise display
-rotation in degrees, average FPS and duration in seconds. At 90° or 270° the displayed width
-and height are swapped. `clip` writes only the MPEG-4 video track, from the start time up to,
-but excluding, the end time. Times are measured in seconds from the first video frame.
+rotation in degrees, average FPS and duration in seconds (null if the video stream has no
+reported duration). At 90° or 270° the displayed width and height are swapped.
+
+`clip` writes only the MPEG-4 video track, from the start time up to, but excluding,
+the end time. Times are measured in seconds from the first video frame.
 Choose a new output filename. An existing output returns `invalid_input` (exit 2).
-On filesystems without hard links, `clip` checks the name again before an atomic rename.
-Another writer creating that name between the check and the rename can have its file replaced.
-Output files use the caller’s umask.
+Both `clip` and `chunk` require hard links to publish files without replacing an
+existing destination. Output files use the caller’s umask. A clip reports `path`,
+`mime` (`video/mp4`) and `bytes`, even if the name has no extension.
 
 `chunk` returns ordered `paths` and matching `start_timestamps` in seconds from the first
-source video frame. Each MP4 contains a single MPEG-4 video track. An interval with no
-frames produces no part. The last partial chunk is included. Choose a new or empty
-directory on a filesystem that supports hard links. Before publishing any files, the
-plugin checks the part count and each decoded frame count against the source. It runs up to
+source video frame. Its `files` list gives `path`, `mime` and `bytes` in the same order.
+Each MP4 contains a single MPEG-4 video track. An interval with no frames produces
+no part. The last partial chunk is included. Choose a new or empty directory. Before
+publishing any files, the plugin checks the part count and each decoded frame count
+against the source. It runs up to
 eight single-threaded frame-count probes concurrently, limited by the CPU count. A mismatch
 returns `invalid_input` (exit 2). An existing empty directory keeps its permissions and ownership.
 

@@ -76,6 +76,8 @@ async def _encode(folder, fps, target):
         "2",
         "-pix_fmt",
         "yuv420p",
+        "-f",
+        "mp4",
         target,
     )
 

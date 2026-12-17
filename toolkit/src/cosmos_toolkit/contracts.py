@@ -39,6 +39,8 @@ class Empty(BaseModel):
 class Context:
     runtime: Runtime
     execution: Execution | None = None
+    # True during the readiness check preceding a probe and during the probe itself.
+    probing: bool = False
 
     @property
     def job_id(self) -> str | None:

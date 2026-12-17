@@ -3,7 +3,6 @@
 """Local video operations backed by the system FFmpeg installation."""
 
 import asyncio
-import errno
 import json
 import math
 import os
@@ -12,6 +11,7 @@ from contextlib import contextmanager, suppress
 from fractions import Fraction
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Literal
 
 from pydantic import Field
 
@@ -29,18 +29,35 @@ class VideoInfo(Empty):
     duration: float | None
 
 
+class ClipOutput(Empty):
+    path: Path
+    mime: Literal["video/mp4"] = "video/mp4"
+    bytes: int
+
+
 class ChunkOutput(Empty):
     paths: list[Path]
+    files: list[ClipOutput] = Field(description="MP4 metadata in the same order as paths")
     start_timestamps: list[float] = Field(
         description="Seconds from the first source video frame to each part, in the order of paths"
     )
 
 
+def _local_path(value: str | Path) -> Path:
+    try:
+        return Path(value).expanduser().absolute()
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise ToolkitError("invalid_input", "Invalid local video path", 2) from exc
+
+
 def _source(source: str | Path) -> Path:
-    path = Path(source).expanduser().resolve()
-    if not path.is_file():
-        raise ToolkitError("invalid_input", "Expected a local video file", 2)
-    return path
+    try:
+        path = _local_path(source).resolve()
+        if path.is_file():
+            return path
+    except (OSError, RuntimeError, ValueError):
+        pass
+    raise ToolkitError("invalid_input", "Expected a local video file", 2)
 
 
 def _probe_args(source):
@@ -49,7 +66,7 @@ def _probe_args(source):
         "-select_streams",
         "V:0",
         "-show_entries",
-        "stream=codec_name,width,height,avg_frame_rate,duration,nb_read_frames:stream_side_data_list:format=duration",
+        "stream=codec_name,width,height,avg_frame_rate,duration,nb_read_frames:stream_side_data_list",
         "-of",
         "json",
         str(_source(source)),
@@ -92,7 +109,7 @@ def _metadata(output, *, empty_message="Input has no video stream"):
         raise ToolkitError("invalid_input", empty_message, 2)
     video = data["streams"][0]
     rate = video.get("avg_frame_rate", "0/0")
-    duration = video.get("duration") or data.get("format", {}).get("duration")
+    duration = video.get("duration")
     rotation = next(
         (side["rotation"] for side in video.get("side_data_list", []) if "rotation" in side), 0
     )
@@ -170,12 +187,12 @@ def _microseconds(time: Fraction) -> int:
     return time.numerator * 1_000_000 // time.denominator
 
 
-async def clip(source: str | Path, start: float, end: float, output: str | Path) -> Path:
+async def clip(source: str | Path, start: float, end: float, output: str | Path) -> ClipOutput:
     """Write the half-open time range [start, end) in seconds as an MP4."""
     path = _source(source)
     if not (math.isfinite(start) and math.isfinite(end) and 0 <= start < end):
         raise ToolkitError("invalid_input", "Expected finite times with 0 <= start < end", 2)
-    dest = Path(output).expanduser().absolute()
+    dest = _local_path(output)
     if dest == path or dest.is_dir():
         raise ToolkitError("invalid_input", "Choose an output file different from the input", 2)
     exists_message = f"Choose a new output file: found {dest.name!r}"
@@ -204,26 +221,25 @@ async def clip(source: str | Path, start: float, end: float, output: str | Path)
                     await capture(*_probe_args(staged)),
                     empty_message="No video frames in the requested range",
                 )
+            result = ClipOutput(path=dest, bytes=staged.stat().st_size)
             try:
                 os.link(staged, dest)
             except FileExistsError as exc:
                 raise ToolkitError("invalid_input", exists_message, 2) from exc
-            except OSError as exc:
-                if exc.errno not in {errno.EPERM, errno.ENOSYS, errno.ENOTSUP, errno.EOPNOTSUPP}:
-                    raise
-                if os.path.lexists(dest):
-                    raise ToolkitError("invalid_input", exists_message, 2) from exc
-                os.replace(staged, dest)
     except OSError as exc:
-        raise ToolkitError("output_write", "Could not write the video clip", 1) from exc
-    return dest
+        raise ToolkitError(
+            "output_write", "Could not write the clip. Check hard link support and free space", 1
+        ) from exc
+    return result
 
 
 # Bound each pair of FFmpeg option strings even for long videos with very short chunks.
 _CUTS_PER_BATCH = 2048
 
 
-async def _encode_chunks(path: Path, seconds: float, staging: Path) -> ChunkOutput:
+async def _encode_chunks(
+    path: Path, seconds: float, staging: Path
+) -> tuple[list[Path], list[float]]:
     pts, tick, container_start = await _timeline(path)
     times = [p * tick - container_start for p in pts]
     period = Fraction(str(seconds))
@@ -270,7 +286,7 @@ async def _encode_chunks(path: Path, seconds: float, staging: Path) -> ChunkOutp
         await _encode(path, seek, options, staging / "chunk-%08d.mp4")
     files = [staging / f"chunk-{i:08d}.mp4" for i in range(len(starts))]
     await _verify_chunks(staging, files, starts, len(times))
-    return ChunkOutput(paths=files, start_timestamps=[float(times[i] - origin) for i in starts])
+    return files, [float(times[i] - origin) for i in starts]
 
 
 async def _verify_chunks(staging: Path, files: list[Path], starts: list[int], frames: int) -> None:
@@ -326,9 +342,8 @@ async def chunk(source: str | Path, seconds: float, output_dir: str | Path) -> C
     path = _source(source)
     if not math.isfinite(seconds) or seconds < 0.000001:
         raise ToolkitError("invalid_input", "Chunk duration must be at least one microsecond", 2)
-    dest = Path(output_dir).expanduser().absolute()
+    dest = _local_path(output_dir)
     created = False
-    published = []
     try:
         try:
             dest.mkdir(parents=True)
@@ -355,15 +370,27 @@ async def chunk(source: str | Path, seconds: float, output_dir: str | Path) -> C
                 raise ToolkitError(
                     "output_write", "Could not create a hard link in the chunk output directory", 1
                 ) from exc
-            chunks = await _encode_chunks(path, seconds, stage)
-            for file in chunks.paths:
-                output = dest / file.name
-                os.link(file, output)
-                published.append(output)
-        return ChunkOutput(paths=published, start_timestamps=chunks.start_timestamps)
+            staged, starts = await _encode_chunks(path, seconds, stage)
+            paths = [dest / file.name for file in staged]
+            files = [
+                ClipOutput(path=target, bytes=file.stat().st_size)
+                for file, target in zip(staged, paths, strict=True)
+            ]
+            result = ChunkOutput(paths=paths, files=files, start_timestamps=starts)
+            published = []
+            try:
+                for file, target in zip(staged, paths, strict=True):
+                    os.link(file, target)
+                    published.append((file, target))
+            except BaseException:
+                # Keep staged links alive until rollback. Never follow a replacement symlink.
+                for file, target in published:
+                    with suppress(OSError):
+                        if os.path.samestat(file.stat(), target.lstat()):
+                            target.unlink()
+                raise
+        return result
     except BaseException as exc:
-        for output in published:
-            output.unlink(missing_ok=True)
         if created:
             with suppress(OSError):
                 dest.rmdir()

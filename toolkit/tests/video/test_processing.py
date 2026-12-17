@@ -70,7 +70,7 @@ def test_local_actions_keep_frame_order_and_partial_chunk(invoke, tmp_path):
     result = invoke(
         "video", "clip", "--video", VIDEO, "--start", ".09", "--end", ".6", "--output", dest
     )
-    assert result == {"path": str(dest)}
+    assert result == {"path": str(dest), "mime": "video/mp4", "bytes": dest.stat().st_size}
     assert decoded_colors(dest) == "G"
     clipped = invoke("video", "inspect", "--video", dest)
     assert (clipped["width"], clipped["height"], clipped["rotation"]) == (64, 96, 0)
@@ -83,6 +83,9 @@ def test_local_actions_keep_frame_order_and_partial_chunk(invoke, tmp_path):
     files = [folder / "chunk-00000000.mp4", folder / "chunk-00000001.mp4"]
     assert result["paths"] == list(map(str, files))
     assert result["start_timestamps"] == [0.0, 0.6]
+    assert result["files"] == [
+        {"path": str(file), "mime": "video/mp4", "bytes": file.stat().st_size} for file in files
+    ]
     assert [decoded_colors(path) for path in files] == ["RG", "B"]
     assert (folder.stat().st_ino, folder.stat().st_mode) == (before.st_ino, before.st_mode)
     sample = folder / "file-created-with-current-umask"
@@ -258,6 +261,7 @@ def test_clip_uses_first_video_frame_and_accepts_literal_paths(
         "video", "clip", "--video", "null", "--start", start, "--end", end, "--output", "1"
     )
     assert result["path"] == str(tmp_path / "1")
+    assert result["mime"] == "video/mp4" and result["bytes"] == Path(result["path"]).stat().st_size
     assert video_only_frame_count(result["path"]) == count
 
 
@@ -270,21 +274,31 @@ def test_batched_cuts_match_single_pass(tmp_path, monkeypatch, processing):
 
 
 @pytest.mark.usefixtures("system_ffmpeg")
-def test_failed_publication_preserves_an_existing_directory(processing, tmp_path, monkeypatch):
+@pytest.mark.parametrize("replacement", [False, True])
+def test_failed_publication_preserves_an_existing_directory(
+    processing, tmp_path, monkeypatch, replacement
+):
     folder = tmp_path / "parts"
     folder.mkdir()
     actual_link = os.link
+    first = folder / "chunk-00000000.mp4"
+    second = folder / "chunk-00000001.mp4"
 
     def conflict_on_second_part(source, dest):
-        if dest.name == "chunk-00000001.mp4":
+        if dest == second:
+            if replacement:
+                first.unlink()
+                first.write_bytes(b"replacement")
             dest.write_bytes(b"another writer")
         actual_link(source, dest)
 
     monkeypatch.setattr(os, "link", conflict_on_second_part)
     with pytest.raises(ToolkitError, match="Could not publish"):
         asyncio.run(processing.chunk(VIDEO, 0.4, folder))
-    assert [p.name for p in folder.iterdir()] == ["chunk-00000001.mp4"]
-    assert next(folder.iterdir()).read_bytes() == b"another writer"
+    assert set(folder.iterdir()) == ({first, second} if replacement else {second})
+    if replacement:
+        assert first.read_bytes() == b"replacement"
+    assert second.read_bytes() == b"another writer"
 
 
 def test_invalid_inputs_leave_no_output(tmp_path, processing, system_ffmpeg):
@@ -360,9 +374,9 @@ def test_clip_without_hard_links(processing, tmp_path, monkeypatch, system_ffmpe
 
     monkeypatch.setattr(os, "link", unsupported)
     dest = tmp_path / "clip.mp4"
-    assert asyncio.run(processing.clip(VIDEO, 0.09, 0.6, dest)) == dest
-    assert decoded_colors(dest) == "G"
-    assert list(tmp_path.iterdir()) == [dest]
+    with pytest.raises(ToolkitError, match="hard link") as error:
+        asyncio.run(processing.clip(VIDEO, 0.09, 0.6, dest))
+    assert error.value.code == "output_write" and not list(tmp_path.iterdir())
 
 
 @pytest.mark.parametrize("link_error", [errno.EOPNOTSUPP, errno.ENOSPC])
@@ -378,9 +392,7 @@ def test_clip_keeps_concurrent_output_on_link_error(
     monkeypatch.setattr(os, "link", fail_link)
     with pytest.raises(ToolkitError) as error:
         asyncio.run(processing.clip(VIDEO, 0, 0.6, dest))
-    assert error.value.code == (
-        "invalid_input" if link_error == errno.EOPNOTSUPP else "output_write"
-    )
+    assert error.value.code == "output_write"
     assert dest.read_bytes() == b"another writer"
     assert list(tmp_path.iterdir()) == [dest]
 
@@ -478,11 +490,13 @@ def test_frame_io_probe_and_join(system_ffmpeg, invoke, tmp_path):
         last = await seq.append(VIDEO, expected=3, start=0, stop=2)
         assert last.read_bytes().startswith(b"\x89PNG")
         await seq.append(VIDEO, expected=3, start=1, stop=3)
-        target = tmp_path / "joined.mp4"
-        await seq.encode(target)
-        info = await io.inspect(target)
-        assert (info.frames, info.fps) == (4, 5)
-        assert decoded_colors(target) == "RGGB"
+        for name in ("joined.mkv", "joined"):
+            target = tmp_path / name
+            await seq.encode(target)
+            assert target.read_bytes()[4:8] == b"ftyp"
+            info = await io.inspect(target)
+            assert (info.frames, info.fps) == (4, 5)
+            assert decoded_colors(target) == "RGGB"
 
     asyncio.run(join())
 
@@ -498,3 +512,33 @@ def test_frame_io_checks_codecs_even_with_valid_version(tmp_path, monkeypatch):
         asyncio.run(Video.frame_io.check_chain(5))
     with pytest.raises(ToolkitError, match="ffprobe"):
         asyncio.run(Video.frame_io.check_inspection())
+
+
+def test_inspect_never_uses_longer_audio_duration(processing):
+    video = {"codec_name": "mpeg4", "width": 96, "height": 64}
+    report = {"streams": [video], "format": {"duration": "10.0"}}
+    assert processing._metadata(json.dumps(report)).duration is None
+    video["duration"] = "3.0"
+    assert processing._metadata(json.dumps(report)).duration == 3
+
+
+def test_missing_home_is_an_input_error():
+    result = CliRunner().invoke(
+        cli, ["video", "inspect", "--video", "~cosmos-user-does-not-exist/clip.mp4"]
+    )
+    assert result.exit_code == 2
+    assert json.loads(result.stdout)["error"]["code"] == "invalid_input"
+
+
+def test_clip_never_replaces_last_moment_writer(processing, tmp_path, monkeypatch, system_ffmpeg):
+    dest = tmp_path / "clip.mp4"
+    link = os.link
+
+    def publish(source, target):
+        dest.write_bytes(b"first writer")
+        link(source, target)
+
+    monkeypatch.setattr(os, "link", publish)
+    with pytest.raises(ToolkitError, match="new output file"):
+        asyncio.run(processing.clip(VIDEO, 0.09, 0.6, dest))
+    assert dest.read_bytes() == b"first writer"

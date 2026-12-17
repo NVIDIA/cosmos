@@ -31,7 +31,7 @@ def _step(runtime: Runtime, tool: Tool, code: str) -> str:
 
 
 async def _functions(
-    runtime: Runtime,
+    ctx: Context,
     tool: Tool,
     overrides: dict[str, Any],
     own: dict[str, Any],
@@ -42,6 +42,7 @@ async def _functions(
     An action with neither settings of its own nor an endpoint set for the whole tool is not
     configured and is left out. Any other whose settings do not resolve is a blocker.
     """
+    runtime = ctx.runtime
     commands = tool.commands()
     variable = f"COSMOS_{tool.name}_ENDPOINT".upper().replace("-", "_")
     groups: list[tuple[BaseModel, list[str]]] = []
@@ -68,7 +69,7 @@ async def _functions(
     functions: dict[str, Any] = {}
     for settings, members in groups:
         with contextlib.redirect_stdout(sys.stderr):
-            details = await tool.check(Context(runtime), settings)
+            details = await tool.check(ctx, settings)
         blockers = details.pop("blockers", [])
         result["blockers"] += [b for b in blockers if b not in result["blockers"]]
         known = details.pop("capabilities", {})
@@ -100,12 +101,13 @@ async def check(
         "capabilities": {},
         "blockers": [],
     }
+    ctx = Context(runtime, probing=probe)
     try:
         own = runtime.action_settings(tool) if tool.settings_from_config else {}
         if action or not own:
             settings = runtime.settings(tool, overrides or {}, action or "")
             with contextlib.redirect_stdout(sys.stderr):
-                details = await tool.check(Context(runtime), settings)
+                details = await tool.check(ctx, settings)
             result.update(details)
             unable = action and result["capabilities"].get(action) is False
             if result["blockers"]:  # as for each function: a blocked binding runs no action
@@ -122,7 +124,7 @@ async def check(
                     }
                 )
         else:
-            settings = await _functions(runtime, tool, overrides or {}, own, result)
+            settings = await _functions(ctx, tool, overrides or {}, own, result)
         if not action and not result["blockers"]:
             # Not ready when no action can run, as each action's own check would say.
             names = [name for name in tool.commands() if name]
@@ -142,7 +144,7 @@ async def check(
                 )
         if probe and not result["blockers"]:
             with contextlib.redirect_stdout(sys.stderr):
-                result["probe"] = await tool.probe(Context(runtime), settings)
+                result["probe"] = await tool.probe(ctx, settings)
         result["ready"] = not result["blockers"]
     except (Exception, SystemExit) as exc:
         code = exc.code if isinstance(exc, ToolkitError) else "readiness"

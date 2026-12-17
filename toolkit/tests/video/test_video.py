@@ -86,7 +86,7 @@ def test_chat_decodes_mpeg_ts(video_chat, tmp_path, system_ffmpeg, filename):
 def video_chat(monkeypatch, tmp_path):
     monkeypatch.setenv("COSMOS_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("COSMOS_VLM_MODEL", "test")
-    monkeypatch.setenv("COSMOS_VLM_ENDPOINT", "https://example.test/chat")
+    monkeypatch.setenv("COSMOS_VLM_ENDPOINT", "https://example.test/v1/chat/completions")
     response = httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
     post = AsyncMock(return_value=response)
     monkeypatch.setattr(httpx.AsyncClient, "post", post)
@@ -198,8 +198,12 @@ def test_video_check_probes_both_programs_without_creating_job(video_chat, monke
         exe = tmp_path / name
         exe.write_text(f"#!/bin/sh\necho '{name} version 5.1.2'\n")
         exe.chmod(0o755)
+    models = httpx.Response(200, json={"data": [{"id": "test"}]})
+    get = AsyncMock(return_value=models)
+    monkeypatch.setattr(httpx.AsyncClient, "get", get)
     result = invoke("--check")
     report = json.loads(result.stdout)["result"]
+    get.assert_awaited_once()
     assert (
         report["ready"] and report["versions"]["ffmpeg"] == report["versions"]["ffprobe"] == "5.1.2"
     )
@@ -289,3 +293,54 @@ def test_tool_check_without_vlm_keeps_local_actions_ready(invoke, monkeypatch, t
         "message": "Invalid settings fields: endpoint, model",
         "next_action": "Configure the VLM endpoint and model for video chat",
     }
+
+
+@pytest.mark.parametrize(
+    "status,reason", [(None, "unreachable"), (401, "auth"), (200, "configuration")]
+)
+def test_check_only_disables_chat_when_vlm_fails(
+    video_chat, system_ffmpeg, monkeypatch, status, reason
+):
+    _, post = video_chat
+    seen = []
+
+    async def models(client, url, **kwargs):
+        seen.append(str(url))
+        if status is None:
+            raise httpx.ConnectError("offline")
+        return httpx.Response(status, json={"data": [{"id": "another-model"}]})
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", models)
+    reply = CliRunner().invoke(cli, ["video", "--check"])
+    assert reply.exit_code == 0, reply.output
+    report = json.loads(reply.stdout)["result"]
+    assert report["ready"] and report["blockers"] == []
+    assert report["capabilities"]["chat"] is False
+    assert report["capabilities"]["chat_reason"]["code"] == reason
+    assert len(seen) == 1 and seen[0].endswith("/v1/models")
+    reply = CliRunner().invoke(cli, ["video", "--probe"])
+    assert reply.exit_code == 0, reply.output
+    assert len(seen) == 1
+    post.assert_not_awaited()
+
+
+def test_chat_forwards_nested_signed_image_but_keeps_it_out_of_jobs(
+    video_chat, system_ffmpeg, tmp_path
+):
+    invoke, post = video_chat
+    clip = Path(__file__).with_name("rotated-vfr.mp4")
+    image = "https://media.test/frame.jpg?sig=private-photo&expires=9"
+    content = [
+        {"type": "video_url", "video_url": {"url": str(clip)}},
+        {"type": "image_url", "image_url": {"url": image}},
+    ]
+    reply = invoke("--messages", json.dumps([{"role": "user", "content": content}]), "--fps", "4")
+    assert reply.exit_code == 0, reply.output
+    assert post.await_args.kwargs["json"]["messages"][0]["content"][-1] == content[-1]
+    assert "private-photo" not in reply.output
+    job_id = json.loads(reply.stdout)["job"]["job_id"]
+    for args in (["jobs", "list"], ["jobs", "get", job_id]):
+        report = CliRunner().invoke(cli, args)
+        assert report.exit_code == 0 and "private-photo" not in report.output
+    for file in (tmp_path / "home").glob("jobs.sqlite3*"):
+        assert b"private-photo" not in file.read_bytes()
