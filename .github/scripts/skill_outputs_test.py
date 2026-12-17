@@ -22,6 +22,7 @@ import auto_helpers  # noqa: E402
 import forward_inputs  # noqa: E402
 import prepare_bridge  # noqa: E402
 import prepare_umi  # noqa: E402
+import prepare_robot  # noqa: E402
 from verify_av import verify_av  # noqa: E402
 
 
@@ -96,6 +97,7 @@ class UmiTest(unittest.TestCase):
             (prepare_bridge, "bridge_orig_lerobot", "ego_view", 5, 12),
         ):
             dataset.domain_name, dataset.viewpoint = domain, view
+            dataset.fps, dataset._info = fps, {}
             dataset._rows = [
                 {"episode_index": 0, "task_index": 0, "frame_index": i, "timestamp": i / fps} for i in range(first + 17)
             ]
@@ -148,6 +150,77 @@ class UmiTest(unittest.TestCase):
                 self.assertEqual(image.tobytes(), frame.to_image().tobytes())
             with self.assertRaisesRegex(ValueError, "17 observations"):
                 prepare_umi.prepare(self.root, run / "short", start=401)
+
+
+class RobotTest(unittest.TestCase):
+    assets = SKILLS / "cosmos3-inference-action" / "assets"
+    fractal = assets / "fractal_lerobot_example"
+
+    @staticmethod
+    def rows(n, fps):
+        return [
+            {"episode_index": 0, "task_index": 0, "frame_index": i, "timestamp": i / fps, "pose": i**2}
+            for i in range(n)
+        ]
+
+    def test_ur_resamples_observations_before_pose_deltas(self):
+        info = {
+            "robot_type": "ur_1rgb",
+            "fps": 30,
+            "features": {"observation.images.camera_top": {"dtype": "video", "info": {"video.fps": 30}}},
+        }
+        plan = prepare_robot.alignment_for(self.assets, "robomind-ur", info)
+        rows = self.rows(51, 30)
+        aligned, timing = prepare_robot.aligned_window(rows, 2, 16, 30, plan)
+        indices = list(range(2, 51, 3))
+        self.assertEqual(timing["state_frame_indices"], indices)
+        self.assertEqual(timing["video_frame_indices"], indices)
+        self.assertEqual([r["pose"] for r in aligned], [i**2 for i in indices])
+        self.assertEqual([r["timestamp"] for r in aligned], [i / 30 for i in indices])
+        # A bad row between two selected samples still makes the interval invalid.
+        rows[3]["episode_index"] = 1
+        with self.assertRaisesRegex(ValueError, "boundary"):
+            prepare_robot.aligned_window(rows, 2, 16, 30, plan)
+        info["fps"] = 25
+        with self.assertRaisesRegex(ValueError, "rates differ"):
+            prepare_robot.alignment_for(self.assets, "robomind-ur", info)
+        info["features"]["observation.images.camera_top"]["info"]["video.fps"] = 25
+        with self.assertRaisesRegex(ValueError, "interpolation"):
+            prepare_robot.alignment_for(self.assets, "robomind-ur", info)
+
+    def test_fractal_last_aligned_window(self):
+        info = json.loads((self.fractal / "meta/info.json").read_text())
+        plan = prepare_robot.alignment_for(self.fractal, "fractal", info)
+        rows = self.rows(37, 3)
+        aligned, timing = prepare_robot.aligned_window(rows, 19, 16, 3, plan)
+        self.assertEqual(timing["state_frame_indices"], list(range(20, 37)))
+        self.assertEqual(timing["video_frame_indices"], list(range(19, 36)))
+        self.assertEqual(aligned[0]["pose"], 20**2)
+        self.assertEqual(aligned[0]["timestamp"], 19 / 3)
+        self.assertEqual(rows[20]["timestamp"], 20 / 3)
+        with self.assertRaisesRegex(ValueError, "observations"):
+            prepare_robot.aligned_window(rows, 20, 16, 3, plan)
+        # Another recording of the same length has no implied offset.
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(prepare_robot.alignment_for(Path(tmp), "fractal", info).state_offset, 0)
+        with self.assertRaisesRegex(ValueError, "ur_1rgb"):
+            prepare_robot.alignment_for(self.fractal, "robomind-ur", info)
+
+    @unittest.skipUnless(
+        importlib.util.find_spec("cosmos_framework") and importlib.util.find_spec("lerobot"),
+        "Robot decoding requires the Framework environment with LeRobot",
+    )
+    def test_bundled_fractal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "fractal"
+            prepare_robot.prepare("fractal", self.fractal, out, start=19)
+            request = json.loads((out / "request.json").read_text())
+            actions = json.loads((out / "actions.json").read_text())
+            self.assertEqual((request["domain"], request["view"], request["fps"]), ("fractal", "ego_view", 3))
+            self.assertEqual(len(actions), 16)
+            self.assertTrue(all(len(row) == 10 for row in actions))
+            self.assertAlmostEqual(actions[0][0], -0.14916617, places=5)
+            self.assertTrue((out / "observation.png").exists())
 
 
 class BridgeTest(unittest.TestCase):

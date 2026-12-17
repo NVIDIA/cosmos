@@ -242,6 +242,8 @@ cosmos action forward-dynamics --domain umi --image "$assets/images/umi.png" \
 |---|---|---|---|---|
 | UMI mouse | `umi` | 20 Hz | `ego_view` | 256 |
 | Bridge LeRobot | `bridge_orig_lerobot` | 5 Hz | `ego_view` | 480 |
+| RoboMIND UR | `robomind-ur` | 10 Hz | `third_person_view` | 480 |
+| Fractal | `fractal` | 3 Hz | `ego_view` | 480 |
 
 Use the [forward dynamics recipe](../skills/cosmos3-inference-action-forward-dynamics/SKILL.md)
 to prepare model inputs. Align the starting image and actions in time, apply the

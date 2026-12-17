@@ -42,7 +42,7 @@ export COSMOS_ROOT="$COSMOS_FRAMEWORK_ROOT/.agents/skills"
 The small sample media live under `$COSMOS_ACTION_SKILL/assets/`. The larger datasets live under
 `$COSMOS_ROOT/cookbooks/cosmos3/generator/action/assets/` and need Git LFS. Set the variant’s output and venv paths to a writable workspace when using a read-only installation.
 
-## Run UMI or Bridge with the Action plugin
+## Run robot forward dynamics with the Action plugin
 
 Use this path when Generate already points to a vLLM-Omni server that supports forward dynamics.
 Run `cosmos action --check` and confirm the endpoint, model, readiness and a layout of 16 steps by 10 values for your domain.
@@ -110,6 +110,39 @@ PYTHONPATH="$COSMOS_FRAMEWORK_ROOT${PYTHONPATH:+:$PYTHONPATH}" "$prep_python" sc
 The helper checks the dataset width against the UMI domain registry. To verify the native loader,
 read `_load_actions` in `$COSMOS_FRAMEWORK_ROOT/cosmos_framework/inference/action.py`. It checks the
 raw width before padding internally. Stop on a mismatch.
+
+### RoboMIND UR and Fractal
+
+Choose the robot from the dataset metadata. The [preparation helper](scripts/prepare_robot.py) uses
+the pinned Framework loaders. It checks the full interval, aligns the observations, computes the
+relative poses and applies the domain's quantile transform once. Set `--start-index` to the first
+camera row in the source recording. Check the state and video indices in `provenance.json` before
+submitting. The two can differ for the specific examples below.
+
+For **UR**, fetch the Framework cookbook assets with Git LFS. The [UR loader](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/cosmos_framework/data/generator/action/datasets/robomind_ur_dataset.py)
+requires MuJoCo for forward kinematics. It derives poses from the joint commands because the
+recorded end-effector state can be constant. For the 30 Hz overhead video, the helper selects
+observations 0, 3, …, 48 to produce 16 actions at 10 Hz. Taking every third action after computing
+deltas would discard two thirds of the motion.
+
+```bash
+run="$(mktemp -d)/ur"
+PYTHONPATH="$COSMOS_FRAMEWORK_ROOT${PYTHONPATH:+:$PYTHONPATH}" "$prep_python" scripts/prepare_robot.py robomind-ur \
+  "$COSMOS_ROOT/cookbooks/cosmos3/generator/action/assets/robomind_lerobot_example/ur" "$run"
+```
+
+For **Fractal**, the [loader](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/cosmos_framework/data/generator/action/datasets/fractal_lerobot_dataset.py)
+derives pose changes from state and takes the gripper command from the current action.
+In the bundled clip, camera frame 0 matches state 1 in the original episode (12202).
+The helper recognizes this exact video and state file, pairs frames 0–35 with states 1–36 and
+excludes the scene change at frame 36. For a single 16-step prediction, the last valid start is 19.
+Other recordings use their own timestamps.
+
+```bash
+run="$(mktemp -d)/fractal"
+PYTHONPATH="$COSMOS_FRAMEWORK_ROOT${PYTHONPATH:+:$PYTHONPATH}" "$prep_python" scripts/prepare_robot.py fractal \
+  "$COSMOS_ACTION_SKILL/assets/fractal_lerobot_example" "$run"
+```
 
 ### Predict a longer recording
 

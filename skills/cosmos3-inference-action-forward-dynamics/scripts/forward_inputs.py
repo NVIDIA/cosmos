@@ -102,9 +102,6 @@ def prepare_lerobot(root, output, start, seed, num_inference_steps, *, loader, c
         raise ValueError("Expected a metadata object in meta/info.json")
     fps = read_rate(info)
 
-    from cosmos_framework.datasets.generator.action.utils.domain_utils import get_action_dim
-    from PIL import Image
-
     dataset = loader(
         root=str(root),
         fps=fps,
@@ -114,11 +111,18 @@ def prepare_lerobot(root, output, start, seed, num_inference_steps, *, loader, c
         action_normalization="quantile",
         tolerance_s=TOLERANCE_S,
     )
-    # Both Framework loaders slice these rows at unit stride before decoding video.
+    # UMI and Bridge use one recorded interval per action.
     rows = dataset._rows[start : start + steps + 1]
     timestamp = info["features"].get("timestamp")
     check_window(rows, fps, steps, float32=isinstance(timestamp, dict) and timestamp.get("dtype") == "float32")
-    sample = dataset[start]
+    save_window(dataset, dataset[start], rows, camera, output, seed, num_inference_steps)
+
+
+def save_window(dataset, sample, rows, camera, output, seed, num_inference_steps, *, alignment=None):
+    from cosmos_framework.datasets.generator.action.utils.domain_utils import get_action_dim
+    from PIL import Image
+
+    steps = len(rows) - 1
     actions, video = sample["action"], sample["video"]
     width = get_action_dim(dataset.domain_name)
     if dataset.action_dim != width or actions.shape != (steps, width):
@@ -127,8 +131,8 @@ def prepare_lerobot(root, output, start, seed, num_inference_steps, *, loader, c
         raise ValueError("Expected one RGB frame per observation")
     episode = dataset._episodes[rows[0]["episode_index"]]
     provenance = {
-        "dataset": str(root),
-        "source": info.get("source_summary"),
+        "dataset": str(dataset._root),
+        "source": dataset._info.get("source_summary"),
         "episode_index": rows[0]["episode_index"],
         "task_index": rows[0]["task_index"],
         "camera": camera,
@@ -139,6 +143,8 @@ def prepare_lerobot(root, output, start, seed, num_inference_steps, *, loader, c
         "action_names": dataset.action_names,
         "normalization": dataset.action_normalization,
     }
+    if alignment is not None:
+        provenance["alignment"] = alignment
     # The loader already normalized the actions. Values outside the quantiles are valid.
     write_inputs(
         output,
@@ -147,7 +153,7 @@ def prepare_lerobot(root, output, start, seed, num_inference_steps, *, loader, c
         provenance,
         domain=dataset.domain_name,
         view=dataset.viewpoint,
-        fps=fps,
+        fps=int(dataset.fps),
         prompt=sample["ai_caption"],
         seed=seed,
         num_inference_steps=num_inference_steps,

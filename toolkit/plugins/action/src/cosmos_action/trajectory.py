@@ -10,7 +10,8 @@ from pydantic import Field, TypeAdapter, ValidationError, field_validator
 
 from cosmos_toolkit import Empty, ToolkitError
 
-Domain = Literal["umi", "bridge_orig_lerobot"]
+Domain = Literal["umi", "bridge_orig_lerobot", "robomind-ur", "fractal"]
+View = Literal["ego_view", "wrist_view", "third_person_view"]
 Number = Annotated[float, Field(strict=True, allow_inf_nan=False)]
 Trajectory = list[list[Number]]
 _TRAJECTORY = TypeAdapter(Trajectory)
@@ -44,6 +45,7 @@ class DomainConfig(NamedTuple):
 
     gripper: str
     stats: str
+    views: tuple[View, ...] = ("ego_view", "wrist_view")
 
     def describe(self) -> dict:
         """Document units before normalization and the order of the prepared values."""
@@ -52,6 +54,8 @@ class DomainConfig(NamedTuple):
             **self.layout._asdict(),
             "default_fps": self.default_fps,
             "image_size": self.image_size,
+            "default_view": self.views[0],
+            "views": list(self.views),
             "columns": ["pos_x", "pos_y", "pos_z", *[f"rot_{i}" for i in range(6)], "gripper"],
             "translation": "End-effector delta in the previous pose frame, in metres",
             "rotation": "Relative rotation, first two matrix columns in order (unitless rot6d)",
@@ -65,7 +69,7 @@ class DomainConfig(NamedTuple):
 
 
 # Prepared action widths follow Cosmos Framework's EMBODIMENT_TO_RAW_ACTION_DIM.
-# https://github.com/NVIDIA/cosmos-framework/blob/a2e0cc187de14e87418a10a668f20044ae32555d/cosmos_framework/data/generator/action/utils/domain_utils.py#L64-L69
+# https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/cosmos_framework/datasets/generator/action/utils/domain_utils.py#L64-L95
 # Each request predicts one chunk. Dataset skills handle resampling and normalization.
 DOMAINS: dict[Domain, DomainConfig] = {
     # The UMI mouse recipe sets the chunk length, frame rate and image size.
@@ -85,6 +89,22 @@ DOMAINS: dict[Domain, DomainConfig] = {
         image_size=480,
         gripper="Unitless gripper command from the current action (row t, index 6)",
         stats="bridge_orig_lerobot_stats.json",
+    ),
+    "robomind-ur": DomainConfig(
+        ActionLayout(steps=16, action_dim=10),
+        default_fps=10,
+        image_size=480,
+        gripper="One minus the current UR joint command at index 6 (unitless)",
+        stats="robomind_ur_stats.json",
+        views=("third_person_view",),
+    ),
+    "fractal": DomainConfig(
+        ActionLayout(steps=16, action_dim=10),
+        default_fps=3,
+        image_size=480,
+        gripper="Unitless gripper command from the current action (row t, index 6)",
+        stats="fractal_lerobot_stats.json",
+        views=("ego_view",),
     ),
 }
 
@@ -112,13 +132,22 @@ class ForwardInput(Empty):
     fps: int | None = Field(
         None, gt=0, strict=True, description="Prepared action rate in Hz. See --check for defaults"
     )
-    view: Literal["ego_view", "wrist_view"] = Field(
-        "ego_view", description="ego_view or wrist_view"
+    view: View | None = Field(
+        None, description="Camera layout. Defaults to the selected domain's default_view."
     )
     seed: int | None = Field(None, strict=True, description="Sampling seed")
     num_inference_steps: int = Field(
         30, gt=0, strict=True, description="Diffusion steps (default 30)"
     )
+
+    @field_validator("view")
+    @classmethod
+    def check_view(cls, value, info):
+        if value is not None and "domain" in info.data:
+            domain = info.data["domain"]
+            if value not in DOMAINS[domain].views:
+                raise ValueError(f"Unsupported camera view for {domain}")
+        return value
 
     @field_validator("prompt")
     @classmethod
@@ -161,18 +190,22 @@ def caption(inputs: ForwardInput, width: int, height: int, fps: int) -> str:
     prompt = inputs.prompt.strip()
     if not prompt.endswith((".", "!", "?")):
         prompt += "."
-    # Use Cosmos Framework's DEFAULT_VIEWPOINT_TEMPLATES for the two supported views.
-    # https://github.com/NVIDIA/cosmos-framework/blob/a2e0cc187de14e87418a10a668f20044ae32555d/cosmos_framework/data/generator/action/utils/viewpoint_utils.py#L32-L35
+    # Use the Framework templates and specify the camera placement for overhead UR video.
+    # https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/cosmos_framework/datasets/generator/action/utils/viewpoint_utils.py#L34-L40
     framing = {
         "ego_view": "This video is captured from a first-person perspective looking at the scene.",
         "wrist_view": "This video is captured from a wrist-mounted camera.",
+        "third_person_view": (
+            "This video is captured from a single overhead third-person camera "
+            "looking down at the robot and work surface."
+        ),
     }
     ratios = {"1,1": 1, "4,3": 4 / 3, "3,4": 3 / 4, "16,9": 16 / 9, "9,16": 9 / 16}
     # Include the starting frame. Use the same precision for both caption fields.
     duration = f"{(DOMAINS[inputs.domain].layout.steps + 1) / fps:.2f}s"
     return json.dumps(
         {
-            "cinematography": {"framing": framing[inputs.view]},
+            "cinematography": {"framing": framing[inputs.view or DOMAINS[inputs.domain].views[0]]},
             "actions": [{"time": f"0.00-{duration}", "description": prompt}],
             "duration": duration,
             "fps": float(fps),

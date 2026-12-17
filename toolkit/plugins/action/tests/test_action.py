@@ -94,7 +94,12 @@ def test_plugin_discovery_and_schema():
     assert fields["domain"]["enum"] == list(DOMAINS)
     layouts = fields["actions"]["x-domain-layouts"]
     assert set(layouts) == set(DOMAINS)
-    for domain, rate in [("umi", 20), ("bridge_orig_lerobot", 5)]:
+    for domain, rate in [
+        ("umi", 20),
+        ("bridge_orig_lerobot", 5),
+        ("robomind-ur", 10),
+        ("fractal", 3),
+    ]:
         layout = layouts[domain]
         assert layout["columns"] == [
             "pos_x",
@@ -140,6 +145,15 @@ def test_invalid_value_identifies_the_cell_before_submission(tmp_path):
     (tmp_path / "a.json").write_text(json.dumps(rows))
     error = predict(code=2)["error"]
     assert error["message"] == "Expected a finite number at actions[4][9]"
+
+
+@pytest.mark.parametrize(
+    "domain,view",
+    [("robomind-ur", "ego_view"), ("fractal", "wrist_view"), ("umi", "third_person_view")],
+)
+def test_incompatible_camera_rejected_before_submission(server, domain, view):
+    predict("--view", view, domain=domain, code=2)
+    assert not server
 
 
 def test_bad_file_and_domain(tmp_path):
@@ -245,7 +259,7 @@ def server(monkeypatch, tmp_path):
 def test_check_does_not_submit(server):
     state = run("action", "--check")["result"]
     assert state["ready"]
-    assert state["capabilities"]["domains"] == ["umi", "bridge_orig_lerobot"]
+    assert state["capabilities"]["domains"] == list(DOMAINS)
     schema = run("plugin", "schema", "--tool", "action")["result"]["actions"]["forward-dynamics"]
     assert (
         state["capabilities"]["layouts"]
@@ -293,6 +307,8 @@ def test_check_rejects_a_model_missing_from_the_server(server):
     [
         ("umi", None, 20, 256, "0.85s"),
         ("bridge_orig_lerobot", None, 5, 480, "3.40s"),
+        ("robomind-ur", None, 10, 480, "1.70s"),
+        ("fractal", None, 3, 480, "5.67s"),
         ("umi", 10, 10, 256, "1.70s"),
         ("umi", 60, 60, 256, "0.28s"),
     ],
@@ -327,6 +343,8 @@ def test_request_and_echo(tmp_path, server, domain, override, fps, tier, duratio
     }
     prompt = json.loads(fields.pop("prompt"))
     assert prompt["actions"][0]["description"] == "Move the cup."
+    framing = prompt["cinematography"]["framing"]
+    assert ("overhead" if domain == "robomind-ur" else "first-person") in framing
     assert prompt["duration"] == duration
     assert prompt["actions"][0]["time"] == f"0.00-{duration}"
     assert prompt["fps"] == fps and prompt["resolution"] == {"W": 224, "H": 224}
