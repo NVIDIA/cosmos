@@ -382,7 +382,10 @@ API version and compatibility, and refuses duplicate or reserved tool names.
 The built-in `plugin` tool cannot be replaced by an external registration.
 
 `install --no-enable` installs a plugin in the disabled state. Updating preserves
-that state. If validation after installation fails, the installed plugin stays
+that state. Installing or updating a plugin that is already installed replaces its
+code even when its version is unchanged; under pip, which keeps an installed package
+of the same version, the plugin's own package is then reinstalled without its
+dependencies. If validation after installation fails, the installed plugin stays
 disabled with its recorded source. If uninstall fails, it stays disabled. Removal
 keeps tool settings. A package shared by multiple plugins is not uninstalled;
 disable the individual plugin instead. On-disk plugins are disabled through this

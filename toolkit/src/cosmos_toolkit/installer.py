@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib
+import importlib.metadata as metadata
 import os
 import re
 import shutil
@@ -44,15 +45,34 @@ def run(arguments: list[str], *, cwd: Path | None = None, timeout: int = 300) ->
     return result.stdout.strip()
 
 
-def package_command(verb: str, spec: str) -> None:
+def _installed(distribution: str) -> bool:
+    try:
+        metadata.distribution(distribution)
+    except metadata.PackageNotFoundError:
+        return False
+    return True
+
+
+def package_command(verb: str, spec: str, *, refresh: str | None = None) -> None:
+    """Run ``uv pip`` or ``pip`` ``verb`` on ``spec`` for the interpreter running the CLI.
+
+    ``refresh`` names the distribution that ``spec`` provides. pip keeps an installed
+    distribution whose version equals the new one, even when ``spec`` names another commit,
+    so an update that did not bump the version would keep the old code. pip then reinstalls
+    that one distribution without touching its dependencies. uv reinstalls on its own when
+    the source changes.
+    """
     if uv := shutil.which("uv"):
-        command = [uv, "pip", verb, "--python", sys.executable]
+        run([uv, "pip", verb, "--python", sys.executable, "--", spec])
     elif importlib.util.find_spec("pip"):
         command = [sys.executable, "-m", "pip", "--disable-pip-version-check", verb]
         command += ["--yes"] if verb == "uninstall" else ["--no-input"]
+        stale = refresh is not None and _installed(refresh)
+        run([*command, "--", spec])
+        if stale:
+            run([*command, "--force-reinstall", "--no-deps", "--", spec])
     else:
         raise ToolkitError("configuration", "Install uv or pip in the CLI environment first", 3)
-    run([*command, "--", spec])
     importlib.invalidate_caches()
 
 
@@ -82,7 +102,7 @@ def install(view: CatalogView, entry: CatalogEntry) -> str | None:
     if not entry.is_compatible:
         raise ToolkitError("incompatible", f"Plugin requires toolkit {entry.requires_toolkit}", 3)
     if view.root is not None:
-        package_command("install", str(verify(view.root, entry)))
+        package_command("install", str(verify(view.root, entry)), refresh=entry.distribution)
         return None
     git = shutil.which("git")
     if not git:
@@ -110,5 +130,5 @@ def install(view: CatalogView, entry: CatalogEntry) -> str | None:
         run([*command, "checkout", "--quiet", "--detach", commit], cwd=root, timeout=120)
         verify(root, entry)
     spec = f"git+{view.catalog.repository}@{commit}#subdirectory={quote(entry.path, safe='/')}"
-    package_command("install", spec)
+    package_command("install", spec, refresh=entry.distribution)
     return commit
