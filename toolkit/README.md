@@ -244,6 +244,12 @@ cosmos action forward-dynamics --domain umi --image "$assets/images/umi.png" \
 | Bridge LeRobot | `bridge_orig_lerobot` | 5 Hz | `ego_view` | 480 |
 | RoboMIND UR | `robomind-ur` | 10 Hz | `third_person_view` | 480 |
 | Fractal | `fractal` | 3 Hz | `ego_view` | 480 |
+| RoboMIND Franka | `robomind-franka` | 10 Hz | `concat_view` | 480 |
+| RoboMIND dual Franka | `robomind-franka-dual` | 10 Hz | `concat_view` | 480 |
+
+Each chunk has 16 steps. Dual Franka uses the base model's 20 values per step
+(left arm, then right arm). Each other domain uses 10. For both Franka domains,
+pass a single composite image with the main camera above the left and right views.
 
 Use the [forward dynamics recipe](../skills/cosmos3-inference-action-forward-dynamics/SKILL.md)
 to prepare model inputs. Align the starting image and actions in time, apply the

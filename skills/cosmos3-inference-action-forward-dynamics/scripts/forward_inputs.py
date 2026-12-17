@@ -145,10 +145,19 @@ def save_window(dataset, sample, rows, camera, output, seed, num_inference_steps
     }
     if alignment is not None:
         provenance["alignment"] = alignment
+    image = Image.fromarray(video[:, 0].permute(1, 2, 0).numpy())
+    if dataset.viewpoint == "concat_view":
+        # The video backend rounds each dimension down to a multiple of 16.
+        # Keep all three panels and give chained requests the same size.
+        size = (image.width // 16 * 16, image.height // 16 * 16)
+        provenance["composite_size"] = image.size
+        provenance["prepared_size"] = size
+        if size != image.size:
+            image = image.resize(size, Image.Resampling.LANCZOS)
     # The loader already normalized the actions. Values outside the quantiles are valid.
     write_inputs(
         output,
-        Image.fromarray(video[:, 0].permute(1, 2, 0).numpy()),
+        image,
         actions.tolist(),
         provenance,
         domain=dataset.domain_name,

@@ -21,8 +21,8 @@ sys.path.insert(0, str(SKILLS / "cosmos3-inference-action-forward-dynamics" / "s
 import auto_helpers  # noqa: E402
 import forward_inputs  # noqa: E402
 import prepare_bridge  # noqa: E402
-import prepare_umi  # noqa: E402
 import prepare_robot  # noqa: E402
+import prepare_umi  # noqa: E402
 from verify_av import verify_av  # noqa: E402
 
 
@@ -221,6 +221,64 @@ class RobotTest(unittest.TestCase):
             self.assertTrue(all(len(row) == 10 for row in actions))
             self.assertAlmostEqual(actions[0][0], -0.14916617, places=5)
             self.assertTrue((out / "observation.png").exists())
+
+    def test_validate_robot_fields_before_slicing(self):
+        row = {"frame_index": 12, "observation.states.end_effector": [0.0] * 12, "actions.joint_position": [0.0] * 16}
+        dual = prepare_robot.RECIPES["robomind-franka-dual"]
+        prepare_robot.check_robot_rows([row], dual)
+        with self.assertRaisesRegex(ValueError, "6 finite values"):
+            prepare_robot.check_robot_rows([row], prepare_robot.RECIPES["robomind-franka"])
+        for value in ([0.0] * 15, [0.0] * 15 + [float("nan")], [0.0] * 15 + [True]):
+            row["actions.joint_position"] = value
+            with self.assertRaisesRegex(ValueError, "16 finite values.*frame 12"):
+                prepare_robot.check_robot_rows([row], dual)
+
+    def test_dual_franka_camera_and_state_clocks(self):
+        plan = prepare_robot.EXAMPLES["robomind-franka-dual"].alignment
+        rows = self.rows(477, 10)
+        aligned, timing = prepare_robot.aligned_window(rows, 142, 16, 10, plan)
+        self.assertEqual(timing["video_frame_indices"], list(range(142, 159)))
+        self.assertEqual(timing["state_frame_indices"], list(range(426, 475, 3)))
+        self.assertEqual(aligned[-1]["pose"], 474**2)
+        self.assertEqual(aligned[-1]["timestamp"], 15.8)
+        with self.assertRaisesRegex(ValueError, "observations"):
+            prepare_robot.aligned_window(rows, 143, 16, 10, plan)
+
+    def test_franka_checks_each_camera(self):
+        root = self.assets / "robomind_lerobot_example/franka"
+        info = json.loads((root / "meta/info.json").read_text())
+        plan = prepare_robot.alignment_for(root, "robomind-franka", info)
+        self.assertEqual((plan.video_stride, plan.state_stride), (3, 3))
+        info["features"]["observation.images.camera_right"]["info"]["video.fps"] = 10
+        with self.assertRaisesRegex(ValueError, "rates differ"):
+            prepare_robot.alignment_for(root, "robomind-franka", info)
+        with self.assertRaisesRegex(ValueError, "franka_fr3_dual"):
+            prepare_robot.alignment_for(root, "robomind-franka-dual", info)
+
+    @unittest.skipUnless(
+        importlib.util.find_spec("cosmos_framework") and importlib.util.find_spec("lerobot"),
+        "Robot decoding requires the Framework environment with LeRobot",
+    )
+    def test_bundled_single_franka(self):
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "franka"
+            prepare_robot.prepare("robomind-franka", self.assets / "robomind_lerobot_example/franka", out)
+            request = json.loads((out / "request.json").read_text())
+            actions = json.loads((out / "actions.json").read_text())
+            provenance = json.loads((out / "provenance.json").read_text())
+            self.assertEqual((request["view"], request["fps"]), ("concat_view", 10))
+            self.assertEqual(len(actions), 16)
+            self.assertTrue(all(len(row) == 10 for row in actions))
+            self.assertAlmostEqual(actions[0][0], -0.02750885, places=5)
+            self.assertEqual(provenance["frame_indices"], list(range(0, 49, 3)))
+            self.assertEqual(
+                [camera["key"] for camera in provenance["alignment"]["cameras"]],
+                [f"observation.images.camera_{pos}" for pos in ("top", "left", "right")],
+            )
+            with Image.open(out / "observation.png") as image:
+                self.assertEqual(image.size, (1280, 1072))
 
 
 class BridgeTest(unittest.TestCase):

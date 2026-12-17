@@ -6,6 +6,7 @@
 import argparse
 import hashlib
 import json
+import math
 from pathlib import Path
 from typing import NamedTuple
 
@@ -16,11 +17,25 @@ class Recipe(NamedTuple):
     robot_type: str
     fps: int
     cameras: tuple[str, ...]
+    fields: dict[str, int]
 
 
+SIDE_VIEWS = ("observation.images.camera_left", "observation.images.camera_right")
 RECIPES = {
-    "robomind-ur": Recipe("ur_1rgb", 10, ("observation.images.camera_top",)),
-    "fractal": Recipe("google_robot", 3, ("observation.images.image",)),
+    "robomind-ur": Recipe("ur_1rgb", 10, ("observation.images.camera_top",), {"actions.joint_position": 7}),
+    "fractal": Recipe("google_robot", 3, ("observation.images.image",), {"observation.state": 8, "action": 7}),
+    "robomind-franka": Recipe(
+        "franka_3rgb",
+        10,
+        ("observation.images.camera_top", *SIDE_VIEWS),
+        {"observation.states.end_effector": 6, "actions.joint_position": 8},
+    ),
+    "robomind-franka-dual": Recipe(
+        "franka_fr3_dual",
+        10,
+        ("observation.images.camera_front", *SIDE_VIEWS),
+        {"observation.states.end_effector": 12, "actions.joint_position": 16},
+    ),
 }
 
 
@@ -29,6 +44,11 @@ def load_dataset(domain, **kwargs):
         from cosmos_framework.data.generator.action.datasets.robomind_ur_dataset import RoboMINDURDataset
 
         return RoboMINDURDataset(**kwargs)
+
+    if domain in ("robomind-franka", "robomind-franka-dual"):
+        from cosmos_framework.data.generator.action.datasets.robomind_franka_dataset import RoboMINDFrankaDataset
+
+        return RoboMINDFrankaDataset(embodiment_type=domain, viewpoint="concat_view", **kwargs)
 
     from cosmos_framework.data.generator.action.datasets.fractal_lerobot_dataset import FractalLeRobotDataset
 
@@ -53,32 +73,69 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+# These corrections were checked against the original episodes. Match the state
+# table and all source views before overriding the recording's declared timing.
+# The hashes are of the media bytes, not the Git LFS pointer files.
+class Example(NamedTuple):
+    count: int
+    states: str
+    videos: tuple[str, ...]
+    alignment: Alignment
+
+
+EXAMPLES = {
+    # Fractal episode 12202 starts one state ahead of the packaged camera index.
+    "fractal": Example(
+        37,
+        "d915eec9c31631c064cee66ed5884b5c73241b03ddff158aa5a38bbcf91f8fc2",
+        ("6e45459dc96a700bbe77e99a749ca15bd90d963eb732d588534549bbcc00b153",),
+        Alignment(1, 1, 1),
+    ),
+    # The dual-arm pouring example keeps all 30 Hz robot rows but its camera
+    # frames already advance at 10 Hz. Compare against the original episode 80.
+    "robomind-franka-dual": Example(
+        477,
+        "35ec605a2c09d27338408fb61fc883408346d5a53a714e0d579defb8a9cf6a7c",
+        (
+            "e8e83d80d6a240d1497db0ae1a44f84a2b5ad1527dfb505bf8e05503c48a3c6a",
+            "5a8b2615517cd6ff05b9d0ec2f28dcb2158c6c32eb34ecf484ef2905bcc5cc95",
+            "12d9cf62c08057c9cd2c7d4e2b40cc4d8f3176d50374c06020dc3f0c042d6f1c",
+        ),
+        Alignment(3, 1),
+    ),
+}
+
+
 def alignment_for(root, domain, info):
     recipe = RECIPES[domain]
-    if info.get("robot_type") != recipe.robot_type:
+    if not isinstance(info, dict) or info.get("robot_type") != recipe.robot_type:
         raise ValueError(f"Expected a {recipe.robot_type} recording for {domain}")
-    for camera in recipe.cameras:
-        source_fps = forward_inputs.recording_rate(info, camera)
+    example = EXAMPLES.get(domain)
+    if example and info.get("total_episodes") == 1 and info.get("total_frames") == example.count:
+        paths = [root / "data/chunk-000/file-000.parquet"]
+        paths.extend(root / "videos" / camera / "chunk-000/file-000.mp4" for camera in recipe.cameras)
+        matches = [
+            path.is_file() and digest(path) == expected
+            for path, expected in zip(paths, (example.states, *example.videos), strict=True)
+        ]
+        if any(matches):
+            if not all(matches) or info.get("fps") != recipe.fps:
+                raise ValueError("Check the example's original states, video files and rate. Fetch media with Git LFS")
+            return example.alignment
+
+    rates = {forward_inputs.recording_rate(info, camera) for camera in recipe.cameras}
+    source_fps = rates.pop()  # Every camera was checked against the same recording rate.
     if source_fps % recipe.fps:
         raise ValueError(f"Cannot sample {source_fps} Hz at {recipe.fps} Hz without interpolation")
     stride = source_fps // recipe.fps
-    if domain == "fractal" and info.get("total_episodes") == 1 and info.get("total_frames") == 37:
-        # Only this packaged clip starts one observation late (public episode 12202).
-        # Its last frame is from a different scene. State 37 is outside the episode.
-        video = root / "videos/observation.images.image/chunk-000/file-000.mp4"
-        if video.is_file() and digest(video) == "6e45459dc96a700bbe77e99a749ca15bd90d963eb732d588534549bbcc00b153":
-            if (
-                digest(root / "data/chunk-000/file-000.parquet")
-                != "d915eec9c31631c064cee66ed5884b5c73241b03ddff158aa5a38bbcf91f8fc2"
-            ):
-                raise ValueError("Check the Fractal video and state pairing before preparing actions")
-            return Alignment(1, 1, 1)
     return Alignment(stride, stride)
 
 
 def aligned_window(rows, start, steps, fps, alignment, *, float32=False):
     """Select observations first. Subsampling the resulting pose deltas loses motion."""
     state_stride, video_stride, offset = alignment
+    # For matched cameras start is already a raw row. A verified example
+    # may have more state rows per video frame or a shifted first camera frame.
     first = start * state_stride // video_stride + offset
     last = first + steps * state_stride
     source = rows[start : last + 1]
@@ -94,6 +151,20 @@ def aligned_window(rows, start, steps, fps, alignment, *, float32=False):
         "video_stride": video_stride,
         "state_offset": offset,
     }
+
+
+def check_robot_rows(rows, recipe):
+    # The pose converters slice columns. Check the full width before any extra
+    # arm, missing gripper or non-finite component can silently disappear.
+    for row in rows:
+        for field, width in recipe.fields.items():
+            values = row.get(field)
+            if (
+                not isinstance(values, list)
+                or len(values) != width
+                or not all(type(value) in (float, int) and math.isfinite(value) for value in values)
+            ):
+                raise ValueError(f"Expected {width} finite values in {field} at frame {row['frame_index']}")
 
 
 def prepare(domain, root, output, start=0, steps=forward_inputs.STEPS, seed=0, num_inference_steps=35):
@@ -122,10 +193,24 @@ def prepare(domain, root, output, start=0, steps=forward_inputs.STEPS, seed=0, n
         alignment,
         float32=info["features"].get("timestamp", {}).get("dtype") == "float32",
     )
+    check_robot_rows(rows, recipe)
     # Framework sample_stride changes the start index only. Give this private
     # loader exactly the aligned rows so its FK and normalization run once.
     dataset._rows_cache = rows
+    episode = dataset._episodes[rows[0]["episode_index"]]
+    timing["cameras"] = [
+        {
+            "key": camera,
+            "video": str(dataset._video_path(episode, camera)),
+            "video_offset_s": episode.get(f"videos/{camera}/from_timestamp", 0.0),
+        }
+        for camera in recipe.cameras
+    ]
     sample = dataset[0]
+    # Some loaders randomly choose a paraphrase. Use a stable task description
+    # for repeatable requests, independently of the model's sampling seed.
+    task = dataset._tasks[rows[0]["task_index"]]
+    sample["ai_caption"] = next((part.strip() for part in task.split(" | ") if part.strip()), "")
     forward_inputs.save_window(
         dataset, sample, rows, recipe.cameras[0], output, seed, num_inference_steps, alignment=timing
     )

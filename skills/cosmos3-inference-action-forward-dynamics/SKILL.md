@@ -2,7 +2,7 @@
 name: cosmos3-inference-action-forward-dynamics
 description: >
   Run Cosmos3 action forward dynamics: a start image plus an action trajectory (AV ego poses, camera poses,
-  Bridge, DROID or UMI gripper actions, 57D human hand pose) rolled out into a future video with Cosmos3-Nano (Edge /
+  Bridge, DROID, Fractal, RoboMIND or UMI gripper actions, 57D human hand pose) rolled out into a future video with Cosmos3-Nano (Edge /
   Super where a notebook offers them) through cosmos_framework, diffusers, TensorRT-LLM, vLLM-Omni or SGLang.
   Use when the user asks to "predict future frames from actions", "run forward dynamics with Cosmos3",
   "generate a driving video from ego poses or a trajectory", "roll out a DROID or UMI action chunk
@@ -45,7 +45,8 @@ The small sample media live under `$COSMOS_ACTION_SKILL/assets/`. The larger dat
 ## Run robot forward dynamics with the Action plugin
 
 Use this path when Generate already points to a vLLM-Omni server that supports forward dynamics.
-Run `cosmos action --check` and confirm the endpoint, model, readiness and a layout of 16 steps by 10 values for your domain.
+Run `cosmos action --check` and confirm the endpoint, model, readiness and the 16-step layout for your domain.
+Each action contains 10 values for one arm or 20 for the dual-arm Franka.
 See the [toolkit instructions](../../toolkit/README.md) for plugin installation and server configuration.
 Keep the toolkit environment active for `cosmos`. Use the Framework Python from Variant 1 for
 preparation. It needs PyAV and Pillow for the MP4 example and LeRobot for raw episodes.
@@ -142,6 +143,38 @@ Other recordings use their own timestamps.
 run="$(mktemp -d)/fractal"
 PYTHONPATH="$COSMOS_FRAMEWORK_ROOT${PYTHONPATH:+:$PYTHONPATH}" "$prep_python" scripts/prepare_robot.py fractal \
   "$COSMOS_ACTION_SKILL/assets/fractal_lerobot_example" "$run"
+```
+
+### Single- and dual-arm RoboMIND Franka
+
+Use the [Franka loader](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/cosmos_framework/data/generator/action/datasets/robomind_franka_dataset.py)
+with the matching embodiment. Both recipes use three synchronized cameras and predict at 10 Hz.
+For `concat_view`, put the overhead (single) or front (dual) camera above the left and right panels.
+The helper fits the full composite to multiples of 16 for vLLM-Omni. It records the original
+and prepared dimensions alongside the three camera paths in `provenance.json`.
+
+| Recording | First 16 actions | Prepared row |
+|---|---|---|
+| Single, trash can | Select camera and state rows 0, 3, …, 48 from the 30 Hz recording | 10 values, including one minus joint command 7 |
+| Dual, pouring water | Match camera frames 0–16 to state rows 0, 3, …, 48 | 20 values, left arm first. Invert joint commands 7 and 15 for the grippers |
+
+The dual example retains 30 Hz state rows despite its 10 Hz label. Its camera frames already
+advance at 10 Hz. The helper checks the exact source files before applying this correction.
+Only 159 camera frames have matched states. The last complete 16-step window starts at 142.
+Use the base model's 20-value layout here. The separate Sim-Bimanual model uses a different schema.
+
+Choose **one** command. Fetch the Framework example with Git LFS for the dual-arm recording.
+
+```bash
+run="$(mktemp -d)/single"
+PYTHONPATH="$COSMOS_FRAMEWORK_ROOT${PYTHONPATH:+:$PYTHONPATH}" "$prep_python" scripts/prepare_robot.py robomind-franka \
+  "$COSMOS_ACTION_SKILL/assets/robomind_lerobot_example/franka" "$run"
+```
+
+```bash
+run="$(mktemp -d)/dual"
+PYTHONPATH="$COSMOS_FRAMEWORK_ROOT${PYTHONPATH:+:$PYTHONPATH}" "$prep_python" scripts/prepare_robot.py robomind-franka-dual \
+  "$COSMOS_ROOT/cookbooks/cosmos3/generator/action/assets/robomind_lerobot_example/franka_dual" "$run"
 ```
 
 ### Predict a longer recording

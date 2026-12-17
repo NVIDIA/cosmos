@@ -10,8 +10,15 @@ from pydantic import Field, TypeAdapter, ValidationError, field_validator
 
 from cosmos_toolkit import Empty, ToolkitError
 
-Domain = Literal["umi", "bridge_orig_lerobot", "robomind-ur", "fractal"]
-View = Literal["ego_view", "wrist_view", "third_person_view"]
+Domain = Literal[
+    "umi",
+    "bridge_orig_lerobot",
+    "robomind-ur",
+    "fractal",
+    "robomind-franka",
+    "robomind-franka-dual",
+]
+View = Literal["ego_view", "wrist_view", "third_person_view", "concat_view"]
 Number = Annotated[float, Field(strict=True, allow_inf_nan=False)]
 Trajectory = list[list[Number]]
 _TRAJECTORY = TypeAdapter(Trajectory)
@@ -46,17 +53,22 @@ class DomainConfig(NamedTuple):
     gripper: str
     stats: str
     views: tuple[View, ...] = ("ego_view", "wrist_view")
+    arms: tuple[str, ...] = ()
+    top_view: str = ""
 
     def describe(self) -> dict:
         """Document units before normalization and the order of the prepared values."""
 
+        columns = ["pos_x", "pos_y", "pos_z", *[f"rot_{i}" for i in range(6)], "gripper"]
+        if self.arms:
+            columns = [f"{arm}_{column}" for arm in self.arms for column in columns]
         return {
             **self.layout._asdict(),
             "default_fps": self.default_fps,
             "image_size": self.image_size,
             "default_view": self.views[0],
             "views": list(self.views),
-            "columns": ["pos_x", "pos_y", "pos_z", *[f"rot_{i}" for i in range(6)], "gripper"],
+            "columns": columns,
             "translation": "End-effector delta in the previous pose frame, in metres",
             "rotation": "Relative rotation, first two matrix columns in order (unitless rot6d)",
             "gripper": self.gripper,
@@ -105,6 +117,25 @@ DOMAINS: dict[Domain, DomainConfig] = {
         gripper="Unitless gripper command from the current action (row t, index 6)",
         stats="fractal_lerobot_stats.json",
         views=("ego_view",),
+    ),
+    "robomind-franka": DomainConfig(
+        ActionLayout(steps=16, action_dim=10),
+        default_fps=10,
+        image_size=480,
+        gripper="One minus the current joint command at index 7 (unitless)",
+        stats="robomind_franka_stats.json",
+        views=("concat_view",),
+        top_view="single-arm Franka robot from above",
+    ),
+    "robomind-franka-dual": DomainConfig(
+        ActionLayout(steps=16, action_dim=20),
+        default_fps=10,
+        image_size=480,
+        gripper="One minus the current joint command at index 7 (left) or 15 (right), unitless",
+        stats="robomind_franka_dual_stats.json",
+        views=("concat_view",),
+        arms=("left", "right"),
+        top_view="dual-arm Franka robot from the front",
     ),
 }
 
@@ -192,6 +223,7 @@ def caption(inputs: ForwardInput, width: int, height: int, fps: int) -> str:
         prompt += "."
     # Use the Framework templates and specify the camera placement for overhead UR video.
     # https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/cosmos_framework/datasets/generator/action/utils/viewpoint_utils.py#L34-L40
+    config = DOMAINS[inputs.domain]
     framing = {
         "ego_view": "This video is captured from a first-person perspective looking at the scene.",
         "wrist_view": "This video is captured from a wrist-mounted camera.",
@@ -199,13 +231,19 @@ def caption(inputs: ForwardInput, width: int, height: int, fps: int) -> str:
             "This video is captured from a single overhead third-person camera "
             "looking down at the robot and work surface."
         ),
+        "concat_view": (
+            "This video contains concatenated views from multiple camera perspectives. "
+            f"The top row shows a third-person perspective looking towards the {config.top_view}. "
+            "The bottom-left view looks at the scene from the left side, "
+            "and the bottom-right view looks at the scene from the right side."
+        ),
     }
     ratios = {"1,1": 1, "4,3": 4 / 3, "3,4": 3 / 4, "16,9": 16 / 9, "9,16": 9 / 16}
     # Include the starting frame. Use the same precision for both caption fields.
-    duration = f"{(DOMAINS[inputs.domain].layout.steps + 1) / fps:.2f}s"
+    duration = f"{(config.layout.steps + 1) / fps:.2f}s"
     return json.dumps(
         {
-            "cinematography": {"framing": framing[inputs.view or DOMAINS[inputs.domain].views[0]]},
+            "cinematography": {"framing": framing[inputs.view or config.views[0]]},
             "actions": [{"time": f"0.00-{duration}", "description": prompt}],
             "duration": duration,
             "fps": float(fps),

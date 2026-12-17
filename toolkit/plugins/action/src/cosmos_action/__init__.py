@@ -101,6 +101,7 @@ async def predict(ctx: Context, inputs: ForwardInput, server: Settings) -> Predi
 
     async def generate(source: Path, rows: Trajectory, output: Path | None):
         width, height = original_size if source == image else dimensions(source)
+        view = inputs.view or config.views[0]
         request = ImageToVideo(
             image=str(source),
             prompt=caption(inputs, width, height, fps),
@@ -118,6 +119,7 @@ async def predict(ctx: Context, inputs: ForwardInput, server: Settings) -> Predi
                 "domain_name": inputs.domain,
                 "action_chunk_size": layout.steps,
                 "image_size": config.image_size,
+                **({"action_view_point": view} if view == "concat_view" else {}),
             },
         )
 

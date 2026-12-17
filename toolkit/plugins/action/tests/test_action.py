@@ -365,6 +365,51 @@ def test_request_and_echo(tmp_path, server, domain, override, fps, tier, duratio
     assert result["effective"]["frames"] == 17 and result["effective"]["seed"] is None
 
 
+@pytest.mark.parametrize(
+    "domain,width,angle",
+    [
+        ("robomind-franka", 10, "single-arm Franka robot from above"),
+        ("robomind-franka-dual", 20, "dual-arm Franka robot from the front"),
+    ],
+)
+def test_franka_views_and_order(tmp_path, server, domain, width, angle):
+    rows = [[float(i + j / 100) for j in range(width)] for i in range(16)]
+    (tmp_path / "a.json").write_text(json.dumps(rows))
+    server.action_report = {"action": {"data": rows}}
+    result = predict(domain=domain)["result"]
+    assert result["submitted_actions"] == result["reported_actions"] == rows
+    fields = form_fields(server[0])
+    assert json.loads(fields["extra_params"]) == {
+        "action": rows,
+        "action_mode": "forward_dynamics",
+        "domain_name": domain,
+        "action_view_point": "concat_view",
+        "image_size": 480,
+        "action_chunk_size": 16,
+    }
+    prompt = json.loads(fields["prompt"])
+    title = prompt["cinematography"]["framing"]
+    assert angle in title and "bottom-left" in title and "bottom-right" in title
+    assert prompt["fps"] == 10 and prompt["duration"] == "1.70s"
+    layout = DOMAINS[domain].describe()
+    assert layout["default_view"] == "concat_view"
+    assert len(layout["columns"]) == layout["action_dim"] == width
+    if width == 20:
+        assert layout["columns"] == [
+            f"{arm}_{name}"
+            for arm in ("left", "right")
+            for name in DOMAINS["robomind-franka"].describe()["columns"]
+        ]
+
+
+@pytest.mark.parametrize("width", [10, 19, 21, 59])
+def test_dual_franka_requires_base_model_arm_pair(tmp_path, server, width):
+    (tmp_path / "a.json").write_text(json.dumps([[0] * width] * 16))
+    error = predict(domain="robomind-franka-dual", code=2)["error"]
+    assert "Expected 20 values" in error["message"]
+    assert not server
+
+
 @pytest.mark.parametrize("echo", [None, [[1]], [[0] * 10] * 16])
 def test_never_copy_requested_actions_into_backend_report(server, echo):
     server.action_report = {"action": {"data": echo}}
@@ -445,7 +490,7 @@ def test_actions_flag_treats_filename_literally(tmp_path, server):
 
 
 def test_selected_domain_controls_validation_and_request(monkeypatch, tmp_path, server):
-    # The two real layouts currently share a shape. Vary one to catch global constants.
+    # Vary the step count as well as width to catch global constants.
     monkeypatch.setitem(
         DOMAINS,
         "umi",
