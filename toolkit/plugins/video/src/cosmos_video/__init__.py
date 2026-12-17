@@ -87,7 +87,7 @@ class ClipOutput(Empty):
     path: Path
 
 
-async def probe_video(ctx, inputs, settings):
+async def inspect_video(ctx, inputs, settings):
     return await processing.probe_async(inputs.video)
 
 
@@ -112,7 +112,7 @@ class Video(Tool):
     name = "video"
     summary = "Inspect, clip, chunk and sample local video with system FFmpeg"
     actions = {
-        "probe": Action(Source, processing.VideoInfo, probe_video, "Read local video metadata"),
+        "inspect": Action(Source, processing.VideoInfo, inspect_video, "Read local video metadata"),
         "clip": Action(ClipInput, ClipOutput, clip_video, "Save a time range as an MP4"),
         "chunk": Action(
             ChunkInput, ChunkOutput, chunk_video, "Split a video into consecutive MP4 files"

@@ -46,10 +46,18 @@ def decoded_colors(path):
     return "".join(colors)
 
 
+def test_video_leaves_readiness_commands_to_the_framework():
+    from cosmos_video import Video
+
+    commands = Video().commands()
+    assert "inspect" in commands
+    assert {"guide", "check", "probe"}.isdisjoint(commands)
+
+
 @pytest.mark.usefixtures("system_ffmpeg")
 def test_local_actions_keep_frame_order_and_partial_chunk(invoke, tmp_path):
     original = VIDEO.read_bytes()
-    info = invoke("video", "probe", "--video", VIDEO)
+    info = invoke("video", "inspect", "--video", VIDEO)
     assert info == {
         "width": 96,
         "height": 64,
@@ -64,7 +72,7 @@ def test_local_actions_keep_frame_order_and_partial_chunk(invoke, tmp_path):
     )
     assert result == {"path": str(dest)}
     assert decoded_colors(dest) == "G"
-    clipped = invoke("video", "probe", "--video", dest)
+    clipped = invoke("video", "inspect", "--video", dest)
     assert (clipped["width"], clipped["height"], clipped["rotation"]) == (64, 96, 0)
     # Exercise an existing empty path whose parent contains an FFmpeg pattern character.
     folder = tmp_path / "100% video" / "parts"
@@ -173,7 +181,9 @@ def test_chunk_verification_stops_all_running_probes(processing, tmp_path, monke
         "import os, sys, time\n"
         "from pathlib import Path\n"
         "part = Path(sys.argv[-1])\n"
-        "part.with_suffix('.pid').write_text(str(os.getpid()))\n"
+        "marker = part.with_suffix('.pid.tmp')\n"
+        "marker.write_text(str(os.getpid()))\n"
+        "marker.rename(part.with_suffix('.pid'))\n"
         "while not part.with_suffix('.release').exists(): time.sleep(0.01)\n"
         "print(2)\n"
     )
@@ -409,7 +419,7 @@ def test_cancel_chunk_reaps_encoder_and_discards_incomplete_parts(
     assert list(tmp_path.iterdir()) == [binary]
 
 
-@pytest.mark.parametrize("action", ["probe", "clip", "chunk"])
+@pytest.mark.parametrize("action", ["inspect", "clip", "chunk"])
 def test_local_video_timeout_has_no_remote_outcome(action, tmp_path, monkeypatch):
     from click.testing import CliRunner
 
@@ -427,7 +437,7 @@ def test_local_video_timeout_has_no_remote_outcome(action, tmp_path, monkeypatch
         )
         exe.chmod(0o755)
     flags = {
-        "probe": [],
+        "inspect": [],
         "clip": ["--start", "0", "--end", "1", "--output", str(tmp_path / "out.mp4")],
         "chunk": ["--seconds", "1", "--output-dir", str(tmp_path / "parts")],
     }

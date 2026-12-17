@@ -355,12 +355,12 @@ local actions are ready even if the VLM is unconfigured. Before using `video cha
 The same optional plugin provides local operations without a model endpoint:
 
 ```bash
-cosmos video probe --video input.mp4
+cosmos video inspect --video input.mp4
 cosmos video clip --video input.mp4 --start 1.5 --end 4 --output clip.mp4
 cosmos video chunk --video input.mp4 --seconds 2 --output-dir parts
 ```
 
-`probe` reports the first video stream's codec, encoded dimensions, counterclockwise display
+`inspect` reports the first video stream's codec, encoded dimensions, counterclockwise display
 rotation in degrees, average FPS and duration in seconds. At 90° or 270° the displayed width
 and height are swapped. `clip` writes only the MPEG-4 video track, from the start time up to,
 but excluding, the end time. Times are measured in seconds from the first video frame.
@@ -383,7 +383,7 @@ Resolve the enabled `video` tool through discovery and check `video.frame_io.API
 The following async operations run locally and create no toolkit jobs.
 
 * `check_inspection()` checks ffprobe. `inspect(path)` returns the stream metadata
-  and `frames`, the decoded frame count. The ordinary `video probe` command stays fast.
+  and `frames`, the decoded frame count. The CLI command `video inspect` skips frame counting.
 * `check_chain(fps)` exercises both codecs. `prepare(folder, fps)` runs this check
   and creates a sequence in a new folder inside the caller's temporary directory.
 * `sequence.append(path, expected=n, start=i, stop=j)` checks that the MP4 has
