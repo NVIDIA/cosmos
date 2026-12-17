@@ -140,14 +140,14 @@ async def predict(ctx: Context, inputs: ForwardInput, server: Settings) -> Predi
         return video, reported, await verify(io, video, expected)
 
     chunks = []
-    if len(inputs.actions) > layout.steps:
+    if len(inputs.actions) > layout.steps or inputs.generated_only:
         media, chunks, reported = await chain_video(
             ctx, inputs, image, layout.steps, fps, generate, io
         )
         # The aggregate is a local file. Only its constituent videos have backend reports.
         video = Generated(**media.model_dump(), effective=Effective())
         full = Observed(
-            frames=len(inputs.actions) + 1,
+            frames=len(inputs.actions) + (0 if inputs.generated_only else 1),
             fps=fps,
             resolution=f"{original_size[0]}x{original_size[1]}",
         )

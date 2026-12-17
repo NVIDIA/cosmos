@@ -19,6 +19,7 @@ Domain = Literal[
     "robomind-franka-dual",
     "camera_pose",
     "hand_pose",
+    "agibotworld",
 ]
 View = Literal["ego_view", "wrist_view", "third_person_view", "concat_view"]
 Number = Annotated[float, Field(strict=True, allow_inf_nan=False)]
@@ -183,6 +184,16 @@ DOMAINS: dict[Domain, DomainConfig] = {
         ),
         normalization="Apply human_hand_pose_lerobot_stats.json once, then clamp to [-1, 1].",
     ),
+    "agibotworld": DomainConfig(
+        ActionLayout(steps=16, action_dim=29),
+        default_fps=10,
+        image_size=480,
+        views=("concat_view", "ego_view"),
+        columns=named("head", POSE) + named("right", ARM) + named("left", ARM),
+        translation="Head camera and wrist deltas in their previous frames, in metres",
+        gripper="Right then left gripper open fraction at the next observation (unitless)",
+        stats="agibotworld_beta_lerobot_stats.json",
+    ),
 }
 
 
@@ -198,6 +209,11 @@ class ForwardInput(Empty):
         False,
         strict=True,
         description="Allow multiple sequential model calls for a long trajectory",
+    )
+    generated_only: bool = Field(
+        False,
+        strict=True,
+        description="Omit the initial conditioning frame from the MP4. Requires the video plugin.",
     )
     actions: Path | Trajectory = Field(
         description="Prepared rows or a JSON file. Use the selected domain's column order.",
@@ -284,6 +300,11 @@ def caption(inputs: ForwardInput, width: int, height: int, fps: int) -> str:
             "and the bottom-right view looks at the scene from the right side."
         ),
     }
+    if inputs.domain == "agibotworld":
+        framing["concat_view"] = (
+            "The head camera looks down at the workspace in the top row. "
+            "The bottom row shows the left and right wrist cameras, respectively."
+        )
     ratios = {"1,1": 1, "4,3": 4 / 3, "3,4": 3 / 4, "16,9": 16 / 9, "9,16": 9 / 16}
     # Include the starting frame. Use the same precision for both caption fields.
     duration = f"{(config.layout.steps + 1) / fps:.2f}s"

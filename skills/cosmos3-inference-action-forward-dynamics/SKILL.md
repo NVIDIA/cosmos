@@ -2,7 +2,7 @@
 name: cosmos3-inference-action-forward-dynamics
 description: >
   Run Cosmos3 action forward dynamics: a start image plus an action trajectory (AV ego poses, camera poses,
-  Bridge, DROID, Fractal, RoboMIND or UMI gripper actions, 57D human hand pose) rolled out into a future video with Cosmos3-Nano (Edge /
+  AgiBotWorld, Bridge, DROID, Fractal, RoboMIND or UMI gripper actions, 57D human hand pose) rolled out into a future video with Cosmos3-Nano (Edge /
   Super where a notebook offers them) through cosmos_framework, diffusers, TensorRT-LLM, vLLM-Omni or SGLang.
   Use when the user asks to "predict future frames from actions", "run forward dynamics with Cosmos3",
   "generate a driving video from ego poses or a trajectory", "roll out a DROID or UMI action chunk
@@ -207,6 +207,36 @@ PYTHONPATH="$COSMOS_FRAMEWORK_ROOT${PYTHONPATH:+:$PYTHONPATH}" "$prep_python" sc
   "$COSMOS_ROOT/cookbooks/cosmos3/generator/action/assets/human_hand_pose_lerobot_example" "$run"
 ```
 
+### AgiBotWorld multi-view rollout
+
+Use the [Nano model card](https://huggingface.co/nvidia/Cosmos3-Nano/blob/2cb71cf6eccc2a8146b1fe1de958835cdb6266d1/README.md)
+example. Confirm `capabilities.chain` and that four model calls are intended before submission.
+The first image shows the head camera above both wrist cameras. The
+[Framework loader](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/cosmos_framework/data/generator/action/datasets/agibotworld_beta_lerobot_dataset.py)
+orders each action as head motion (9), right wrist and gripper (10), then left wrist and gripper (10).
+Keep the supplied normalized values and task text. The helper checks each chunk before joining its rows.
+Download the two public files when network access is available, or use a local copy with the same hashes.
+
+```bash
+example="$(mktemp -d)"
+run="$example/run"
+url=https://huggingface.co/nvidia/Cosmos3-Nano/resolve/2cb71cf6eccc2a8146b1fe1de958835cdb6266d1/assets/example_action_fd_agibotworld
+(
+  set -eu
+  cd "$example"
+  curl -fLsS "${url}_first_frame.png" -o first_frame.png
+  curl -fLsS "${url}_action_chunks.json" -o action_chunks.json
+  sha256sum -c <<'HASHES'
+78b7288846b05c2265f4aa9a31b7aa905d75e0154c2126adcf8472432a81053c  first_frame.png
+ba8408f727f9c77d4450b239069f81e9cdd9d099bf05da7f33f5bfb4cb2d55cd  action_chunks.json
+HASHES
+) && "$prep_python" scripts/prepare_example.py agibotworld "$example/first_frame.png" "$example/action_chunks.json" "$run"
+```
+
+The request sets `chain` and `generated_only`. Expect four 17-frame clips at 10 Hz and a
+64-frame output lasting 6.4 seconds. Check the four reports at offsets 0, 16, 32 and 48.
+Inspect the joins at output frames 15–16, 31–32 and 47–48 for duplicated images or jumps.
+
 ### Predict a longer recording
 
 For a longer LeRobot prediction, pass `--steps N` to the preparation command above.
@@ -261,7 +291,9 @@ the job record. Check the backend request ID before considering a retry for an u
 Only after `result.status` is `completed`, compare `submitted_actions` and, when available,
 `reported_actions` in `result.json` with the saved array.
 When `capabilities.video_validation` is true, check `observed` and `warnings` for the saved file
-and each chunk. Expect one more frame than action rows at the prepared rate and input resolution.
+and each chunk. Each backend clip includes a conditioning frame. The final MP4 should have one
+frame per action at the prepared rate and input resolution, plus the initial frame unless
+`generated_only` is true.
 If `observed` is null, report that the file was not verified automatically. Investigate warnings
 before resubmitting a job. Keep the backend's `effective` values separate from file measurements.
 

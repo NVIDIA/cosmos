@@ -47,7 +47,7 @@ def combine_reports(chunks):
 async def chain_video(ctx, inputs, image, steps, fps, generate, io):
     if io is None:
         raise ToolkitError(
-            "configuration", "Enable the video plugin with frame I/O v1 to chain predictions", 3
+            "configuration", "Enable the video plugin with frame I/O v1 to assemble predictions", 3
         )
     rows = inputs.actions
     offsets = starts(len(rows), steps)
@@ -72,7 +72,10 @@ async def chain_video(ctx, inputs, image, steps, fps, generate, io):
                 ctx.observe("action_chunk", {"start": start, "request_id": video.request_id})
                 # Keep the previous prediction at a join, skipping the reconstructed input.
                 image = await sequence.append(
-                    path, expected=steps + 1, start=1 if start else 0, stop=stop - start + 1
+                    path,
+                    expected=steps + 1,
+                    start=1 if start or inputs.generated_only else 0,
+                    stop=stop - start + 1,
                 )
 
             joined = base / "joined.mp4"

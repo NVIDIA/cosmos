@@ -64,7 +64,19 @@ def check_inference_steps(num_inference_steps):
 
 
 def write_inputs(
-    output, image, actions, provenance, *, domain, view, fps, prompt, seed, num_inference_steps, chunk_steps=STEPS
+    output,
+    image,
+    actions,
+    provenance,
+    *,
+    domain,
+    view,
+    fps,
+    prompt,
+    seed,
+    num_inference_steps,
+    chunk_steps=STEPS,
+    generated_only=False,
 ):
     if not prompt.strip():
         raise ValueError("Provide a task description")
@@ -83,6 +95,8 @@ def write_inputs(
     }
     if len(actions) > chunk_steps:
         request["chain"] = True
+    if generated_only:
+        request["generated_only"] = True
     output.mkdir(parents=True, exist_ok=False)
     image.save(request["image"])
     (output / "actions.json").write_text(values + "\n")

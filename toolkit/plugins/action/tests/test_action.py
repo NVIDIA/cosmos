@@ -579,6 +579,7 @@ def test_chain_preflight(tmp_path, server, monkeypatch):
     file.write_text(json.dumps(TRAJECTORY * 2))
     predict(code=2)
     predict("--chain", "--output", "start.png", code=2)
+    predict("--chain", "--generated-only", code=3)
     predict("--chain", code=3)
     assert not server
 
@@ -626,6 +627,58 @@ def test_chain_cli(tmp_path, server, monkeypatch, length):
         chunk = result["chunks"][i]
         assert chunk["request_id"] == f"job{i}" and chunk["effective"]["frames"] == 17
         assert chunk["start"] == start and chunk["reported_actions"] == rows[start : start + 16]
+
+
+@pytest.mark.parametrize("length", [16, 28, 64])
+def test_generated_only_handoffs(tmp_path, server, monkeypatch, length):
+    layout = DOMAINS["agibotworld"].describe()
+    assert [layout["columns"][i] for i in (0, 9, 18, 19, 28)] == [
+        "head_pos_x",
+        "right_pos_x",
+        "right_gripper",
+        "left_pos_x",
+        "left_gripper",
+    ]
+    rows = [[i] * 29 for i in range(length)]
+    (tmp_path / "a.json").write_text(json.dumps(rows))
+    offsets = {16: [0], 28: [0, 12], 64: [0, 16, 32, 48]}[length]
+    server.videos = [VIDEO] * len(offsets)
+
+    class Sequence:
+        def __init__(self):
+            self.frames = []
+
+        async def append(self, path, *, expected, start, stop):
+            assert expected == 17 and start == 1
+            offset = len(self.frames)
+            self.frames.extend(range(offset + start, offset + stop))
+            image = path.parent / "next.png"
+            Image.new("RGB", (2, 2), (self.frames[-1], 0, 0)).save(image)
+            return image
+
+        async def encode(self, path):
+            assert self.frames == list(range(1, length + 1))
+            path.write_bytes(VIDEO)
+
+    async def prepare(folder, fps):
+        assert fps == 10
+        return Sequence()
+
+    monkeypatch.setattr(cosmos_action, "frame_io", lambda ctx: SimpleNamespace(prepare=prepare))
+    result = predict("--chain", "--generated-only", domain="agibotworld")["result"]
+    assert result["reported_actions"] == rows
+    assert [chunk["start"] for chunk in result["chunks"]] == offsets
+    requests = [form_fields(req) for req in server if req.method == "POST"]
+    for offset, fields in zip(offsets, requests, strict=True):
+        params = json.loads(fields["extra_params"])
+        assert (
+            params["domain_name"] == "agibotworld" and params["action_view_point"] == "concat_view"
+        )
+        assert params["action"] == rows[offset : offset + 16]
+        assert "wrist" in json.loads(fields["prompt"])["cinematography"]["framing"]
+        if offset:
+            with Image.open(BytesIO(fields["input_reference"])) as image:
+                assert image.getpixel((0, 0))[0] == offset
 
 
 def test_uncertain_overlap():
@@ -731,6 +784,14 @@ def test_real_chain_and_short_output(tmp_path, server, monkeypatch):
         )
     )["streams"][0]
     assert stream["nb_read_frames"] == "29" and stream["avg_frame_rate"] == "5/1"
+
+    server.clear()
+    server.videos = [good] * 4
+    (tmp_path / "a.json").write_text(json.dumps([[0] * 29] * 64))
+    result = predict("--chain", "--generated-only", domain="agibotworld")["result"]
+    assert result["observed"] == {"frames": 64, "fps": 10, "resolution": "64x64"}
+    assert not any("requested 65" in w for w in result["warnings"])
+    (tmp_path / "a.json").write_text(json.dumps((TRAJECTORY * 2)[:28]))
 
     server.clear()
     original = httpx.AsyncClient.send

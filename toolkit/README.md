@@ -194,7 +194,8 @@ completed job. It uses the `generate image2video` server and credentials. The pl
 selects the asynchronous `/v1/videos` route even if `configure` chose the synchronous
 route for Generate. It leaves the saved configuration unchanged.
 
-Tested with Cosmos3-Nano and Cosmos3-Edge on vLLM-Omni. Use the model ID or alias
+The UMI and Bridge examples have been tested with Cosmos3-Nano and Cosmos3-Edge
+on vLLM-Omni. The other examples target Cosmos3-Nano. Use the model ID or alias
 served by your deployment. `cosmos action --check` verifies that the server lists the
 configured model. To verify forward dynamics support, run a prediction and check
 the action report and the video.
@@ -248,6 +249,7 @@ cosmos action forward-dynamics --domain umi --image "$assets/images/umi.png" \
 | RoboMIND dual Franka | `robomind-franka-dual` | 10 Hz | `concat_view` | 480 |
 | Camera poses | `camera_pose` | 30 Hz | `ego_view` | 480 |
 | Human hands | `hand_pose` | 15 Hz | `ego_view` | 480 |
+| AgiBotWorld Beta | `agibotworld` | 10 Hz | `concat_view` | 480 |
 
 Camera chunks contain 60 relative poses with 9 values each. All other chunks
 have 16 steps. Dual Franka uses the base model's 20 values per step
@@ -255,6 +257,9 @@ have 16 steps. Dual Franka uses the base model's 20 values per step
 pass a single composite image with the main camera above the left and right views.
 Human hands use 57 values per step. Start with the camera pose delta, then
 the right wrist and fingertips, then the left wrist and fingertips.
+AgiBotWorld uses 29 values per step. Put the head camera first, followed by
+the right and left wrists with their grippers. Its composite image shows the
+head camera above the left and right wrist views.
 
 Use the [forward dynamics recipe](../skills/cosmos3-inference-action-forward-dynamics/SKILL.md)
 to prepare model inputs. Align the starting image and actions in time, apply the
@@ -266,7 +271,7 @@ from the domain preset and sends the starting image's actual width and height in
 The plugin sends the domain and numeric array as `extra_params.domain_name`
 and `extra_params.action`. The model receives a separate text description.
 
-Expect one predicted frame per action plus the starting image. For example, a
+By default expect one predicted frame per action plus the starting image. For example, a
 16-step Bridge clip at 5 fps has 17 frames and plays for 3.40 s. Its final frame
 starts at 3.20 s. Compare `submitted_actions` with
 `reported_actions` in the result. A missing or malformed action report gives
@@ -280,7 +285,13 @@ one model request per chunk, rounded up. Install the optional `video` plugin
 with frame I/O v1 and system FFmpeg 4.4+ with PNG and MPEG-4 support.
 Check `capabilities.chain` before use. The plugin tests the codecs again at the
 requested rate before submitting the first request. Single predictions work
-without the video plugin or FFmpeg.
+without the video plugin or FFmpeg when keeping the starting frame.
+
+Pass `--generated-only` to exclude the first conditioning frame as well as
+the reconstructed inputs at each join. This option uses the video plugin
+even for a single chunk. With `--chain --generated-only`, the AgiBotWorld
+example yields 64 frames at 10 fps from four 16-step requests. Each
+individual request still returns 17 frames, including its conditioning frame.
 
 ```bash
 cosmos action forward-dynamics --domain umi --image "$assets/images/umi.png" \

@@ -176,6 +176,53 @@ class PreparedTest(unittest.TestCase):
                 prepare_robot.digest(image),
             )
 
+    @staticmethod
+    def agibot():
+        return {
+            "domain_name": "agibotworld",
+            "view_point": "concat_view",
+            "fps": 10,
+            "image_size": 480,
+            "action_chunk_size": 16,
+            "action_shape_per_chunk": [16, 29],
+            "num_chunks": 4,
+            "action_chunks": [[[i / 10] * 29 for _ in range(16)] for i in range(4)],
+            "prompt": "Pick up items",
+        }
+
+    def test_agibot_checks_every_chunk_before_flattening(self):
+        data = self.agibot()
+        for field in ("num_chunks", "domain_name", "view_point", "fps", "prompt", "image_size"):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                prepare_example.agibot_rows({**data, field: None})
+        chunks = data["action_chunks"]
+        chunks[1].append(chunks[2].pop())
+        with self.assertRaisesRegex(ValueError, "16 actions"):
+            prepare_example.agibot_rows(data)
+        chunks[2].append(chunks[1].pop())
+        chunks[3][-1].pop()
+        with self.assertRaisesRegex(ValueError, "29 finite"):
+            prepare_example.agibot_rows(data)
+
+    @unittest.skipUnless(importlib.util.find_spec("PIL"), "Requires Pillow")
+    def test_agibot_workflow(self):
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            image, actions, output = root / "input.png", root / "fixture.json", root / "out"
+            data = self.agibot()
+            actions.write_text(json.dumps(data))
+            Image.new("RGB", (640, 720)).save(image)
+            prepare_example.prepare("agibotworld", image, actions, output)
+            request = json.loads((output / "request.json").read_text())
+            self.assertEqual(request["prompt"], data["prompt"])
+            self.assertEqual((request["domain"], request["view"], request["fps"]), ("agibotworld", "concat_view", 10))
+            self.assertTrue(request["chain"] and request["generated_only"])
+            rows = json.loads((output / "actions.json").read_text())
+            self.assertEqual(rows, [row for chunk in data["action_chunks"] for row in chunk])
+            self.assertEqual(json.loads((output / "provenance.json").read_text())["chunk_starts"], [0, 16, 32, 48])
+
     def test_bad_prepared_rows(self):
         for rows in ([], [[1] * 9] * 59, [[0] * 10] * 60, [[False] * 9] * 60, [[float("nan")] * 9] * 60):
             with self.subTest(rows=len(rows)), self.assertRaises(ValueError):
