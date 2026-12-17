@@ -25,6 +25,7 @@ from pydantic import (
 
 from .contracts import ToolkitError
 from .discovery import MANIFEST, Manifest, read_manifest
+from .http_client import sync_client
 from .runtime import Runtime, atomic_write
 
 DEFAULT_URL = "https://raw.githubusercontent.com/NVIDIA/cosmos/main/toolkit/catalog.json"
@@ -133,7 +134,7 @@ def default_source() -> str:
 
 def fetch(url: str) -> bytes:
     """Validate each redirect before following it, including its transport scheme."""
-    with httpx.Client(timeout=30, follow_redirects=False) as client:
+    with sync_client(timeout=30, follow_redirects=False) as client:
         for _ in range(6):
             https_url(url)
             with client.stream("GET", url) as response:
