@@ -227,7 +227,7 @@ if __name__ == "__main__":
         flags = ["--parallelism-preset=latency", "-i", "custom inputs/scene.jsonl", "-o", "my results",
                  "--checkpoint-path", "Cosmos3-Nano", "--video-save-quality", "8", "--image_size", "480",
                  "--seed", "0", "--benchmark", "--no-guardrails"]
-        for args in (flags, ["-i", "other.jsonl", "-o", "inverse", "--checkpoint-path=Cosmos3-Nano"]):
+        for args in (flags, ["-i", "other.jsonl", "-o", "inverse", "--checkpoint-path=Cosmos3-Nano", "--resume"]):
             launched = self.run_helper('bash "$LAUNCHER" av "$COSMOS_FRAMEWORK_ROOT" ' + shlex.join(args), **env)
             self.assertEqual(launched.returncode, 0, launched.stderr)
             self.assertNotIn(env["HF_TOKEN"], launched.stdout + launched.stderr)
@@ -248,20 +248,20 @@ if __name__ == "__main__":
     def test_image_launch_with_tee_and_external_venv(self):
         env = self.launcher_fixture()
         external = self.work / "separate env"
-        env.update(UV_PROJECT_ENVIRONMENT=str(external), LD_LIBRARY_PATH="/host/libs")
+        env.update(UV_PROJECT_ENVIRONMENT=str(external), LD_LIBRARY_PATH="/usr/local/cuda/compat:/driver/lib64")
         self.assertEqual(self.run_helper('source "$HELPER" checkout', **env).returncode, 0)
         (external / "bin").mkdir(parents=True)
         (external / "bin/python").symlink_to(sys.executable)
         (self.checkout / "cosmos_framework/scripts/inference.py").write_text("""import os, sys
 from pathlib import Path
 assert Path(sys.executable) == Path(os.environ["UV_PROJECT_ENVIRONMENT"]) / "bin/python"
-assert os.environ["LD_LIBRARY_PATH"] == ""
+assert os.environ["LD_LIBRARY_PATH"] == "/usr/local/cuda/compat:/driver/lib64"
 main = None
 """)
         torchrun = external / "bin/torchrun"
         torchrun.write_text("""#!/bin/bash
 set -eu
-[[ $LD_LIBRARY_PATH == "" && $CUDA_VISIBLE_DEVICES == 3 ]]
+[[ $LD_LIBRARY_PATH == "/usr/local/cuda/compat:/driver/lib64" && $CUDA_VISIBLE_DEVICES == 3 ]]
 [[ $HF_TOKEN == test-environment-only ]]
 [[ ${HF_HUB_CACHE:-} == "$EXPECTED_CACHE" ]]
 printf '%s\\n' "$@" > invocation.txt
@@ -272,7 +272,7 @@ exit "${TORCHRUN_EXIT:-0}"
         cache = self.checkout / f".cosmos-framework-hub-{os.geteuid()}"
         setup = self.run_helper(
             'bash "$LAUNCHER" setup "$COSMOS_FRAMEWORK_ROOT" Cosmos3-Edge Cosmos3-Nano',
-            **{**env, "LD_LIBRARY_PATH": ""},
+            **env,
         )
         self.assertEqual(setup.returncode, 0, setup.stderr)
         self.assertTrue(cache.is_dir())  # Nano, the second model, needed the private cache.
@@ -282,6 +282,8 @@ exit "${TORCHRUN_EXIT:-0}"
         for checkpoint in ("Cosmos3-Edge", "Cosmos3-Nano", "/custom checkpoint"):
             args = ["--parallelism-preset=throughput", "--no-guardrails", "--checkpoint-path", checkpoint,
                     "--seed=0", "-i", "payload folder/input.json", "-o", "custom outputs"]
+            if checkpoint == "/custom checkpoint":
+                args.append("--resume")
             cmd = ('set -o pipefail; bash "$LAUNCHER" image "$COSMOS_FRAMEWORK_ROOT" '
                    + shlex.join(args) + ' 2>&1 | tee launch.log')
             env["EXPECTED_CACHE"] = str(cache) if checkpoint.startswith("Cosmos3-") else ""

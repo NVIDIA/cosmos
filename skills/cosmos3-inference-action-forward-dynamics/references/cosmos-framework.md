@@ -11,9 +11,9 @@ python -m cosmos_framework.scripts.inference
 
 Forward dynamics predicts future visual observations from an initial image and an action trajectory. This notebook is written as a first-run cookbook: clone or locate the framework source, install dependencies from scratch, verify the GPU environment, build AV, robotics, UMI, and human hand-pose input specs, run inference, and visualize generated videos.
 
-Tested path from the audit:
+Framework environment for this walkthrough
 
-- Framework checkout: `packages/cosmos3`
+- Framework checkout: `$COSMOS_FRAMEWORK_ROOT` (a separate, pinned checkout)
 - Install command: `uv sync --all-extras --group=cu130-train`
 - Backend: Cosmos Framework / `cosmos_framework.scripts.inference`
 - Models: `Cosmos3-Nano` (default), `Cosmos3-Edge`, and `Cosmos3-Super`
@@ -34,11 +34,7 @@ Before running the notebook:
 uvx hf@latest auth login
 ```
 
-or set:
-
-```bash
-export HF_TOKEN=<your_token>
-```
+Alternatively, supply `HF_TOKEN` through your environment before starting the notebook.
 
 4. Use a disk/cache location with enough free space. Nano downloads and CUDA dependencies can use tens of GiB.
 

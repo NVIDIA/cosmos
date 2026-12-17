@@ -3,7 +3,7 @@
 ## Cosmos Framework
 
 Follow the [inference Skill](../SKILL.md) and its source,
-[Framework Bimanual inference](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/docs/inference_bimanual.md).
+[Framework Bimanual inference](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/docs/inference_bimanual.md).
 They provide the native install, HF download, input checker, generation command
 and output checks. Use the Framework revision selected by `framework-env.sh` and the default model revision.
 Use `tools/check_bimanual_mixed_inputs.py` to validate the manifests and assets
@@ -87,10 +87,11 @@ After following the canonical data contract, replace the illustrative row with
 59 finite values per action row. Values are already mapped, masked, and
 normalized. Do not apply another normalization.
 
-For four rows, use `"agibotworld"` or four names. The pinned Framework
-preflight rejects `["agibotworld"]` for multiple rows. See the
-[sidecar examples](input-contract.md#inference-action-sidecar) for compatibility
-and mixed-domain routing.
+For four AgiBot rows, `"agibotworld"` and `["agibotworld"]` both pass
+preflight and route all four rows to domain 15. To switch domains, supply
+four names in row order. See the
+[sidecar examples](input-contract.md#inference-action-sidecar).
+
 Include `domain_names` in the sidecar for the native inference CLI even when
 the manifest sets `domain_name`. Run `tools/check_bimanual_mixed_inputs.py`
 before inference to check every row against its checkpoint domain and validity

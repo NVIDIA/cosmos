@@ -32,7 +32,7 @@ Both paragraph and timestamped captions are supported. Our training data uses
 timestamped descriptions, and we have empirically found them more effective for
 generation. The [reference scene's two variants](reference-scene.md#choose-a-caption-style)
 show both formats and how to select them. Prefer timestamped captions for
-post-training too, using the [target-grounded training workflow](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cosmos3-post-train-simulation-auto/references/data-contract.md#training-captions).
+post-training too, using the [target-grounded training workflow](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-post-train-simulation-auto/references/data-contract.md#training-captions).
 
 Read the [caption policy](#caption-policy) section completely before authoring.
 It contains the traffic, appearance, four-property, and timing rules.

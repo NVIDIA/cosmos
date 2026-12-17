@@ -5,9 +5,16 @@ and its generated media. `sample_outputs.json` records the request status and
 lists output files; a successful generation has `status: success`. The run's
 `setup_args.json` records setup options.
 
-Re-running the same request regenerates the video and overwrites matching
-files, including successful outputs. Use a fresh output directory to retain
-previous results for comparison.
+By default, repeating a request regenerates the video and replaces matching
+files. To continue an interrupted run, add `--resume` to the inference command
+with the same inputs, settings, checkpoint and output directory. Framework
+reuses successful samples only when their `sample_outputs.json` receipt
+matches the run and all listed files exist and are nonempty. It retries
+failed samples and missing outputs.
+
+If the request changed or a legacy receipt lacks `resume_key`, regenerate
+without `--resume`. Use a fresh directory for comparisons and scoring so older
+outputs cannot enter the new evaluation. Timing runs always execute.
 
 With the walkthrough's `transfer_output_size: model`, `vision.mp4` is the
 generated RGB video:
@@ -35,7 +42,7 @@ For the example2 depth walkthrough, prepare a time-aligned RGB target at
 `<gt-dir>/example2_depth.mp4` with the same crop and resolution as the
 prediction (832 × 480, 121 frames at 30 FPS).
 
-The [pinned Framework vision scorer](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/docs/evaluation.md#scoring-pre-generated-videos)
+The [pinned Framework vision scorer](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/docs/evaluation.md#scoring-pre-generated-videos)
 expects numbered outputs. Copy the prediction to
 `example2_depth/0/vision.mp4` under a fresh scoring root and pass that root
 as `--predictions-dir`. With [Framework #493](https://github.com/NVIDIA/cosmos-framework/pull/493),

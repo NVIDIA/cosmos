@@ -79,7 +79,7 @@ $FRAMEWORK_DIR/cosmos_framework/inference/prompting_templates/external_api/t2v_i
 For inference appearance edits, change desired colors, materials, lighting or
 environment while preserving the spatial intent of the control. Start with
 one edit. Use [caption preparation](caption-guide.md) for new
-training targets and the [data contract](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cosmos3-post-train-simulation-transfer/references/data-contract.md) for alignment and
+training targets and the [data contract](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-post-train-simulation-transfer/references/data-contract.md) for alignment and
 resizing.
 
 Local preparation uses exclusive bounds `[0, decoded frame count)` and the

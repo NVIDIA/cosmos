@@ -46,7 +46,7 @@ The guide and server clients are under `references/`; SGLang imports `scripts/bi
 - For requested held-out PSNR evaluation, use the
   [evaluation protocol](references/evaluation.md). Generation alone does not start scoring.
 
-This workflow follows the [Bimanual inference tutorial](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/docs/inference_bimanual.md).
+This workflow follows the [Bimanual inference tutorial](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/docs/inference_bimanual.md).
 Use the Framework revision selected by `framework-env.sh` with the default revision of
 `nvidia/Cosmos3-Nano-Sim-Bimanual`.
 
@@ -60,14 +60,14 @@ Use the Framework revision selected by `framework-env.sh` with the default revis
 
 ## Prerequisites
 
-Framework installation, environment setup and checkpoint download in general: [cosmos3-setup](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cosmos3-setup/SKILL.md).
+Framework installation, environment setup and checkpoint download in general: [cosmos3-setup](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-setup/SKILL.md).
 The model-specific prerequisites follow, with this model's inference-only install; the vLLM-Omni and SGLang sections name
 their own server and client requirements.
 
 Use a dedicated Framework checkout with Python 3.13, Git LFS, FFmpeg shared
 libraries and a CUDA-compatible GPU allocation. Set `FRAMEWORK_DIR` to that
 checkout. If you already use its training environment, reuse it. For an
-inference-only environment, follow [setup](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/docs/setup.md) and run:
+inference-only environment, follow [setup](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/docs/setup.md) and run:
 
 > **Skill note (not in the source):** the source installs `--group cu130 --extra guardrail` only. At the cosmos-framework revision this skill pins, `python -m cosmos_framework.scripts.inference` imports `wandb` (through `cosmos_framework/runtime/profiling/allocator_stats.py`), which only the `train` extra installs, so that install stops with `ModuleNotFoundError: No module named 'wandb'`. This skill adds `--extra train`.
 
@@ -182,9 +182,9 @@ Each input row supplies:
 - One non-empty plain-text prompt with `format_prompt_as_json=false`.
 - `model_mode: forward_dynamics` and `action_condition: true`.
 - `action_space: normalized_unified_v1` and `T` finite 59D action rows.
-- A `domain_names` string for the whole sequence or a list with one name per
-  action row. The [pinned Framework checker](references/input-contract.md#inference-action-sidecar)
-  rejects one-element lists for multiple rows.
+- For a single domain, set [`domain_names`](references/input-contract.md#inference-action-sidecar)
+  to a string or a one-element list. Both apply to all `T` action rows.
+  For mixed domains, supply one name per row in order.
 - `action_chunk_size: T`, `num_frames: T+1` and the action-aligned `fps`.
 
 The published examples default to 900 actions and 901 frames at 30 FPS. This
@@ -307,6 +307,8 @@ Keep the selected initial-scene or future-described policy fixed for evaluation.
 
 ### 5. Generate video
 
+Native Framework inference regenerates outputs by default. Add `--resume` after the inference flags to continue an unchanged run in the same output directory. Use a fresh directory for comparisons.
+
 From the same activated Framework environment:
 
 ```bash
@@ -363,7 +365,7 @@ flicker, identity changes and agreement with the actions.
 
 #### Use your own Stage 3 checkpoint
 
-First [export the Stage 3 student](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cosmos3-post-train-simulation-bimanual/SKILL.md#export-and-check-inference)
+First [export the Stage 3 student](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-post-train-simulation-bimanual/SKILL.md#export-and-check-inference)
 from its saved resolved config, selecting regular or EMA weights explicitly.
 Set `CHECKPOINT_DIR` to that complete export and choose a new `OUTPUT_DIR`.
 
@@ -457,19 +459,19 @@ ffprobe -v error -select_streams v:0 -count_frames \
 
 The [Framework inference contract](references/inference-contract.md#cosmos-framework)
 links the native input checks and current schema rules. Use
-[Framework troubleshooting](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/docs/faq.md) for environment/runtime failures.
+[Framework troubleshooting](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/docs/faq.md) for environment/runtime failures.
 
 ## Troubleshooting
 
 Start with the [troubleshooting reference](references/troubleshooting.md): its symptom table leads to the procedures
 for runtime and access, input validation, generation and evaluation. For environment problems shared by all models,
-use [cosmos3-env-troubleshoot](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cosmos3-env-troubleshoot/SKILL.md). Launch, training-progress and checkpoint symptoms
+use [cosmos3-env-troubleshoot](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-env-troubleshoot/SKILL.md). Launch, training-progress and checkpoint symptoms
 are not covered here: the opening note of the troubleshooting reference links their procedures, and training itself is
-the [Sim-Bimanual post-training skill](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cosmos3-post-train-simulation-bimanual/SKILL.md).
+the [Sim-Bimanual post-training skill](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-post-train-simulation-bimanual/SKILL.md).
 
 ## Adapt the model
 
-To train or distill the model on your own data, use the [Sim-Bimanual post-training skill](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cosmos3-post-train-simulation-bimanual/SKILL.md).
+To train or distill the model on your own data, use the [Sim-Bimanual post-training skill](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-post-train-simulation-bimanual/SKILL.md).
 
 ## Reference files
 
@@ -505,7 +507,7 @@ To train or distill the model on your own data, use the [Sim-Bimanual post-train
 | [cosmos3-inference-simulation](../cosmos3-inference-simulation/SKILL.md)                   | Entry skill of the Simulation models: model chooser, shared prerequisites, validation checklist                   |
 | [cosmos3-inference-simulation-auto](../cosmos3-inference-simulation-auto/SKILL.md)         | Transfer-Auto and Sim-Auto: multi-camera driving video                                                            |
 | [cosmos3-inference-simulation-transfer](../cosmos3-inference-simulation-transfer/SKILL.md) | Sim-Transfer: 480p video from a caption and one control video                                                     |
-| [Sim-Bimanual post-training skill](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cosmos3-post-train-simulation-bimanual/SKILL.md)     | Training and distillation of this model, and the export of a Stage 3 student                                      |
-| [cosmos3-setup](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cosmos3-setup/SKILL.md)                                                 | Framework installation, environment setup, checkpoint download                                                    |
-| [cosmos3-inference](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cosmos3-inference/SKILL.md)                                         | Framework inference in general: offline batch generation, parallelism options, input formats, sampling parameters |
-| [cosmos3-env-troubleshoot](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cosmos3-env-troubleshoot/SKILL.md)                           | Environment, installation and runtime errors                                                                      |
+| [Sim-Bimanual post-training skill](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-post-train-simulation-bimanual/SKILL.md)     | Training and distillation of this model, and the export of a Stage 3 student                                      |
+| [cosmos3-setup](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-setup/SKILL.md)                                                 | Framework installation, environment setup, checkpoint download                                                    |
+| [cosmos3-inference](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-inference/SKILL.md)                                         | Framework inference in general: offline batch generation, parallelism options, input formats, sampling parameters |
+| [cosmos3-env-troubleshoot](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-env-troubleshoot/SKILL.md)                           | Environment, installation and runtime errors                                                                      |

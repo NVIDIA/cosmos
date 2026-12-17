@@ -45,7 +45,7 @@ Report contradictions and suggested corrections without invoking a rewrite.
 An existing `captions.json` is a camera-to-body mapping, not an inference request.
 Check the release reader and resolved text before packaging sidecars.
 
-For training labels, follow [target-grounded captions](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cosmos3-post-train-simulation-auto/references/data-contract.md#training-captions)
+For training labels, follow [target-grounded captions](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-post-train-simulation-auto/references/data-contract.md#training-captions)
 instead. Plausible appearance assignment for future generated RGB must not become
 invented descriptions of unchanged real RGB training targets.
 
