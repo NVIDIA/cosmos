@@ -271,19 +271,22 @@ async def run(ctx, inputs, settings):
     raise ToolkitError("interrupted", "Try explicit resume")
 async def resume(ctx, inputs, settings):
     assert any(o["data"].get("step") == "downloaded" for o in ctx.jobstore.observations(ctx.job_id))
-    return Output(text=inputs.text)
+    assert inputs.text == "https://media.test/image?token=resume-test"
+    return Output(text="x")
 class Echo(Tool):
     name = "echo"
     summary = "Resumable example"
     actions = {"run": Action(Input, Output, run, resume=resume)}
 """)
-    response = invoke("echo", "run", "--text", "x")
+    response = invoke("echo", "run", "--text", "https://media.test/image?token=resume-test")
+    assert "resume-test" not in response.output
     assert response.exit_code == 1
     job_id = json.loads(response.stdout)["job"]["job_id"]
     payload(invoke("jobs", "resume", job_id))
     job = wait_terminal(runtime.jobstore, job_id)
     assert job.status == "completed"
     assert job.attempt == 2
+    assert not list((runtime.home / "job-urls").iterdir())
     assert job.result == {"text": "x"}
     assert len(runtime.jobstore.list()) == 1
     assert any(o["attempt"] == 1 for o in runtime.jobstore.observations(job_id))
@@ -313,3 +316,44 @@ def test_secret_settings_are_references_not_values(disk, runtime, invoke, monkey
     assert snapshot["token"] == {"$cosmos_secret": {"field": "token", "source": "env"}}
     assert "do-not-store-credential" not in json.dumps(response)
     assert b"do-not-store-credential" not in runtime.jobstore.path.read_bytes()
+
+
+def test_url_credentials_stay_out_of_jobs_and_do_not_collapse_requests(runtime):
+    store = runtime.jobstore
+    image = "https://media.test/frame.png?sig=private-image&expires=9"
+    endpoint = "https://user:private-pass@model.test/v1?token=private-endpoint"
+    block = {"image_url": {"url": image}}
+    inputs = {"messages": [{"content": [block]}], "text": "https://public.test/ok"}
+    snapshot = {"inputs": inputs, "settings": {"endpoint": endpoint}}
+    job, created = store.create("chat", snapshot, key="same", timeout=30)
+    assert created and store.execution_input(store.get(job.job_id)) == snapshot
+    assert job.input["inputs"]["text"] == inputs["text"]
+    assert store.create("chat", snapshot, key="same", timeout=30)[1] is False
+    with pytest.raises(ToolkitError, match="different input"):
+        store.create(
+            "chat", {**snapshot, "settings": {"endpoint": endpoint + "2"}}, key="same", timeout=30
+        )
+    folder = runtime.home / "job-urls"
+    (private,) = folder.iterdir()
+    assert private.stat().st_mode & 0o777 == 0o600
+    assert folder.stat().st_mode & 0o777 == 0o700
+    store.observe(job.job_id, 1, "source", block)
+    store.finish(job.job_id, 1, "failed", error={"details": {"message": f"Rejected {endpoint}"}})
+    assert not private.exists()
+    for content in (
+        json.dumps(store.record(job.job_id)),
+        store.path.read_bytes().decode(errors="ignore"),
+    ):
+        assert all(s not in content for s in ("private-image", "private-pass", "private-endpoint"))
+
+
+def test_missing_or_changed_url_file_fails_closed(runtime):
+    store = runtime.jobstore
+    job, _ = store.create("chat", {"image": "https://example.test/img?sig=original"})
+    (path,) = (runtime.home / "job-urls").iterdir()
+    path.write_text(path.read_text().replace("original", "changed"))
+    with pytest.raises(ToolkitError, match="protected job URLs"):
+        store.execution_input(job)
+    path.unlink()
+    with pytest.raises(ToolkitError, match="protected job URLs"):
+        store.execution_input(job)
