@@ -14,7 +14,7 @@ _REFERENCE = re.compile(r"\[private-url:[0-9a-f]{32}\]")
 def _map_strings(value: Any, transform: Callable[[str], str]) -> Any:
     if isinstance(value, str):
         return transform(value)
-    if isinstance(value, list):
+    if isinstance(value, (list, tuple)):
         return [_map_strings(item, transform) for item in value]
     if isinstance(value, dict):
         return {transform(k): _map_strings(v, transform) for k, v in value.items()}
@@ -24,8 +24,7 @@ def _map_strings(value: Any, transform: Callable[[str], str]) -> Any:
 def redact_urls(value: Any, private: dict[str, str] | None = None) -> Any:
     """Only execution inputs get recoverable references. Reports need no secret copy."""
 
-    def protect(match: re.Match[str]) -> str:
-        url = match[0]
+    def protect(url: str) -> str:
         authority = url.split("://", 1)[1].partition("/")[0]
         if "@" not in authority and "?" not in url and "#" not in url:
             return url
@@ -35,7 +34,15 @@ def redact_urls(value: Any, private: dict[str, str] | None = None) -> Any:
         private[reference] = url
         return reference
 
-    return _map_strings(value, lambda text: _URL.sub(protect, text))
+    def mask(text: str) -> str:
+        # Structured URL fields can contain spaces before HTTP client encoding.
+        if _URL.match(text.lstrip()):
+            masked = protect(text)
+            if masked != text:
+                return masked
+        return _URL.sub(lambda match: protect(match[0]), text)
+
+    return _map_strings(value, mask)
 
 
 def restore_urls(snapshot: dict, private: dict[str, str]) -> dict:
