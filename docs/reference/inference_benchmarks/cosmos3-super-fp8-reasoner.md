@@ -12,13 +12,18 @@ Serving measurements use AIPerf. Each request uses 50 text input tokens and one 
 
 [Datacenter vLLM](#datacenter) · [NIM 2.2.0](#nim-serving) · [Single-token presets](#nim-ttft)
 
-**Single-GPU datacenter results available for both engines**
+**NIM 2.2.0 vs standalone vLLM 0.34.0**
 
-| GPU | Standalone vLLM 0.34.0 | NIM 2.2.0 |
-|---|---|---|
-| B200 | [vLLM](#b200-1-gpu) | [NIM default](#b200-default) |
-| B300 | [vLLM](#b300-1-gpu) | [NIM default](#b300-default) |
-| GB300 | [vLLM](#gb300-1-gpu) | [NIM default](#gb300-default) |
+NIM delivered higher request throughput in all 48 matched single-GPU configurations, with a median of 1.65× vLLM's.
+
+| GPU | NIM faster | NIM / vLLM throughput (median) | Results |
+|---|---:|---:|---|
+| B200 | 16/16 | 1.61× | [vLLM](#b200-1-gpu) · [NIM](#b200-default) |
+| B300 | 16/16 | 1.31× | [vLLM](#b300-1-gpu) · [NIM](#b300-default) |
+| GB300 | 16/16 | 2.04× | [vLLM](#gb300-1-gpu) · [NIM](#gb300-default) |
+| **All** | **48/48** | **1.65×** | |
+
+Each ratio compares request throughput for the same GPU, video rate, output length and concurrency. Multi-GPU vLLM results have no NIM counterpart.
 
 ## Datacenter
 

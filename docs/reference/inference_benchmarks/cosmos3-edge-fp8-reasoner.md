@@ -12,18 +12,21 @@ See [measurement settings and reproduction limits](benchmark_methodology.md). Di
 
 [Datacenter vLLM](#datacenter) · [Enterprise vLLM](#enterprise) · [Embedded vLLM](#embedded) · [NIM 2.2.0](#nim-serving) · [Embedded NIM](#nim-embedded)
 
-**Single-GPU datacenter results available for both engines**
+**NIM 2.2.0 vs standalone vLLM 0.34.0**
 
-| GPU | Standalone vLLM 0.34.0 | NIM 2.2.0 |
-|---|---|---|
-| RTX PRO 6000 Blackwell Server Edition | [vLLM](#rtx-pro-6000-blackwell-server-edition) | [NIM default](#rtx-pro-6000-blackwell-server-edition-default) |
-| H20 | [vLLM](#h20) | [NIM default](#h20-default) |
-| H100 80GB HBM3 | [vLLM](#h100-80gb-hbm3) | [NIM default](#h100-80gb-hbm3-default) |
-| H200 141GB HBM3e | [vLLM](#h200-141gb-hbm3e) | [NIM default](#h200-141gb-hbm3e-default) |
-| H100 NVL | [vLLM](#h100-nvl) | [NIM default](#h100-nvl-default) |
-| H200 NVL | [vLLM](#h200-nvl) | [NIM default](#h200-nvl-default) |
+NIM delivered higher request throughput in all 48 matched configurations, with a median of 1.92× vLLM's.
 
-For comparisons, use the 100-token rows. Some single-token requests returned empty replies.
+| GPU | NIM faster | NIM / vLLM throughput (median) | Results |
+|---|---:|---:|---|
+| RTX PRO 6000 Blackwell Server Edition | 8/8 | 1.57× | [vLLM](#rtx-pro-6000-blackwell-server-edition) · [NIM](#rtx-pro-6000-blackwell-server-edition-default) |
+| H20 | 8/8 | 1.47× | [vLLM](#h20) · [NIM](#h20-default) |
+| H100 80GB HBM3 | 8/8 | 2.17× | [vLLM](#h100-80gb-hbm3) · [NIM](#h100-80gb-hbm3-default) |
+| H200 141GB HBM3e | 8/8 | 2.27× | [vLLM](#h200-141gb-hbm3e) · [NIM](#h200-141gb-hbm3e-default) |
+| H100 NVL | 8/8 | 1.67× | [vLLM](#h100-nvl) · [NIM](#h100-nvl-default) |
+| H200 NVL | 8/8 | 2.09× | [vLLM](#h200-nvl) · [NIM](#h200-nvl-default) |
+| **All** | **48/48** | **1.92×** | |
+
+Each ratio compares request throughput for the same GPU, video rate, output length and concurrency. Only 100-token outputs are compared because some one-token requests returned empty replies.
 
 ## Datacenter
 

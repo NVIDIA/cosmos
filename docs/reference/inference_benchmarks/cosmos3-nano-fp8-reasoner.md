@@ -10,19 +10,24 @@ See [measurement settings and reproduction limits](benchmark_methodology.md). Di
 
 [Datacenter vLLM](#datacenter) · [Enterprise vLLM](#enterprise) · [NIM 2.2.0](#nim-serving) · [Single-token presets](#nim-ttft)
 
-**Single-GPU datacenter results available for both engines**
+**NIM 2.2.0 vs standalone vLLM 0.34.0**
 
-| GPU | Standalone vLLM 0.34.0 | NIM 2.2.0 |
-|---|---|---|
-| RTX PRO 6000 Blackwell Server Edition | [vLLM](#rtx-pro-6000-blackwell-server-edition) | [NIM default](#rtx-pro-6000-blackwell-server-edition-default) |
-| H20 | [vLLM](#h20) | [NIM default](#h20-default) |
-| H100 80GB HBM3 | [vLLM](#h100-80gb-hbm3) | [NIM default](#h100-80gb-hbm3-default) |
-| H200 141GB HBM3e | [vLLM](#h200-141gb-hbm3e) | [NIM default](#h200-141gb-hbm3e-default) |
-| H100 NVL | [vLLM](#h100-nvl) | [NIM default](#h100-nvl-default) |
-| H200 NVL | [vLLM](#h200-nvl) | [NIM default](#h200-nvl-default) |
-| B200 | [vLLM](#b200) | [NIM default](#b200-default) |
-| B300 | [vLLM](#b300) | [NIM default](#b300-default) |
-| GB300 | [vLLM](#gb300) | [NIM default](#gb300-default) |
+NIM delivered higher request throughput in 122 of 144 matched configurations, with a median of 1.35× vLLM's. Standalone vLLM was faster on B200 and B300 at concurrency 64 and above (median 0.89× and 0.77×). On GB300, standalone vLLM was limited by CPU video preprocessing at high concurrency.
+
+| GPU | NIM faster | NIM / vLLM throughput (median) | Results |
+|---|---:|---:|---|
+| RTX PRO 6000 Blackwell Server Edition | 16/16 | 1.41× | [vLLM](#rtx-pro-6000-blackwell-server-edition) · [NIM](#rtx-pro-6000-blackwell-server-edition-default) |
+| H20 | 16/16 | 1.52× | [vLLM](#h20) · [NIM](#h20-default) |
+| H100 80GB HBM3 | 15/16 | 1.23× | [vLLM](#h100-80gb-hbm3) · [NIM](#h100-80gb-hbm3-default) |
+| H200 141GB HBM3e | 15/16 | 1.23× | [vLLM](#h200-141gb-hbm3e) · [NIM](#h200-141gb-hbm3e-default) |
+| H100 NVL | 16/16 | 1.45× | [vLLM](#h100-nvl) · [NIM](#h100-nvl-default) |
+| H200 NVL | 16/16 | 1.24× | [vLLM](#h200-nvl) · [NIM](#h200-nvl-default) |
+| B200 | 7/16 | 0.93× | [vLLM](#b200) · [NIM](#b200-default) |
+| B300 | 5/16 | 0.79× | [vLLM](#b300) · [NIM](#b300-default) |
+| GB300 | 16/16 | 3.12× | [vLLM](#gb300) · [NIM](#gb300-default) |
+| **All** | **122/144** | **1.35×** | |
+
+Each ratio compares request throughput for the same GPU, video rate, output length and concurrency.
 
 ## Datacenter
 
