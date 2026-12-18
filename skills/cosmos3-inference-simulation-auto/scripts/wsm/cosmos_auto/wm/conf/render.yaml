@@ -14,6 +14,9 @@ input_root: ???
 output_root: ???
 clip_id_json: null
 camera_type: ftheta
+# OpenGL context: auto = EGL on Linux (NVIDIA, or Mesa llvmpipe without an
+# NVIDIA EGL vendor), CGL on macOS; egl / cgl force one backend.
+gl_backend: auto
 post_training: false
 novel_pose_folder: null
 manual_split: null

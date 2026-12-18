@@ -57,6 +57,10 @@ class CosmosAVConfig:
 
     clip_id_json: Optional[str] = field(default=None)
     camera_type: str = field(default="ftheta")
+    # OpenGL context for rasterization. "auto" selects EGL on Linux (the GPU
+    # Ray assigns, or Mesa llvmpipe when GLVND selects Mesa) and CGL on macOS.
+    # "egl" and "cgl" force one backend.
+    gl_backend: str = field(default="auto")
     post_training: bool = field(default=False)
     novel_pose_folder: Optional[str] = field(default=None)
     version: str = field(default="v4")

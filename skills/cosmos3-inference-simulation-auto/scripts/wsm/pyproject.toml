@@ -43,7 +43,7 @@ markers = [
     "L0: fast semantic tests",
     "L1: extended tests",
     "CPU: does not require a GPU",
-    "GPU: requires a GPU and EGL",
+    "GPU: requires OpenGL rendering (NVIDIA or Mesa EGL, or macOS CGL)",
 ]
 
 [tool.ruff.lint]

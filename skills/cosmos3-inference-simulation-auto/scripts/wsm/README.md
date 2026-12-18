@@ -36,6 +36,13 @@ Use Linux, Python 3.11 or newer, an NVIDIA GPU and driver, OpenGL/EGL
 configuration inspection do not require a GPU. In containers expose the GPU
 and set `NVIDIA_DRIVER_CAPABILITIES=compute,utility,graphics`.
 
+NVIDIA EGL is the supported production path. For CI and previews the renderer
+also runs without an NVIDIA GPU: with the default `gl_backend=auto` it uses
+Mesa's software EGL (llvmpipe, packages `libegl1 libegl-mesa0 libgl1
+libgl1-mesa-dri`) on Linux and CGL on macOS, and computes LiDAR depth with
+PyTorch on the CPU. These paths are slower and can differ from NVIDIA output by
+a pixel at anti-aliased edges.
+
 On Ubuntu/Debian, install the video and graphics runtime plus the development
 headers needed to build ModernGL/glcontext on platforms without prebuilt wheels
 (including Linux ARM):
@@ -182,7 +189,12 @@ python tools/check_portability.py dist/*.whl dist/*.tar.gz
 ```
 
 Tests cover scene conversion, calibration, palettes, geometry, and frame selection.
-GPU/EGL rendering is checked separately using the included scene. The audit also
+Rendering is opt-in: `RUN_RENDER_TESTS=1 python -m pytest -q --confcutdir=. tests/wm/render_regression_test.py`
+renders three frames of the included scene for an F-theta and a pinhole camera,
+checks each MP4, and compares the F-theta frames with the goldens in
+`tests/wm/goldens/render` on coarse blocks, so NVIDIA EGL, Mesa llvmpipe and
+macOS CGL pass alike.
+`UPDATE_RENDER_GOLDENS=1` rewrites the goldens after an intended visual change. The audit also
 checks resources inside archives and built distributions. Source version and
 file hashes are recorded in [PROVENANCE.json](PROVENANCE.json); the LiDAR
 source snapshot is recorded in [LIDAR_PROVENANCE.json](LIDAR_PROVENANCE.json).

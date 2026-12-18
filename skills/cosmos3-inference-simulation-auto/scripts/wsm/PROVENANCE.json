@@ -7,7 +7,7 @@
     },
     "README.md": {
       "source_sha256": "07ecb0c17f3bb9683e4ad9d4adf436acc9706cbe49ec94c146b2642c4698d2aa",
-      "sha256": "671958e4965edbca7794ed40a2fa20619c16bf514e3e4f539b62d08839b1f483"
+      "sha256": "90b40ef2a39919b19b819a87d2b60298f4a18864428bb310fe851d534cae3595"
     },
     "cosmos_auto/__init__.py": {
       "source_sha256": "ab8377648e059b2e4de54b9e32de28c869cf3c67730feb83ef6be578b689330e",
@@ -55,7 +55,7 @@
     },
     "cosmos_auto/wm/cli.py": {
       "source_sha256": "2e13b2dadf4aab01fe256cc850e75abda2dc5addf4efab65258f15fccfb3a870",
-      "sha256": "418c90829bfc22f74554eb447726eb9d6e999447e5e6d25c36b68dd298ec5a17"
+      "sha256": "74b0a54e0d15a5b9bd5df5645e5dd08817b74cf20498e5efaaa5cc6e6e0e3f69"
     },
     "cosmos_auto/wm/color_scheme/config_color_bbox.json": {
       "source_sha256": "6f8047621d3b1789ec253a8c828e5fe929e610e9719c5d53f58b6d1e34a15c55",
@@ -175,7 +175,7 @@
     },
     "cosmos_auto/wm/conf/render.yaml": {
       "source_sha256": "2972d6c90fd437746ef945d81e1910a6b0bd618d276e459b39b0d96ccd9e869e",
-      "sha256": "4cddd2ac17c3871cf1420269e06b9667734c2099e4d77ede2587757084ae0e8c"
+      "sha256": "f5630d7f074758eebcb1e432e644ec3f77fcf37091959c7fe7828a42c8785f11"
     },
     "cosmos_auto/wm/conf/resolution_spec/__init__.py": {
       "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -203,11 +203,11 @@
     },
     "cosmos_auto/wm/config.py": {
       "source_sha256": "65b23cddb8fbe7500127fe963e78b0c72801aeed8da75ce1658d94f1e4e1d338",
-      "sha256": "d96ec0939a863a525ce95268c17fdac2af0c2d74a41c6629e9e6cc5eadd2e14d"
+      "sha256": "7074194fda1c2f2b8305abbc9b51c6b19899f6b7fc00cb9af95e42150ee2b31d"
     },
     "cosmos_auto/wm/graphics_utils.py": {
       "source_sha256": "ec4f827f9ac22541b0f91b92b62061f9c5121f0395b69aa6114927f0b80a8074",
-      "sha256": "ec4f827f9ac22541b0f91b92b62061f9c5121f0395b69aa6114927f0b80a8074"
+      "sha256": "0d69d3eab59465b4ae7056a8330ecaecd296e3a29c1fa0fe31482657b00ace0e"
     },
     "cosmos_auto/wm/laneline_utils.py": {
       "source_sha256": "4612270b0c8f44f1f2581826c323e569aee95127af8070c22616d6584d7d5b24",
@@ -343,7 +343,7 @@
     },
     "docs/wsm4.md": {
       "source_sha256": "31343e3590d4c5b6e3b78220c299c0bc176bf0b6d6f575c80e2949ac906ce8ce",
-      "sha256": "ce49661a60939d15b648394d47f9d88ad32f89ed7d16b14c883c7bdd5ebc1681"
+      "sha256": "0c622bd871dd97d27765020009c42c0a354c4fb8d7694af768b36cd13c40382e"
     },
     "examples/rds_hq/.gitattributes": {
       "source_sha256": "116c15b65825b94cdce725a6c380e58928b054dc861b6b7b07f5eae549a7c2e9",
@@ -403,7 +403,7 @@
     },
     "pyproject.toml": {
       "source_sha256": "a8e6a85cc7652b70a254cafe4a82c2c4b16cd742d04242cb93c3e9177ffe58e3",
-      "sha256": "696430b59007a08bc8d4ed0c6fc2f824fd28d693f719be441958452334cfcdc8"
+      "sha256": "2a0af4e47af9837f7bd516b2fd6316bb8b7d7a4d8f600e42fb34591ee2941f72"
     },
     "skills/scenario-to-rds-hq/SKILL.md": {
       "source_sha256": "e561055deb05d369cde14a2b8fef4df24a2d409dbab8dc4b6431af5e4f129425",
@@ -475,7 +475,7 @@
     },
     "tests/wm/wmv4_below_level_filter_test.py": {
       "source_sha256": "51752b8cb8e2a10abf61bf5d502fe407e19eea7888e0cf69ce867891d914f982",
-      "sha256": "51752b8cb8e2a10abf61bf5d502fe407e19eea7888e0cf69ce867891d914f982"
+      "sha256": "21b17931847e527ef388ef8dbbd7f21c7d2b6b2ffbaf877a47fb8cd5f09bcab8"
     },
     "tests/wm/wmv4_road_boundaries_test.py": {
       "source_sha256": "bf7f667c3f347203bbb3c04a6aa08ee3f3f671906535b5bd4f1c3a5e00382fae",
@@ -502,7 +502,8 @@
     "Standalone documentation paths and portability validation",
     "Framework backsync documentation uses the full repository checkout and standalone pytest boundary",
     "Markdown table formatting follows the containing repository checks",
-    "Pinhole bounding-box edges use native calibration with per-frame GPU buffer cleanup and regression tests"
+    "Pinhole bounding-box edges use native calibration with per-frame GPU buffer cleanup and regression tests",
+    "Selectable OpenGL backend (NVIDIA EGL by default, Mesa llvmpipe EGL or macOS CGL), CPU LiDAR depth fallback and opt-in render regression goldens"
   ],
   "incremental_sources": [
     {
