@@ -2,287 +2,290 @@
 
 [Back to the inference benchmark index](../inference_benchmarks.md)
 
-These tables measure text output through **vLLM** and, in separate sections, **NIM**, with FP8 weights. Latencies are milliseconds; request and output-token throughput are per second. Lower latency and higher throughput are better. Each system uses **one GPU or one integrated platform**; concurrency is the number of simultaneous client requests.
+The benchmark sends the same video repeatedly. Earlier **vLLM** runs could reuse the preprocessed clip. In the refreshed runs, vLLM processes the clip for each request to better represent traffic with distinct videos. Software versions also changed, so the measurements do not isolate the effect of caching.
 
-The vLLM workload uses 50 text input tokens and one 374×374, 30-second synthetic video: 30 frames at 1 FPS or 60 frames at 2 FPS. Requested output length is 1 or 100 tokens. KV-cache precision is separate from model-weight precision. Blank cells have no validated published measurement and must not be read as lack of support.
+Each row in the refreshed tables describes one workload. Concurrency counts simultaneous requests. Lower time to first token (TTFT), end-to-end request latency and inter-token latency (ITL) are better. Higher request and output-token rates are better. A dash means ITL is undefined for one output token. See the [workload and cache settings](benchmark_methodology.md#reasoner-workload-and-timing).
 
-See [measurement settings and reproduction limits](benchmark_methodology.md). Displayed values retain the source's available precision; trailing zeros do not imply additional measurement accuracy.
+[Datacenter](#datacenter) · [Enterprise](#enterprise)
 
-The synthetic-video workload is served with AIPerf. Exact runtime builds and complete prompt payloads were not retained with every measurement; these results describe the recorded configuration rather than a fully pinned reproduction environment. Some Super single-token runs returned empty replies with the `qwen3` parser, and some H20 runs timed out. Missing results are left blank. Where single-token metrics are available despite empty replies, they describe the successful requests shown by the request-count row and do not establish a zero-error serving rate.
+The vLLM tables use FP8 weights. Each vLLM run uses one GPU or integrated platform. The [NIM measurements](#nim-serving) below use separate serving settings.
 
 ## Datacenter
 
-### B200
+### RTX PRO 6000 Blackwell Server Edition
 
-#### Input 50 / Output 1 / Video 1 FPS
-
-| Metric | Concurrency 1 | Concurrency 64 | Concurrency 128 | Concurrency 256 |
-|---|---:|---:|---:|---:|
-| Time To First Token (ms) | 127.70 | 1126.40 | 1996.10 | 3800.40 |
-| Request Latency (ms) | 127.70 | 1126.40 | 1996.10 | 3800.40 |
-| Request Count (requests) | 50 | 320 | 256 | 512 |
-| Request Throughput (Req/s) | 7.70 | 51.80 | 50.00 | 51.80 |
-| Output Token Throughput (Tok/s) | 8.00 | 52.00 | 50.00 | 52.00 |
-
-#### Input 50 / Output 1 / Video 2 FPS
-
-| Metric | Concurrency 1 | Concurrency 64 | Concurrency 128 | Concurrency 256 |
-|---|---:|---:|---:|---:|
-| Time To First Token (ms) | 152.70 | 2306.10 | 3968.90 | 7767.60 |
-| Request Latency (ms) | 152.70 | 2306.10 | 3968.90 | 7767.60 |
-| Request Count (requests) | 50 | 320 | 256 | 512 |
-| Request Throughput (Req/s) | 6.50 | 25.00 | 24.70 | 25.10 |
-| Output Token Throughput (Tok/s) | 6.00 | 25.00 | 25.00 | 25.00 |
-
-#### Input 50 / Output 100 / Video 1 FPS
-
-| Metric | Concurrency 1 | Concurrency 64 | Concurrency 128 | Concurrency 256 |
-|---|---:|---:|---:|---:|
-| Time To First Token (ms) | 137.80 | 957.70 | 1629.90 | 2999.80 |
-| Request Latency (ms) | 449.00 | 2091.40 | 3733.10 | 6851.90 |
-| Request Count (requests) | 50 | 320 | 256 | 512 |
-| Request Throughput (Req/s) | 2.20 | 28.90 | 34.10 | 37.00 |
-| Output Token Throughput (Tok/s) | 222.00 | 2886.00 | 3405.00 | 3697.00 |
-
-### B300
-
-#### Input 50 / Output 1 / Video 1 FPS
-
-| Metric | Concurrency 1 | Concurrency 64 | Concurrency 128 | Concurrency 256 |
-|---|---:|---:|---:|---:|
-| Time To First Token (ms) | 96.40 | 1160.20 | 2048.40 | 3725.20 |
-| Request Latency (ms) | 96.40 | 1160.20 | 2048.40 | 3725.20 |
-| Request Count (requests) | 50 | 320 | 256 | 512 |
-| Request Throughput (Req/s) | 10.30 | 50.70 | 48.80 | 53.30 |
-| Output Token Throughput (Tok/s) | 10.00 | 51.00 | 49.00 | 53.00 |
-
-#### Input 50 / Output 1 / Video 2 FPS
-
-| Metric | Concurrency 1 | Concurrency 64 | Concurrency 128 | Concurrency 256 |
-|---|---:|---:|---:|---:|
-| Time To First Token (ms) | 115.20 | 2175.30 | 3756.50 | 7220.70 |
-| Request Latency (ms) | 115.20 | 2175.30 | 3756.50 | 7220.70 |
-| Request Count (requests) | 50 | 320 | 256 | 512 |
-| Request Throughput (Req/s) | 8.60 | 26.70 | 25.80 | 26.90 |
-| Output Token Throughput (Tok/s) | 9.00 | 27.00 | 26.00 | 27.00 |
-
-#### Input 50 / Output 100 / Video 1 FPS
-
-| Metric | Concurrency 1 | Concurrency 64 | Concurrency 128 | Concurrency 256 |
-|---|---:|---:|---:|---:|
-| Time To First Token (ms) | 108.50 | 1092.00 | 1673.10 | 2970.90 |
-| Request Latency (ms) | 414.70 | 2190.00 | 3699.80 | 6887.90 |
-| Request Count (requests) | 50 | 320 | 256 | 512 |
-| Request Throughput (Req/s) | 2.40 | 27.50 | 34.40 | 33.40 |
-| Output Token Throughput (Tok/s) | 240.00 | 2749.00 | 3435.00 | 3335.00 |
+| FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 1 | 1 | 50 / 50 | 229.73 | 229.73 | — | 4.321 | 4.32 |
+| 1 | 1 | 64 | 320 / 320 | 5427.21 | 5427.21 | — | 10.702 | 10.70 |
+| 1 | 1 | 128 | 256 / 256 | 9117.18 | 9117.18 | — | 10.694 | 10.69 |
+| 1 | 1 | 256 | 512 / 512 | 18143.29 | 18143.29 | — | 10.674 | 10.67 |
+| 1 | 100 | 1 | 50 / 50 | 231.20 | 980.69 | 7.57 | 1.017 | 101.74 |
+| 1 | 100 | 64 | 320 / 320 | 2636.52 | 8400.26 | 58.22 | 7.593 | 759.26 |
+| 1 | 100 | 128 | 256 / 256 | 4071.29 | 17067.11 | 131.27 | 7.423 | 742.31 |
+| 1 | 100 | 256 | 512 / 512 | 11724.86 | 38162.02 | 267.04 | 6.500 | 649.97 |
+| 2 | 1 | 1 | 50 / 50 | 398.72 | 398.72 | — | 2.495 | 2.50 |
+| 2 | 1 | 64 | 320 / 320 | 11432.04 | 11432.04 | — | 5.060 | 5.06 |
+| 2 | 1 | 128 | 256 / 256 | 19282.45 | 19282.45 | — | 5.026 | 5.03 |
+| 2 | 1 | 256 | 512 / 512 | 38410.54 | 38410.54 | — | 5.031 | 5.03 |
+| 2 | 100 | 1 | 50 / 50 | 414.56 | 1190.00 | 7.83 | 0.839 | 83.89 |
+| 2 | 100 | 64 | 320 / 320 | 3940.75 | 17097.65 | 133.11 | 3.726 | 372.27 |
+| 2 | 100 | 128 | 256 / 256 | 11463.83 | 38229.90 | 270.36 | 3.255 | 325.53 |
+| 2 | 100 | 256 | 512 / 512 | 42056.53 | 72561.98 | 308.14 | 3.170 | 316.95 |
 
 ### H20
 
-#### Input 50 / Output 1 / Video 1 FPS
-
-| Metric | Concurrency 1 | Concurrency 64 | Concurrency 128 | Concurrency 256 |
-|---|---:|---:|---:|---:|
-| Time To First Token (ms) | 243.50 | 8060.50 | 13550.80 | 26907.40 |
-| Request Latency (ms) | 243.50 | 8060.50 | 13550.80 | 26907.40 |
-| Request Count (requests) | 50 | 320 | 256 | 512 |
-| Request Throughput (Req/s) | 4.10 | 7.20 | 7.20 | 7.20 |
-| Output Token Throughput (Tok/s) | 4.00 | 7.00 | 7.00 | 7.00 |
-
-#### Input 50 / Output 1 / Video 2 FPS
-
-| Metric | Concurrency 1 | Concurrency 64 | Concurrency 128 | Concurrency 256 |
-|---|---:|---:|---:|---:|
-| Time To First Token (ms) | 424.20 | 17074.70 | 28612.30 | 57130.30 |
-| Request Latency (ms) | 424.20 | 17074.70 | 28612.30 | 57130.30 |
-| Request Count (requests) | 50 | 320 | 256 | 512 |
-| Request Throughput (Req/s) | 2.30 | 3.40 | 3.40 | 3.40 |
-| Output Token Throughput (Tok/s) | 2.00 | 3.00 | 3.00 | 3.00 |
-
-#### Input 50 / Output 100 / Video 1 FPS
-
-| Metric | Concurrency 1 | Concurrency 64 | Concurrency 128 | Concurrency 256 |
-|---|---:|---:|---:|---:|
-| Time To First Token (ms) | 242.00 | 4217.60 | 6331.90 | 14186.70 |
-| Request Latency (ms) | 672.60 | 10940.10 | 21757.50 | 43833.30 |
-| Request Count (requests) | 50 | 320 | 256 | 512 |
-| Request Throughput (Req/s) | 1.50 | 5.80 | 5.80 | 5.70 |
-| Output Token Throughput (Tok/s) | 148.00 | 584.00 | 584.00 | 569.00 |
+| FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 1 | 1 | 50 / 50 | 379.30 | 379.30 | — | 2.621 | 2.62 |
+| 1 | 1 | 64 | 320 / 320 | 12294.32 | 12294.32 | — | 4.728 | 4.73 |
+| 1 | 1 | 128 | 256 / 256 | 20751.32 | 20751.32 | — | 4.692 | 4.69 |
+| 1 | 1 | 256 | 512 / 512 | 40840.42 | 40840.42 | — | 4.739 | 4.74 |
+| 1 | 100 | 1 | 50 / 50 | 382.82 | 821.97 | 4.44 | 1.213 | 121.30 |
+| 1 | 100 | 64 | 320 / 320 | 7561.45 | 15716.85 | 82.38 | 4.066 | 406.60 |
+| 1 | 100 | 128 | 256 / 256 | 10156.75 | 31020.60 | 210.75 | 4.105 | 410.55 |
+| 1 | 100 | 256 | 512 / 512 | 21344.60 | 62128.34 | 411.98 | 4.029 | 402.88 |
+| 2 | 1 | 1 | 50 / 50 | 690.42 | 690.42 | — | 1.443 | 1.44 |
+| 2 | 1 | 64 | 320 / 320 | 25494.33 | 25494.33 | — | 2.270 | 2.27 |
+| 2 | 1 | 128 | 256 / 256 | 42725.86 | 42725.86 | — | 2.267 | 2.27 |
+| 2 | 1 | 256 | 512 / 512 | 85093.82 | 85093.82 | — | 2.270 | 2.27 |
+| 2 | 100 | 1 | 50 / 50 | 683.66 | 1141.36 | 4.62 | 0.874 | 87.43 |
+| 2 | 100 | 64 | 320 / 320 | 9980.62 | 31741.35 | 219.83 | 2.012 | 201.19 |
+| 2 | 100 | 128 | 256 / 256 | 21085.77 | 63627.59 | 429.72 | 1.977 | 197.65 |
+| 2 | 100 | 256 | 512 / 512 | 69543.35 | 117600.21 | 485.42 | 1.975 | 197.47 |
 
 ### H100 80GB HBM3
 
-#### Input 50 / Output 1 / Video 1 FPS
+| FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 1 | 1 | 50 / 50 | 211.21 | 211.21 | — | 4.685 | 4.69 |
+| 1 | 1 | 64 | 320 / 320 | 3497.94 | 3497.94 | — | 16.642 | 16.64 |
+| 1 | 1 | 128 | 256 / 256 | 6279.58 | 6279.58 | — | 15.846 | 15.85 |
+| 1 | 1 | 256 | 512 / 512 | 12319.62 | 12319.62 | — | 16.013 | 16.01 |
+| 1 | 100 | 1 | 50 / 50 | 214.56 | 669.14 | 4.59 | 1.489 | 148.93 |
+| 1 | 100 | 64 | 320 / 320 | 1612.40 | 5185.12 | 36.09 | 12.074 | 1207.38 |
+| 1 | 100 | 128 | 256 / 256 | 4101.96 | 9263.72 | 52.14 | 12.518 | 1251.82 |
+| 1 | 100 | 256 | 512 / 512 | 9556.81 | 18854.36 | 93.91 | 12.864 | 1286.42 |
+| 2 | 1 | 1 | 50 / 50 | 351.04 | 351.04 | — | 2.830 | 2.83 |
+| 2 | 1 | 64 | 320 / 320 | 7182.12 | 7182.12 | — | 8.064 | 8.06 |
+| 2 | 1 | 128 | 256 / 256 | 12417.35 | 12417.35 | — | 7.882 | 7.88 |
+| 2 | 1 | 256 | 512 / 512 | 24310.40 | 24310.40 | — | 7.994 | 7.99 |
+| 2 | 100 | 1 | 50 / 50 | 371.84 | 839.49 | 4.72 | 1.188 | 118.78 |
+| 2 | 100 | 64 | 320 / 320 | 2561.53 | 9695.40 | 72.06 | 6.572 | 657.20 |
+| 2 | 100 | 128 | 256 / 256 | 7903.44 | 18643.47 | 108.49 | 6.521 | 652.12 |
+| 2 | 100 | 256 | 512 / 512 | 22400.51 | 33963.34 | 116.80 | 6.592 | 659.16 |
 
-| Metric | Concurrency 1 | Concurrency 64 | Concurrency 128 |
-|---|---:|---:|---:|
-| Time To First Token (ms) | 130.20 | 2186.80 | 3707.50 |
-| Request Latency (ms) | 130.20 | 2186.80 | 3707.50 |
-| Request Count (requests) | 50 | 320 | 256 |
-| Request Throughput (Req/s) | 7.60 | 26.60 | 26.30 |
-| Output Token Throughput (Tok/s) | 8.00 | 27.00 | 26.00 |
+### H200 141GB HBM3e
 
-#### Input 50 / Output 1 / Video 2 FPS
+| FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 1 | 1 | 50 / 50 | 207.85 | 207.85 | — | 4.765 | 4.77 |
+| 1 | 1 | 64 | 320 / 320 | 3506.05 | 3506.05 | — | 16.574 | 16.57 |
+| 1 | 1 | 128 | 256 / 256 | 6276.54 | 6276.54 | — | 15.861 | 15.86 |
+| 1 | 1 | 256 | 512 / 512 | 12340.22 | 12340.22 | — | 16.023 | 16.02 |
+| 1 | 100 | 1 | 50 / 50 | 209.64 | 582.03 | 3.76 | 1.712 | 171.15 |
+| 1 | 100 | 64 | 320 / 320 | 1907.98 | 4812.31 | 29.34 | 12.544 | 1254.35 |
+| 1 | 100 | 128 | 256 / 256 | 4376.61 | 8841.86 | 45.10 | 12.999 | 1299.90 |
+| 1 | 100 | 256 | 512 / 512 | 9483.73 | 16991.88 | 75.84 | 13.078 | 1307.75 |
+| 2 | 1 | 1 | 50 / 50 | 349.12 | 349.12 | — | 2.846 | 2.85 |
+| 2 | 1 | 64 | 320 / 320 | 7084.18 | 7084.18 | — | 8.177 | 8.18 |
+| 2 | 1 | 128 | 256 / 256 | 11994.74 | 11994.74 | — | 8.114 | 8.11 |
+| 2 | 1 | 256 | 512 / 512 | 24116.85 | 24116.85 | — | 8.062 | 8.06 |
+| 2 | 100 | 1 | 50 / 50 | 341.36 | 722.99 | 3.86 | 1.379 | 137.85 |
+| 2 | 100 | 64 | 320 / 320 | 3695.41 | 9295.03 | 56.57 | 6.859 | 685.84 |
+| 2 | 100 | 128 | 256 / 256 | 6801.20 | 18120.59 | 114.34 | 6.875 | 687.45 |
+| 2 | 100 | 256 | 512 / 512 | 17520.72 | 34744.04 | 173.97 | 6.934 | 693.41 |
 
-| Metric | Concurrency 1 | Concurrency 64 | Concurrency 128 |
-|---|---:|---:|---:|
-| Time To First Token (ms) | 192.70 | 4603.40 | 7709.70 |
-| Request Latency (ms) | 192.70 | 4603.40 | 7709.70 |
-| Request Count (requests) | 50 | 320 | 256 |
-| Request Throughput (Req/s) | 5.10 | 12.60 | 12.60 |
-| Output Token Throughput (Tok/s) | 5.00 | 13.00 | 13.00 |
+### H100 NVL
 
-#### Input 50 / Output 100 / Video 1 FPS
+| FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 1 | 1 | 50 / 50 | 212.97 | 212.97 | — | 4.658 | 4.66 |
+| 1 | 1 | 64 | 320 / 320 | 5282.39 | 5282.39 | — | 10.997 | 11.00 |
+| 1 | 1 | 128 | 256 / 256 | 8868.24 | 8868.24 | — | 10.981 | 10.98 |
+| 1 | 1 | 256 | 512 / 512 | 17723.57 | 17723.57 | — | 10.928 | 10.93 |
+| 1 | 100 | 1 | 50 / 50 | 213.59 | 654.83 | 4.46 | 1.522 | 152.23 |
+| 1 | 100 | 64 | 320 / 320 | 3261.93 | 7190.54 | 39.69 | 8.877 | 887.65 |
+| 1 | 100 | 128 | 256 / 256 | 4117.01 | 13946.80 | 99.29 | 9.111 | 911.13 |
+| 1 | 100 | 256 | 512 / 512 | 9730.01 | 27783.91 | 182.37 | 8.951 | 895.03 |
+| 2 | 1 | 1 | 50 / 50 | 366.56 | 366.56 | — | 2.713 | 2.71 |
+| 2 | 1 | 64 | 320 / 320 | 10848.66 | 10848.66 | — | 5.338 | 5.34 |
+| 2 | 1 | 128 | 256 / 256 | 18102.70 | 18102.70 | — | 5.363 | 5.36 |
+| 2 | 1 | 256 | 512 / 512 | 36232.75 | 36232.75 | — | 5.340 | 5.34 |
+| 2 | 100 | 1 | 50 / 50 | 378.59 | 829.95 | 4.56 | 1.202 | 120.18 |
+| 2 | 100 | 64 | 320 / 320 | 5199.81 | 14092.85 | 89.83 | 4.527 | 452.66 |
+| 2 | 100 | 128 | 256 / 256 | 9544.61 | 28053.22 | 186.96 | 4.450 | 444.96 |
+| 2 | 100 | 256 | 512 / 512 | 31218.02 | 52183.70 | 211.78 | 4.419 | 441.89 |
 
-| Metric | Concurrency 1 | Concurrency 64 | Concurrency 128 |
-|---|---:|---:|---:|
-| Time To First Token (ms) | 129.50 | 1437.70 | 2150.40 |
-| Request Latency (ms) | 575.80 | 3696.00 | 6761.40 |
-| Request Count (requests) | 50 | 320 | 256 |
-| Request Throughput (Req/s) | 1.70 | 17.20 | 18.70 |
-| Output Token Throughput (Tok/s) | 173.00 | 1724.00 | 1867.00 |
+### H200 NVL
 
-## Enterprise
+| FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 1 | 1 | 50 / 50 | 198.14 | 198.14 | — | 5.003 | 5.00 |
+| 1 | 1 | 64 | 320 / 320 | 3744.39 | 3744.39 | — | 15.531 | 15.53 |
+| 1 | 1 | 128 | 256 / 256 | 6433.72 | 6433.72 | — | 15.292 | 15.29 |
+| 1 | 1 | 256 | 512 / 512 | 12812.44 | 12812.44 | — | 15.240 | 15.24 |
+| 1 | 100 | 1 | 50 / 50 | 199.64 | 611.81 | 4.16 | 1.629 | 162.92 |
+| 1 | 100 | 64 | 320 / 320 | 2261.46 | 5213.87 | 29.82 | 12.192 | 1219.21 |
+| 1 | 100 | 128 | 256 / 256 | 3030.87 | 9979.79 | 70.19 | 12.631 | 1263.13 |
+| 1 | 100 | 256 | 512 / 512 | 6838.10 | 19751.02 | 130.44 | 12.694 | 1269.38 |
+| 2 | 1 | 1 | 50 / 50 | 329.55 | 329.55 | — | 3.017 | 3.02 |
+| 2 | 1 | 64 | 320 / 320 | 7686.54 | 7686.54 | — | 7.533 | 7.53 |
+| 2 | 1 | 128 | 256 / 256 | 12867.01 | 12867.01 | — | 7.543 | 7.54 |
+| 2 | 1 | 256 | 512 / 512 | 25786.99 | 25786.99 | — | 7.500 | 7.50 |
+| 2 | 100 | 1 | 50 / 50 | 330.96 | 751.82 | 4.25 | 1.326 | 132.64 |
+| 2 | 100 | 64 | 320 / 320 | 4297.39 | 10080.95 | 58.42 | 6.324 | 632.43 |
+| 2 | 100 | 128 | 256 / 256 | 6049.27 | 19749.62 | 138.39 | 6.397 | 639.70 |
+| 2 | 100 | 256 | 512 / 512 | 18073.34 | 38026.87 | 201.55 | 6.348 | 634.79 |
 
-### DGX Spark
+### B200
 
-#### Input 50 / Output 1 / Video 1 FPS
-
-| Metric | Concurrency 1 | Concurrency 64 | Concurrency 128 | Concurrency 256 |
-|---|---:|---:|---:|---:|
-| Time To First Token (ms) | 332.50 | 16537.70 | 27161.00 | 54829.50 |
-| Request Latency (ms) | 332.50 | 16537.70 | 27161.00 | 54829.50 |
-| Request Count (requests) | 50 | 320 | 256 | 512 |
-| Request Throughput (Req/s) | 3.00 | 3.50 | 3.60 | 3.50 |
-| Output Token Throughput (Tok/s) | 3.00 | 3.50 | 3.60 | 3.50 |
-
-#### Input 50 / Output 1 / Video 2 FPS
-
-| Metric | Concurrency 1 | Concurrency 64 | Concurrency 128 | Concurrency 256 |
-|---|---:|---:|---:|---:|
-| Time To First Token (ms) | 654.90 | 35324.40 | 58009.40 | 115832.30 |
-| Request Latency (ms) | 654.90 | 35324.40 | 58009.40 | 115832.30 |
-| Request Count (requests) | 50 | 320 | 256 | 512 |
-| Request Throughput (Req/s) | 1.50 | 1.60 | 1.70 | 1.70 |
-| Output Token Throughput (Tok/s) | 1.50 | 1.60 | 1.70 | 1.70 |
-
-#### Input 50 / Output 100 / Video 1 FPS
-
-| Metric | Concurrency 1 | Concurrency 64 | Concurrency 128 | Concurrency 256 |
-|---|---:|---:|---:|---:|
-| Time To First Token (ms) | 336.10 | 4876.40 | 39855.40 |  |
-| Request Latency (ms) | 4418.50 | 49985.80 | 103975.70 |  |
-| Request Count (requests) | 50 | 320 | 256 |  |
-| Request Throughput (Req/s) | 0.20 | 1.30 | 1.20 |  |
-| Output Token Throughput (Tok/s) | 22.60 | 126.60 | 115.40 |  |
-
-### DGX Station
-
-#### Input 50 / Output 1 / Video 1 FPS
-
-| Metric | Concurrency 1 | Concurrency 64 | Concurrency 128 | Concurrency 256 |
-|---|---:|---:|---:|---:|
-| Time To First Token (ms) | 73.60 | 921.10 | 1569.30 | 3290.00 |
-| Request Latency (ms) | 73.60 | 921.10 | 1569.30 | 3290.00 |
-| Request Count (requests) | 50 | 320 | 256 | 512 |
-| Request Throughput (Req/s) | 13.50 | 63.60 | 63.20 | 60.60 |
-| Output Token Throughput (Tok/s) | 13.50 | 63.60 | 63.20 | 60.60 |
-
-#### Input 50 / Output 1 / Video 2 FPS
-
-| Metric | Concurrency 1 | Concurrency 64 | Concurrency 128 | Concurrency 256 |
-|---|---:|---:|---:|---:|
-| Time To First Token (ms) | 72.90 | 1883.70 | 3228.90 | 6297.10 |
-| Request Latency (ms) | 72.90 | 1883.70 | 3228.90 | 6297.10 |
-| Request Count (requests) | 50 | 320 | 256 | 512 |
-| Request Throughput (Req/s) | 13.60 | 30.70 | 30.10 | 30.90 |
-| Output Token Throughput (Tok/s) | 13.60 | 30.70 | 30.10 | 30.90 |
-
-#### Input 50 / Output 100 / Video 1 FPS
-
-| Metric | Concurrency 1 | Concurrency 64 | Concurrency 128 | Concurrency 256 |
-|---|---:|---:|---:|---:|
-| Time To First Token (ms) | 85.40 | 703.40 | 1266.90 | 2409.20 |
-| Request Latency (ms) | 389.10 | 1759.70 | 3144.20 | 5804.00 |
-| Request Count (requests) | 50 | 320 | 256 | 512 |
-| Request Throughput (Req/s) | 2.60 | 36.30 | 40.40 | 43.60 |
-| Output Token Throughput (Tok/s) | 256.00 | 3626.20 | 4039.20 | 4355.60 |
-
-#### Input 50 / Output 100 / Video 2 FPS
-
-| Metric | Concurrency 1 | Concurrency 64 | Concurrency 128 | Concurrency 256 |
-|---|---:|---:|---:|---:|
-| Time To First Token (ms) | 80.60 | 1246.60 | 1752.70 | 2790.20 |
-| Request Latency (ms) | 393.50 | 3092.30 | 5754.90 | 10811.10 |
-| Request Count (requests) | 50 | 320 | 256 | 512 |
-| Request Throughput (Req/s) | 2.50 | 20.60 | 22.00 | 23.20 |
-| Output Token Throughput (Tok/s) | 253.10 | 2062.40 | 2197.70 | 2319.80 |
-
-## GB300 comparison — qwen3 parser
-
-### GB300
-
-#### Input 50 / Output 1 / Video 1 FPS
-
-| Metric | Concurrency 1 | Concurrency 64 | Concurrency 128 | Concurrency 256 |
-|---|---:|---:|---:|---:|
-| Time To First Token (ms) | 82.20 | 905.60 | 1624.30 | 3003.20 |
-| Request Latency (ms) | 82.20 | 905.60 | 1624.30 | 3003.20 |
-| Request Count (requests) | 50 | 320 | 256 | 512 |
-| Request Throughput (Req/s) | 12.10 | 65.20 | 62.30 | 60.80 |
-| Output Token Throughput (Tok/s) | 12.00 | 65.00 | 62.00 | 61.00 |
-
-#### Input 50 / Output 1 / Video 2 FPS
-
-| Metric | Concurrency 1 | Concurrency 64 | Concurrency 128 | Concurrency 256 |
-|---|---:|---:|---:|---:|
-| Time To First Token (ms) | 91.60 | 1862.50 | 3214.70 | 6257.40 |
-| Request Latency (ms) | 91.60 | 1862.50 | 3214.70 | 6257.40 |
-| Request Count (requests) | 50 | 320 | 256 | 512 |
-| Request Throughput (Req/s) | 10.80 | 30.90 | 28.30 | 31.10 |
-| Output Token Throughput (Tok/s) | 11.00 | 31.00 | 28.00 | 31.00 |
-
-#### Input 50 / Output 100 / Video 1 FPS
-
-| Metric | Concurrency 1 | Concurrency 64 | Concurrency 128 | Concurrency 256 |
-|---|---:|---:|---:|---:|
-| Time To First Token (ms) | 91.80 | 828.60 | 1269.60 | 2617.20 |
-| Request Latency (ms) | 412.30 | 1980.30 | 3088.50 | 6350.10 |
-| Request Count (requests) | 50 | 320 | 256 | 512 |
-| Request Throughput (Req/s) | 2.40 | 32.20 | 41.10 | 39.90 |
-| Output Token Throughput (Tok/s) | 242.00 | 3222.00 | 4109.00 |  |
+| FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 1 | 1 | 50 / 50 | 164.76 | 164.76 | — | 6.006 | 6.01 |
+| 1 | 1 | 64 | 320 / 320 | 2599.83 | 2599.83 | — | 22.688 | 22.69 |
+| 1 | 1 | 128 | 256 / 256 | 4649.01 | 4649.01 | — | 22.259 | 22.26 |
+| 1 | 1 | 256 | 512 / 512 | 9396.51 | 9396.51 | — | 22.001 | 22.00 |
+| 1 | 100 | 1 | 50 / 50 | 168.46 | 479.21 | 3.14 | 2.078 | 207.78 |
+| 1 | 100 | 64 | 320 / 320 | 2099.20 | 3522.80 | 14.38 | 17.927 | 1792.35 |
+| 1 | 100 | 128 | 256 / 256 | 5029.45 | 6420.11 | 14.05 | 18.052 | 1805.12 |
+| 1 | 100 | 256 | 512 / 512 | 10413.77 | 12286.67 | 18.92 | 18.285 | 1828.40 |
+| 2 | 1 | 1 | 50 / 50 | 271.07 | 271.07 | — | 3.662 | 3.66 |
+| 2 | 1 | 64 | 320 / 320 | 5144.84 | 5144.84 | — | 11.383 | 11.38 |
+| 2 | 1 | 128 | 256 / 256 | 8502.59 | 8502.59 | — | 11.925 | 11.92 |
+| 2 | 1 | 256 | 512 / 512 | 18226.82 | 18226.82 | — | 10.964 | 10.96 |
+| 2 | 100 | 1 | 50 / 50 | 283.10 | 605.50 | 3.26 | 1.646 | 164.59 |
+| 2 | 100 | 64 | 320 / 320 | 3410.01 | 5785.69 | 24.00 | 10.749 | 1074.84 |
+| 2 | 100 | 128 | 256 / 256 | 6632.32 | 10610.10 | 40.18 | 10.915 | 1091.48 |
+| 2 | 100 | 256 | 512 / 512 | 16838.48 | 20823.87 | 40.26 | 10.903 | 1090.24 |
 
 ### B300
 
-#### Input 50 / Output 1 / Video 1 FPS
+| FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 1 | 1 | 50 / 50 | 149.69 | 149.69 | — | 6.634 | 6.63 |
+| 1 | 1 | 64 | 320 / 320 | 3288.59 | 3288.59 | — | 17.765 | 17.77 |
+| 1 | 1 | 128 | 256 / 256 | 5679.16 | 5679.16 | — | 17.474 | 17.47 |
+| 1 | 1 | 256 | 512 / 512 | 8869.32 | 8869.32 | — | 23.684 | 23.68 |
+| 1 | 100 | 1 | 50 / 50 | 138.96 | 428.24 | 2.92 | 2.325 | 232.52 |
+| 1 | 100 | 64 | 320 / 320 | 2294.85 | 3417.02 | 11.34 | 17.135 | 1713.43 |
+| 1 | 100 | 128 | 256 / 256 | 6239.19 | 6897.88 | 6.65 | 14.861 | 1485.86 |
+| 1 | 100 | 256 | 512 / 512 | 11516.70 | 12483.12 | 9.76 | 16.420 | 1641.89 |
+| 2 | 1 | 1 | 50 / 50 | 267.47 | 267.47 | — | 3.721 | 3.72 |
+| 2 | 1 | 64 | 320 / 320 | 6086.48 | 6086.48 | — | 9.798 | 9.80 |
+| 2 | 1 | 128 | 256 / 256 | 10839.77 | 10839.77 | — | 8.996 | 9.00 |
+| 2 | 1 | 256 | 512 / 512 | 21808.90 | 21808.90 | — | 9.016 | 9.02 |
+| 2 | 100 | 1 | 50 / 50 | 276.55 | 580.34 | 3.07 | 1.717 | 171.71 |
+| 2 | 100 | 64 | 320 / 320 | 5499.98 | 6512.64 | 10.23 | 9.288 | 928.83 |
+| 2 | 100 | 128 | 256 / 256 | 8138.97 | 9821.45 | 16.99 | 9.619 | 961.86 |
+| 2 | 100 | 256 | 512 / 512 | 24434.02 | 25075.64 | 6.48 | 7.904 | 790.35 |
 
-| Metric | Concurrency 1 | Concurrency 64 | Concurrency 128 | Concurrency 256 |
-|---|---:|---:|---:|---:|
-| Time To First Token (ms) | 96.40 | 1160.20 | 2048.40 | 3725.20 |
-| Request Latency (ms) | 96.40 | 1160.20 | 2048.40 | 3725.20 |
-| Request Count (requests) | 50 | 320 | 256 | 512 |
-| Request Throughput (Req/s) | 10.30 | 50.70 | 48.80 | 53.30 |
-| Output Token Throughput (Tok/s) | 10.00 | 51.00 | 49.00 | 53.00 |
+### GB300
 
-#### Input 50 / Output 1 / Video 2 FPS
+| FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 1 | 1 | 50 / 50 | 163.08 | 163.08 | — | 6.093 | 6.09 |
+| 1 | 1 | 64 | 320 / 320 | 5774.20 | 5774.20 | — | 9.998 | 10.00 |
+| 1 | 1 | 128 | 256 / 256 | 9707.83 | 9707.83 | — | 9.995 | 10.00 |
+| 1 | 1 | 256 | 512 / 512 | 19354.25 | 19354.25 | — | 10.011 | 10.01 |
+| 1 | 100 | 1 | 50 / 50 | 163.36 | 452.87 | 2.92 | 2.201 | 220.12 |
+| 1 | 100 | 64 | 320 / 320 | 5479.19 | 5897.44 | 4.22 | 9.867 | 986.74 |
+| 1 | 100 | 128 | 256 / 256 | 9712.16 | 10133.23 | 4.25 | 9.731 | 973.13 |
+| 1 | 100 | 256 | 512 / 512 | 19785.99 | 20216.46 | 4.35 | 9.668 | 966.69 |
+| 2 | 1 | 1 | 50 / 50 | 288.92 | 288.92 | — | 3.446 | 3.45 |
+| 2 | 1 | 64 | 320 / 320 | 11058.29 | 11058.29 | — | 5.220 | 5.22 |
+| 2 | 1 | 128 | 256 / 256 | 18575.94 | 18575.94 | — | 5.194 | 5.19 |
+| 2 | 1 | 256 | 512 / 512 | 36809.12 | 36809.12 | — | 5.241 | 5.24 |
+| 2 | 100 | 1 | 50 / 50 | 294.59 | 585.16 | 2.94 | 1.702 | 170.24 |
+| 2 | 100 | 64 | 320 / 320 | 10822.87 | 11222.39 | 4.04 | 5.153 | 515.30 |
+| 2 | 100 | 128 | 256 / 256 | 18851.96 | 19247.06 | 3.99 | 5.044 | 504.40 |
+| 2 | 100 | 256 | 512 / 512 | 36578.85 | 36972.14 | 3.97 | 5.226 | 522.53 |
 
-| Metric | Concurrency 1 | Concurrency 64 | Concurrency 128 | Concurrency 256 |
-|---|---:|---:|---:|---:|
-| Time To First Token (ms) | 115.20 | 2175.30 | 3756.50 | 7220.70 |
-| Request Latency (ms) | 115.20 | 2175.30 | 3756.50 | 7220.70 |
-| Request Count (requests) | 50 | 320 | 256 | 512 |
-| Request Throughput (Req/s) | 8.60 | 26.70 | 25.80 | 26.90 |
-| Output Token Throughput (Tok/s) | 9.00 | 27.00 | 26.00 | 27.00 |
+## Enterprise
 
-#### Input 50 / Output 100 / Video 1 FPS
+### DGX Spark GB10
 
-| Metric | Concurrency 1 | Concurrency 64 | Concurrency 128 | Concurrency 256 |
-|---|---:|---:|---:|---:|
-| Time To First Token (ms) | 108.50 | 1092.00 | 1673.10 | 2970.90 |
-| Request Latency (ms) | 414.70 | 2190.00 | 3699.80 | 6887.90 |
-| Request Count (requests) | 50 | 320 | 256 | 512 |
-| Request Throughput (Req/s) | 2.40 | 27.50 | 34.40 | 33.40 |
-| Output Token Throughput (Tok/s) | 240.00 | 2749.00 | 3435.00 | 3335.00 |
+| FPS | Output tokens | Concurrency | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 1 | 1 | 617.85 | 617.85 | — | 1.614 | 1.61 |
+| 1 | 1 | 64 | 27432.04 | 27432.04 | — | 2.109 | 2.11 |
+| 1 | 1 | 128 | 45607.92 | 45607.92 | — | 2.123 | 2.12 |
+| 1 | 1 | 256 | 92700.04 | 92700.04 | — | 2.088 | 2.09 |
+| 1 | 100 | 1 | 636.78 | 4499.86 | 39.02 | 0.222 | 22.21 |
+| 1 | 100 | 64 | 7140.83 | 60101.09 | 534.95 | 1.056 | 105.57 |
+| 1 | 100 | 128 | 48681.09 | 122270.24 | 743.43 | 0.989 | 98.94 |
+| 1 | 100 | 256 | 151769.27 | 233098.76 | 821.51 | 0.954 | 95.43 |
+| 2 | 1 | 1 | 1206.95 | 1206.95 | — | 0.827 | 0.83 |
+| 2 | 1 | 64 | 56739.96 | 56739.96 | — | 1.020 | 1.02 |
+| 2 | 1 | 128 | 99308.37 | 99308.37 | — | 0.985 | 0.99 |
+| 2 | 1 | 256 | 199214.29 | 199214.29 | — | 0.981 | 0.98 |
+| 2 | 100 | 1 | 1200.48 | 5183.16 | 40.24 | 0.193 | 19.28 |
+| 2 | 100 | 64 | 46076.87 | 129917.44 | 846.90 | 0.483 | 48.31 |
+| 2 | 100 | 128 | 149665.97 | 231793.46 | 829.57 | 0.483 | 48.31 |
+| 2 | 100 | 256 | 358568.65 | 446234.51 | 885.61 | 0.470 | 47.00 |
 
-The available datacenter and GB300 tables do not yet expose every model/workload combination. Unavailable source cells have not been reconstructed from speedup summaries or other models.
+### DGX Station GB300
+
+| FPS | Output tokens | Concurrency | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 1 | 1 | 155.85 | 155.85 | — | 6.369 | 6.37 |
+| 1 | 1 | 64 | 5541.82 | 5541.82 | — | 10.417 | 10.42 |
+| 1 | 1 | 128 | 9446.65 | 9446.65 | — | 10.239 | 10.24 |
+| 1 | 1 | 256 | 18659.01 | 18659.01 | — | 10.351 | 10.35 |
+| 1 | 100 | 1 | 157.03 | 448.09 | 2.94 | 2.224 | 222.40 |
+| 1 | 100 | 64 | 5405.60 | 5835.73 | 4.35 | 9.977 | 997.61 |
+| 1 | 100 | 128 | 9515.00 | 9943.85 | 4.33 | 9.858 | 985.80 |
+| 1 | 100 | 256 | 18743.49 | 19170.90 | 4.32 | 10.169 | 1016.77 |
+| 2 | 1 | 1 | 277.21 | 277.21 | — | 3.589 | 3.59 |
+| 2 | 1 | 64 | 10984.98 | 10984.98 | — | 5.256 | 5.26 |
+| 2 | 1 | 128 | 18172.00 | 18172.00 | — | 5.306 | 5.31 |
+| 2 | 1 | 256 | 35983.47 | 35983.47 | — | 5.366 | 5.37 |
+| 2 | 100 | 1 | 276.71 | 577.51 | 3.04 | 1.726 | 172.63 |
+| 2 | 100 | 64 | 10482.57 | 10893.83 | 4.15 | 5.313 | 531.23 |
+| 2 | 100 | 128 | 18045.59 | 18459.37 | 4.18 | 5.261 | 526.14 |
+| 2 | 100 | 256 | 35791.83 | 36204.61 | 4.17 | 5.334 | 533.34 |
+
+### RTX PRO 5000 72GB
+
+| FPS | Output tokens | Concurrency | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 1 | 1 | 232.08 | 232.08 | — | 4.290 | 4.29 |
+| 1 | 1 | 64 | 9820.97 | 9820.97 | — | 5.911 | 5.91 |
+| 1 | 1 | 128 | 16344.05 | 16344.05 | — | 5.936 | 5.94 |
+| 1 | 1 | 256 | 33089.44 | 33089.44 | — | 5.833 | 5.83 |
+| 1 | 100 | 1 | 234.99 | 1127.34 | 9.01 | 0.886 | 88.57 |
+| 1 | 100 | 64 | 3754.37 | 13980.24 | 103.30 | 4.568 | 456.71 |
+| 1 | 100 | 128 | 7437.34 | 28569.64 | 213.46 | 4.448 | 444.80 |
+| 1 | 100 | 256 | 27612.47 | 57214.41 | 299.03 | 4.171 | 417.11 |
+| 2 | 1 | 1 | 501.09 | 501.09 | — | 1.991 | 1.99 |
+| 2 | 1 | 64 | 20819.73 | 20819.73 | — | 2.780 | 2.78 |
+| 2 | 1 | 128 | 34695.44 | 34695.44 | — | 2.788 | 2.79 |
+| 2 | 1 | 256 | 69633.80 | 69633.80 | — | 2.774 | 2.77 |
+| 2 | 100 | 1 | 509.82 | 1436.59 | 9.36 | 0.695 | 69.53 |
+| 2 | 100 | 64 | 5514.01 | 29749.48 | 244.82 | 2.145 | 214.51 |
+| 2 | 100 | 128 | 27350.75 | 58109.45 | 310.69 | 2.065 | 206.55 |
+| 2 | 100 | 256 | 74587.12 | 107866.83 | 336.16 | 2.048 | 204.83 |
+
+### RTX PRO 6000 Blackwell Workstation Edition
+
+| FPS | Output tokens | Concurrency | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 1 | 1 | 176.42 | 176.42 | — | 5.636 | 5.64 |
+| 1 | 1 | 64 | 5885.31 | 5885.31 | — | 9.862 | 9.86 |
+| 1 | 1 | 128 | 9778.95 | 9778.95 | — | 9.940 | 9.94 |
+| 1 | 1 | 256 | 19782.42 | 19782.42 | — | 9.753 | 9.75 |
+| 1 | 100 | 1 | 179.17 | 865.59 | 6.93 | 1.153 | 115.30 |
+| 1 | 100 | 64 | 2463.82 | 8785.75 | 63.86 | 7.264 | 726.37 |
+| 1 | 100 | 128 | 4468.23 | 17904.61 | 135.73 | 7.083 | 708.21 |
+| 1 | 100 | 256 | 12404.92 | 39499.28 | 273.70 | 6.288 | 628.71 |
+| 2 | 1 | 1 | 350.67 | 350.67 | — | 2.842 | 2.84 |
+| 2 | 1 | 64 | 12578.23 | 12578.23 | — | 4.595 | 4.60 |
+| 2 | 1 | 128 | 20870.15 | 20870.15 | — | 4.633 | 4.63 |
+| 2 | 1 | 256 | 42570.07 | 42570.07 | — | 4.531 | 4.53 |
+| 2 | 100 | 1 | 372.85 | 1087.89 | 7.22 | 0.918 | 91.75 |
+| 2 | 100 | 64 | 3585.23 | 18559.32 | 151.26 | 3.435 | 343.49 |
+| 2 | 100 | 128 | 12078.00 | 39933.00 | 281.36 | 3.123 | 312.32 |
+| 2 | 100 | 256 | 44522.54 | 76611.31 | 324.14 | 3.008 | 300.75 |
 
 ## NIM serving
 
