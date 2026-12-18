@@ -94,3 +94,116 @@ def test_url_rejected_by_http_client_is_an_input_error(runtime):
     with pytest.raises(ToolkitError) as exc:
         asyncio.run(source_file(Context(runtime), url, "video"))
     assert (exc.value.code, exc.value.exit_code) == ("invalid_input", 2)
+
+
+def mock_media(monkeypatch, serve):
+    client = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(serve), **kw)
+    )
+
+
+def job_context(runtime):
+    job, _ = runtime.jobstore.create("generate.image2video", {})
+    return Context(runtime, Execution(runtime.jobstore, job, Trace(runtime.home, job))), job
+
+
+@pytest.mark.parametrize(
+    "failure,code,exit_code,message",
+    [
+        (
+            httpx.ConnectError,
+            "media_unreachable",
+            4,
+            "Downloading the image from media.example failed",
+        ),
+        (httpx.ReadTimeout, "media_unreachable", 4, "from media.example timed out"),
+        (httpx.RemoteProtocolError, "media_unreachable", 4, "from media.example failed"),
+        (httpx.DecodingError, "invalid_input", 2, "could not be decoded"),
+    ],
+)
+def test_failed_download_names_the_media_host(
+    runtime, monkeypatch, failure, code, exit_code, message
+):
+    def serve(request):
+        raise failure("refused", request=request)
+
+    mock_media(monkeypatch, serve)
+    with pytest.raises(ToolkitError) as exc:
+        asyncio.run(source_file(job_context(runtime)[0], "https://media.example/a.png", "image"))
+    assert (exc.value.code, exc.value.exit_code) == (code, exit_code)
+    assert message in str(exc.value) and "endpoint" not in str(exc.value)
+
+
+@pytest.mark.parametrize(
+    "location,message",
+    [("/loop", "redirects too many times"), ("ftp://media.example/a.png", r"off HTTP\(S\)")],
+)
+def test_bad_redirect_is_an_input_error(runtime, monkeypatch, location, message):
+    def serve(request):
+        if request.url.scheme != "https":  # as httpx's own transport refuses it
+            raise httpx.UnsupportedProtocol(
+                "Request URL has an unsupported protocol", request=request
+            )
+        return httpx.Response(302, headers={"Location": location})
+
+    mock_media(monkeypatch, serve)
+    with pytest.raises(ToolkitError, match=message) as exc:
+        asyncio.run(source_file(job_context(runtime)[0], "https://media.example/loop", "image"))
+    assert (exc.value.code, exc.value.exit_code) == ("invalid_input", 2)
+
+
+@pytest.mark.parametrize(
+    "status,mime,message",
+    [
+        (404, "text/html", r"\(HTTP 404\)"),
+        (200, "text/html", r"\(got text/html\)"),
+        (200, "", r"\(got no type\)"),
+    ],
+)
+def test_rejected_download_says_why(runtime, monkeypatch, status, mime, message):
+    headers = {"Content-Type": mime} if mime else {}
+    mock_media(monkeypatch, lambda request: httpx.Response(status, content=b"x", headers=headers))
+    with pytest.raises(ToolkitError, match=message) as exc:
+        asyncio.run(source_file(job_context(runtime)[0], "https://media.example/a.png", "image"))
+    assert (exc.value.code, exc.value.exit_code) == ("invalid_input", 2)
+
+
+@pytest.mark.parametrize("declared", [True, False])
+def test_download_stops_past_its_limit(runtime, monkeypatch, declared):
+    sent = []
+
+    class Endless(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            while True:
+                sent.append(1)
+                yield bytes(65536)
+
+    def serve(request):
+        headers = {"Content-Type": "image/png"}
+        if declared:
+            headers["Content-Length"] = "10000000"
+        return httpx.Response(200, headers=headers, stream=Endless())
+
+    mock_media(monkeypatch, serve)
+    ctx, job = job_context(runtime)
+    with pytest.raises(ToolkitError, match="Input image exceeds 100,000 bytes") as exc:
+        asyncio.run(source_file(ctx, "https://media.example/a.png", "image", limit=100_000))
+    assert (exc.value.code, exc.value.exit_code) == ("invalid_input", 2)
+    # Refused on its Content-Length before any byte, or within one chunk past the limit.
+    assert len(sent) <= (1 if declared else 3)
+    folder = runtime.home / "media" / job.job_id
+    assert not folder.exists() or not any(folder.iterdir())
+
+
+def test_download_within_its_limit(runtime, monkeypatch):
+    mock_media(
+        monkeypatch,
+        lambda request: httpx.Response(
+            200, content=b"p" * 5000, headers={"Content-Type": "image/png"}
+        ),
+    )
+    path = asyncio.run(
+        source_file(job_context(runtime)[0], "https://media.example/a.png", "image", limit=5000)
+    )
+    assert path.read_bytes() == b"p" * 5000

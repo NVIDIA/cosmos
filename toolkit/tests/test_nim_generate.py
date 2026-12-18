@@ -212,3 +212,14 @@ def test_native_media_size_and_transfer_tier(native, tmp_path):
         return httpx.Response(200, json={"b64_video": b64(MP4)})
 
     assert native(respond, *args).exit_code == 0
+
+
+def test_source_download_stops_at_the_nim_limit(native):
+    def handler(request):
+        assert request.url.host == "media.test", "an oversized source must not be sent"
+        headers = {"Content-Type": "video/mp4", "Content-Length": str(75_000_001)}
+        return httpx.Response(200, headers=headers, content=MP4)
+
+    reply = native(handler, "predict", "--video", "https://media.test/v.mp4", "--prompt", "go")
+    assert reply.exit_code == 2, reply.output
+    assert json.loads(reply.stdout)["error"]["message"] == "Input video exceeds 75,000,000 bytes"
