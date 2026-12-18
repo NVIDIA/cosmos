@@ -37,13 +37,13 @@ The vLLM tables report AIPerf serving metrics. Concurrency counts simultaneous c
 
 The FP8 video-serving workload uses 50 text input tokens plus one 374×374, 30-second synthetic video at 1 or 2 FPS, and requests 1 or 100 output tokens. The Edge embedded vLLM page supplies memory-utilization settings, runtime versions, kernel overrides, and common serving arguments. It distinguishes native Thor FP8 computation from Orin weight-only computation and identifies T3000 emulation.
 
-The benchmark repeats the same video. Earlier runs could reuse the preprocessed clip across requests. The refreshed vLLM and NIM results disable cross-request reuse to better represent distinct inputs. The RTX PRO 4500 table retains earlier measurements.
+Each request uses the same video clip. To simulate requests with different videos, the vLLM and NIM 2.2.0 benchmarks disable reuse of preprocessed video across requests. Cache settings are unverified for the RTX PRO 4500 results.
 
 - **Datacenter vLLM** uses vLLM 0.34.0 and AIPerf 0.7.0 with `--mm-processor-cache-gb 0` and `--no-enable-prefix-caching`. The qwen3 parser is enabled except for single-token Edge and Super runs. H100 NVL runs at 400 W.
 - **Enterprise vLLM** uses vLLM 0.34.0 on one GPU or integrated system. Request counts are unavailable for these tables. DGX Station and datacenter GB300 are separate platforms.
 - **Embedded vLLM** uses vLLM 0.31.1rc1 and AIPerf 0.11.0 with the qwen3 parser enabled.
 
-NIM measurements are separate sections. NIM 2.2.0 uses vLLM 0.28.0 and AIPerf 0.11.0 with multimodal preprocessing cache and KV cache reuse disabled. The datacenter tables use the default preset on one GPU. Separate Nano and Super tables compare the default and TTFT presets for one-token requests. Earlier Nano and Super workloads used 10-second clips at different resolutions.
+NIM measurements are separate sections. NIM 2.2.0 uses vLLM 0.28.0 and AIPerf 0.11.0 with multimodal preprocessing cache and KV cache reuse disabled. The datacenter tables use the default preset on one GPU. Separate Nano and Super tables compare the default and TTFT presets for one-token requests.
 
 Embedded Edge NIM uses video-token pruning 0.6 with `vidcom2` and DFlash speculative decoding. Thor uses H.264 with NVDEC. Orin uses VP9 with CPU decoding. Its FPS label alone does not imply the same input work as vLLM. Eager Transformers measurements are a third, separate timing protocol.
 

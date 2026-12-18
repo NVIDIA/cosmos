@@ -29,7 +29,7 @@ See [measurement settings and reproduction limits](inference_benchmarks/benchmar
 
 ## Reasoner benchmarks
 
-The refreshed vLLM and NIM 2.2.0 tables use cache-disabled video requests. See [workload and cache settings](inference_benchmarks/benchmark_methodology.md#reasoner-workload-and-timing) for the change from earlier measurements.
+See [workload and cache settings](inference_benchmarks/benchmark_methodology.md#reasoner-workload-and-timing) for details on how vLLM and NIM 2.2.0 process video requests.
 
 - [Cosmos3-Edge Reasoner](#cosmos3-edge-reasoner)
   - [RTX PRO 4500 Blackwell Server Edition](#rtx-pro-4500-blackwell-server-edition)
@@ -67,7 +67,7 @@ All vLLM runs use the **`nvidia/Cosmos3-Edge`** checkpoint with one GPU. Reporte
 
 ### RTX PRO 4500 Blackwell Server Edition
 
-**Historical vLLM results.** The cache-disabled sweep did not cover this GPU. The earlier measurements below have no verified cache settings. Compare them separately.
+**Cache settings are unverified for this GPU.** Compare these measurements separately from runs with caching disabled.
 
 #### Input 50 / Output 1 / Video 1 FPS
 
