@@ -2,13 +2,15 @@
 
 [Back to the inference benchmark index](../inference_benchmarks.md)
 
-The benchmark sends the same video repeatedly. Earlier **vLLM** runs could reuse the preprocessed clip. In the refreshed runs, vLLM processes the clip for each request to better represent traffic with distinct videos. Software versions also changed, so the measurements do not isolate the effect of caching.
+The published tables below measure text output through **vLLM** and, in a separate section, **NIM** with FP8 weights. Latencies are milliseconds; request and output-token throughput are per second. Lower latency and higher throughput are better. GPU counts are shown for each system. Concurrency is the number of simultaneous client requests.
 
-Each row in the refreshed tables describes one workload. Concurrency counts simultaneous requests. Lower time to first token (TTFT), end-to-end request latency and inter-token latency (ITL) are better. Higher request and output-token rates are better. A dash means ITL is undefined for one output token. See the [workload and cache settings](benchmark_methodology.md#reasoner-workload-and-timing).
+KV-cache precision is separate from model-weight precision. Blank cells have no validated published measurement and must not be read as lack of support.
 
-[Datacenter](#datacenter)
+See [measurement settings and reproduction limits](benchmark_methodology.md). Displayed values are rounded. Trailing zeros do not imply additional measurement accuracy.
 
-The vLLM tables use FP8 weights. GPU counts are shown for each system. See [NIM 2.2.0 results](#nim-serving) for the same model.
+Serving measurements use AIPerf. Each request uses 50 text input tokens and one 374×374, 30-second synthetic video at 1 or 2 FPS. Requested output length is 1 or 100 tokens.
+
+[Datacenter](#datacenter) · [NIM 2.2.0](#nim-serving)
 
 ## Datacenter
 

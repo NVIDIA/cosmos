@@ -33,26 +33,23 @@ NIM 2.0.0 Nano measurements on DGX Spark and RTX PRO 5000 are separate from the 
 
 ## Reasoner workload and timing
 
-The November–December 2026 vLLM refresh measures BF16 and FP8 video serving. The benchmark repeats a synthetic clip. A multimodal processor cache can reuse the prepared video, and prefix caching can reuse work across requests. Disabling reuse better represents requests with distinct inputs. This does not disable the KV cache used to generate tokens within a request. Earlier results with reuse can overstate throughput for that workload. The historical RTX PRO 4500 table is labelled separately.
+The vLLM tables report AIPerf serving metrics. Concurrency counts simultaneous client requests; it is not tensor parallelism. TTFT is time to first output token, request latency is end-to-end request time, request throughput counts completed requests per second, and output throughput counts generated output tokens per second. Request count identifies the population used by the measurement. Some additional platform tables retain rounded source values; trailing zeros do not add measurement accuracy.
 
-- **Datacenter.** vLLM 0.34.0 and AIPerf 0.7.0 use `--mm-processor-cache-gb 0` and `--no-enable-prefix-caching`. Each request contains 50 text tokens and a 30-second 374×374 H.264 MP4 at 1 or 2 FPS. Output length is fixed at 1 or 100 tokens. The qwen3 parser is enabled except for single-token Edge and Super runs. H100 NVL runs at 400 W.
-- **Enterprise.** vLLM 0.34.0 runs on a single GPU or integrated system with caching disabled, 374×374 video at 1 or 2 FPS and 1 or 100 output tokens. Request counts are unavailable for these tables. DGX Station and datacenter GB300 are separate platforms.
-- **Embedded.** Edge uses vLLM `0.31.1rc1.dev1+gbb87d227d`, AIPerf 0.11.0 and the same video dimensions, duration, text length and output lengths as the datacenter workload. The qwen3 parser stays enabled. The boards use JetPack 7.2.1, MAXN and `jetson_clocks`. Serving arguments include `--mm-processor-cache-gb 0 --no-enable-prefix-caching --dtype auto --kv-cache-dtype auto --tensor-parallel-size 1 --max-model-len 16384 --reasoning-parser qwen3 --limit-mm-per-prompt '{"video": 1}' --media-io-kwargs '{"video":{"num_frames": -1}}'`. The tables identify memory settings for each run.
+The FP8 video-serving workload uses 50 text input tokens plus one 374×374, 30-second synthetic video at 1 or 2 FPS, and requests 1 or 100 output tokens. The Edge embedded vLLM page supplies memory-utilization settings, runtime versions, kernel overrides, and common serving arguments. It distinguishes native Thor FP8 computation from Orin weight-only computation and identifies T3000 emulation.
 
-The datacenter tables show concurrency 1, 64, 128 and 256, with 30, 192, 128 and 256 warmup requests and 50, 320, 256 and 512 measured requests, respectively. The embedded tables use the shared concurrency levels 1 and 64, with the corresponding warmup and measurement counts. **Valid / total** identifies the number of usable replies and the measured request count. Partial runs describe successful replies only.
+The benchmark repeats the same video. Earlier runs could reuse the preprocessed clip across requests. The refreshed vLLM and NIM results disable cross-request reuse to better represent distinct inputs. The RTX PRO 4500 table retains earlier measurements.
 
-Latency columns report means in milliseconds. TTFT measures time to the first token, latency covers the whole request and ITL measures time between output tokens. Rates count completed requests or generated output tokens per second for the whole configuration. Concurrency counts simultaneous client requests independently of the GPU count.
+- **Datacenter vLLM** uses vLLM 0.34.0 and AIPerf 0.7.0 with `--mm-processor-cache-gb 0` and `--no-enable-prefix-caching`. The qwen3 parser is enabled except for single-token Edge and Super runs. H100 NVL runs at 400 W.
+- **Enterprise vLLM** uses vLLM 0.34.0 on one GPU or integrated system. Request counts are unavailable for these tables. DGX Station and datacenter GB300 are separate platforms.
+- **Embedded vLLM** uses vLLM 0.31.1rc1 and AIPerf 0.11.0 with the qwen3 parser enabled.
 
-### NIM 2.2.0
+NIM measurements are separate sections. NIM 2.2.0 uses vLLM 0.28.0 and AIPerf 0.11.0 with multimodal preprocessing cache and KV cache reuse disabled. The datacenter tables use the default preset on one GPU. Separate Nano and Super tables compare the default and TTFT presets for one-token requests. Earlier Nano and Super workloads used 10-second clips at different resolutions.
 
-NIM uses vLLM 0.28.0 and AIPerf 0.11.0. Both cross-request caches are disabled (`NIM_DISABLE_MM_PREPROCESSOR_CACHE=1` and `NIM_ENABLE_KV_CACHE_REUSE=0`). The video workload uses a 30-second 374×374 clip, 50 text input tokens and 1 or 100 requested output tokens. Earlier Nano and Super tables used different resolutions and 10-second clips. Earlier embedded NIM results allowed cache reuse. Changes from those tables cannot be attributed to the release alone.
+Embedded Edge NIM uses video-token pruning 0.6 with `vidcom2` and DFlash speculative decoding. Thor uses H.264 with NVDEC. Orin uses VP9 with CPU decoding. Its FPS label alone does not imply the same input work as vLLM. Eager Transformers measurements are a third, separate timing protocol.
 
-- **Datacenter.** The tables use FP8 on one GPU at 1 and 2 FPS and the same concurrency levels as standalone vLLM. Comparisons across engines always use the default NIM preset. For Nano and Super, separate tables compare both presets for one-token requests across the entire shared grid, including failures. At this output length improving TTFT directly reduces request latency. For longer answers, decoding also contributes to latency.
-- **Embedded.** Edge uses the board's default profile with DFlash speculative decoding and 0.6 video-token pruning. The tables show 1 and 2 FPS at concurrency 1 and 64.
+The datacenter sweeps use 30, 192, 128 and 256 warmup requests at concurrency 1, 64, 128 and 256, followed by 50, 320, 256 and 512 measured requests, respectively. Embedded tables use the corresponding counts at concurrency 1 and 64. **Valid / total** and **Reported / planned** show the recorded and scheduled request counts. ITL measures mean inter-token latency and is undefined for one token. OOM indicates an out-of-memory failure.
 
-**Reported / planned** shows the recorded request count and the scheduled count. A partial result describes replies with content. The Edge datacenter single-token counts cannot identify every run with an empty reply. OOM indicates that the run exhausted memory and has no performance result.
-
-For end-to-end comparisons, match the input workload and hardware and check the request counts. Serving stacks can differ in video processing, visual-token pruning, decoding and client versions. Identical request settings do not establish equal internal work or output quality. Eager Transformers uses a separate timing protocol.
+Some single-token serving runs returned empty replies. Where successful-request metrics are retained, the text explicitly says so; those metrics do not establish a zero-error serving rate. Never combine successful-request throughput with a different request population.
 
 ## Reproduction limits
 

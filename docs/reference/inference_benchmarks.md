@@ -19,43 +19,97 @@ Generator results are organized by model so future checkpoints can be added with
 | Cosmos3-Nano-FP8 | [t2v, i2v, t2i](inference_benchmarks/cosmos3-nano-fp8-generator.md#primary-vision-generation) | [v2v, t2av, v2av, i2av](inference_benchmarks/cosmos3-nano-fp8-generator.md#additional-audiovisual-generation) | [blur, depth, edge, multi_control, seg, wsm](inference_benchmarks/cosmos3-nano-fp8-generator.md#transfer-generation) | [Forward dynamics, inverse dynamics, policy](inference_benchmarks/cosmos3-nano-fp8-generator.md#action-generation) |
 | Cosmos3-Super-FP8 | [t2v, i2v, t2i](inference_benchmarks/cosmos3-super-fp8-generator.md#primary-vision-generation) | [v2v, t2av, v2av, i2av](inference_benchmarks/cosmos3-super-fp8-generator.md#additional-audiovisual-generation) | [blur, depth, edge, multi_control, seg, wsm](inference_benchmarks/cosmos3-super-fp8-generator.md#transfer-generation) | [Forward dynamics, inverse dynamics, policy](inference_benchmarks/cosmos3-super-fp8-generator.md#action-generation) |
 
-## NIM 2.2.0 Reasoner benchmarks
-
-The NIM tables use 1 and 2 FPS at the concurrency levels shared with standalone vLLM. The main datacenter results use the default preset on one GPU. Separate Nano and Super tables show how the TTFT preset affects single-token latency. See the [measurement settings](inference_benchmarks/benchmark_methodology.md#reasoner-workload-and-timing) before comparing engines.
-
-| Model | Datacenter FP8 | Single-token preset comparison | Embedded |
-|---|---|---|---|
-| Edge | [FP8](inference_benchmarks/cosmos3-edge-fp8-reasoner.md#nim-serving) | — | [Thor FP8](inference_benchmarks/cosmos3-edge-fp8-reasoner.md#nim-embedded) · [Orin BF16](#embedded-nim-serving-bf16) |
-| Nano | [FP8](inference_benchmarks/cosmos3-nano-fp8-reasoner.md#nim-serving) | [Default vs TTFT](inference_benchmarks/cosmos3-nano-fp8-reasoner.md#nim-ttft) | — |
-| Super | [FP8](inference_benchmarks/cosmos3-super-fp8-reasoner.md#nim-serving) | [Default vs TTFT](inference_benchmarks/cosmos3-super-fp8-reasoner.md#nim-ttft) | — |
-
 ## FP8 Reasoner benchmarks
 
 - [Cosmos3-Edge-FP8 Reasoner](inference_benchmarks/cosmos3-edge-fp8-reasoner.md): datacenter, enterprise, and embedded vLLM serving, plus datacenter and embedded NIM.
-- [Cosmos3-Nano-FP8 Reasoner](inference_benchmarks/cosmos3-nano-fp8-reasoner.md): datacenter and enterprise vLLM serving, plus datacenter NIM.
-- [Cosmos3-Super-FP8 Reasoner](inference_benchmarks/cosmos3-super-fp8-reasoner.md): datacenter vLLM and NIM serving.
+- [Cosmos3-Nano-FP8 Reasoner](inference_benchmarks/cosmos3-nano-fp8-reasoner.md): measured datacenter, enterprise, and GB300 vLLM serving, plus datacenter NIM.
+- [Cosmos3-Super-FP8 Reasoner](inference_benchmarks/cosmos3-super-fp8-reasoner.md): datacenter vLLM and NIM serving measurements.
 
 See [measurement settings and reproduction limits](inference_benchmarks/benchmark_methodology.md) and [coverage and validation notes](inference_benchmarks/benchmark_update_notes.md).
 
 ## Reasoner benchmarks
 
-The benchmark sends the same video repeatedly. Earlier **vLLM** runs could reuse the preprocessed clip. In the refreshed runs, vLLM processes the clip for each request to better represent traffic with distinct videos. Software versions also changed, so the measurements do not isolate the effect of caching.
+The refreshed vLLM and NIM 2.2.0 tables use cache-disabled video requests. See [workload and cache settings](inference_benchmarks/benchmark_methodology.md#reasoner-workload-and-timing) for the change from earlier measurements.
 
-Each row in the refreshed tables describes one workload. Concurrency counts simultaneous requests. Lower time to first token (TTFT), end-to-end request latency and inter-token latency (ITL) are better. Higher request and output-token rates are better. A dash means ITL is undefined for one output token. See the [workload and cache settings](inference_benchmarks/benchmark_methodology.md#reasoner-workload-and-timing).
-
-- [Cosmos3-Edge Reasoner](#cosmos3-edge-reasoner) · [datacenter](#edge-datacenter-vllm) · [enterprise](#edge-enterprise-vllm) · [embedded](#edge-embedded-vllm) · [historical RTX PRO 4500](#rtx-pro-4500-blackwell-server-edition) · [eager Transformers](#embedded-platform-eager-transformers) · [embedded NIM](#embedded-nim-serving-bf16)
-- [Cosmos3-Nano Reasoner](#cosmos3-nano-reasoner) · [datacenter](#nano-datacenter-vllm) · [enterprise](#nano-enterprise-vllm)
-- [Cosmos3-Super Reasoner](#cosmos3-super-reasoner) · [datacenter](#super-datacenter-vllm)
+- [Cosmos3-Edge Reasoner](#cosmos3-edge-reasoner)
+  - [RTX PRO 4500 Blackwell Server Edition](#rtx-pro-4500-blackwell-server-edition)
+  - [RTX PRO 6000 Blackwell Server Edition](#rtx-pro-6000-blackwell-server-edition)
+  - [Embedded-Platform Eager Transformers](#embedded-platform-eager-transformers)
+  - [Additional vLLM platforms](#additional-vllm-platforms)
+  - [Embedded NIM serving (BF16)](#embedded-nim-serving-bf16)
+- [Cosmos3-Nano Reasoner](#cosmos3-nano-reasoner)
+  - [RTX PRO 6000 Blackwell](#rtx-pro-6000-blackwell)
+  - [H20](#h20)
+  - [H100 NVL](#h100-nvl)
+  - [H200 NVL](#h200-nvl)
+  - [H100 80GB HBM3 (SXM)](#h100-80gb-hbm3-sxm)
+  - [H200 141GB HBM3](#h200-141gb-hbm3)
+  - [B200](#b200)
+  - [B300](#b300)
+  - [GB300](#gb300)
+  - [Nano enterprise vLLM](#nano-enterprise-vllm)
+- [Cosmos3-Super Reasoner](#cosmos3-super-reasoner)
+  - [RTX PRO 6000 Blackwell](#rtx-pro-6000-blackwell-1)
+  - [H20](#h20-1)
+  - [H100 NVL](#h100-nvl-1)
+  - [H200 NVL](#h200-nvl-1)
+  - [H100 80GB HBM3 (SXM)](#h100-80gb-hbm3-sxm-1)
+  - [H200 141GB HBM3](#h200-141gb-hbm3-1)
+  - [B200](#b200-1)
+  - [B300](#b300-1)
+  - [GB300](#gb300-1)
 
 ## Cosmos3-Edge Reasoner
 
-The vLLM tables use the BF16 `nvidia/Cosmos3-Edge` checkpoint. Each vLLM run uses one GPU or integrated platform.
+These tables report **Cosmos3-Edge** reasoner serving performance through **vLLM**. Unlike the Generator benchmarks, Reasoner workloads produce autoregressively generated text and measure time to first token (TTFT), end-to-end request latency, request throughput, and output-token throughput. Lower is better for latency metrics; higher is better for throughput.
 
-### Edge datacenter vLLM
+All vLLM runs use the **`nvidia/Cosmos3-Edge`** checkpoint with one GPU. Reported client-side concurrency includes 1, 64, 128, and 256 where measured. The workloads vary output sequence length and video frame rate.
 
-At 2 FPS, one output token and concurrency 256 on H20, the averages cover 511 valid replies out of 512 requests.
+### RTX PRO 4500 Blackwell Server Edition
 
-#### RTX PRO 6000 Blackwell Server Edition
+**Historical vLLM results.** The cache-disabled sweep did not cover this GPU. The earlier measurements below have no verified cache settings. Compare them separately.
+
+#### Input 50 / Output 1 / Video 1 FPS
+
+| Metric | Concurrency 1 | Concurrency 64 | Concurrency 128 | Concurrency 256 |
+|---|---:|---:|---:|---:|
+| Time To First Token (ms) | 165.79 | 8817.33 | 14702.20 | 29482.39 |
+| Request Latency (ms) | 165.79 | 8817.33 | 14702.20 | 29482.39 |
+| Request Count (requests) | 50 | 320 | 256 | 512 |
+| Request Throughput (Req/s) | 6.00 | 6.55 | 6.55 | 6.52 |
+| Output Token Throughput (Tok/s) | 6.00 | 6.55 | 6.55 | 6.52 |
+
+#### Input 50 / Output 1 / Video 2 FPS
+
+| Metric | Concurrency 1 | Concurrency 64 | Concurrency 128 | Concurrency 256 |
+|---|---:|---:|---:|---:|
+| Time To First Token (ms) | 371.67 | 20375.98 | 33812.45 | 68201.55 |
+| Request Latency (ms) | 371.67 | 20375.98 | 33812.45 | 68201.55 |
+| Request Count (requests) | 50 | 313 | 249 | 492 |
+| Request Throughput (Req/s) | 2.68 | 2.77 | 2.76 | 2.71 |
+| Output Token Throughput (Tok/s) | 2.68 | 2.77 | 2.76 | 2.71 |
+
+#### Input 50 / Output 100 / Video 1 FPS
+
+| Metric | Concurrency 1 | Concurrency 64 | Concurrency 128 | Concurrency 256 |
+|---|---:|---:|---:|---:|
+| Time To First Token (ms) | 166.86 | 6900.90 | 19625.83 | 45729.55 |
+| Request Latency (ms) | 764.15 | 16667.01 | 29196.84 | 55749.62 |
+| Request Count (requests) | 50 | 320 | 256 | 512 |
+| Request Throughput (Req/s) | 1.31 | 3.73 | 3.74 | 3.70 |
+| Output Token Throughput (Tok/s) | 130.63 | 372.40 | 373.98 | 369.87 |
+
+#### Input 50 / Output 100 / Video 2 FPS
+
+| Metric | Concurrency 1 | Concurrency 64 | Concurrency 128 | Concurrency 256 |
+|---|---:|---:|---:|---:|
+| Time To First Token (ms) | 374.93 | 23526.65 | 47550.99 | 101553.31 |
+| Request Latency (ms) | 1041.29 | 33712.54 | 57641.53 | 111895.20 |
+| Request Count (requests) | 50 | 320 | 256 | 512 |
+| Request Throughput (Req/s) | 0.96 | 1.79 | 1.79 | 1.78 |
+| Output Token Throughput (Tok/s) | 95.74 | 178.73 | 178.89 | 178.15 |
+
+### RTX PRO 6000 Blackwell Server Edition
 
 | FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -76,7 +130,40 @@ At 2 FPS, one output token and concurrency 256 on H20, the averages cover 511 va
 | 2 | 100 | 128 | 256 / 256 | 19143.05 | 40010.41 | 211.16 | 2.995 | 298.99 |
 | 2 | 100 | 256 | 512 / 512 | 51594.47 | 74350.61 | 230.10 | 2.966 | 296.33 |
 
-#### H20
+### Embedded-Platform Eager Transformers
+
+These preliminary measurements use raw Hugging Face Transformers in eager mode rather than vLLM. They are presented separately because their runtime, workloads, and metric definitions differ from the vLLM serving benchmarks above.
+
+| Board | Specification | Input | Prompt Tokens | Prefill Throughput | Prefill Latency | Decode Throughput | End-to-End Latency |
+|---|---|---|---:|---:|---:|---:|---:|
+| Jetson AGX Thor T5000 | 128 GB / MAXN | Text | 1705 | 8717 Tok/s | 0.20 s | 37.3 Tok/s | 3.60 s |
+| Jetson AGX Thor T5000 | 128 GB / MAXN | Image | 911 | 4845 Tok/s | 0.19 s | 42.6 Tok/s | 3.17 s |
+| Jetson AGX Thor T5000 | 128 GB / MAXN | Video | 1263 | 6032 Tok/s | 0.21 s | 41.8 Tok/s | 3.25 s |
+| Jetson AGX Thor T4000 | 64 GB / MAXN, 1530 MHz | Text | 1705 | 6519 Tok/s | 0.26 s | 34.1 Tok/s | 3.99 s |
+| Jetson AGX Thor T4000 | 64 GB / MAXN, 1530 MHz | Image | 911 | 3471 Tok/s | 0.26 s | 40.3 Tok/s | 3.41 s |
+| Jetson AGX Thor T4000 | 64 GB / MAXN, 1530 MHz | Video | 1263 | 4164 Tok/s | 0.30 s | 38.1 Tok/s | 3.64 s |
+| Jetson Thor T3000 | 32 GB / 1100 MHz | Text | 1705 | 5230 Tok/s | 0.33 s | 29.7 Tok/s | 4.61 s |
+| Jetson Thor T3000 | 32 GB / 1100 MHz | Image | 911 | 2710 Tok/s | 0.34 s | 36.3 Tok/s | 3.83 s |
+| Jetson Thor T3000 | 32 GB / 1100 MHz | Video | 1263 | 3388 Tok/s | 0.37 s | 33.7 Tok/s | 4.14 s |
+| Jetson Thor T2000 | 16 GB / 702 MHz, THOR_NANO | Text | 1705 | 2355 Tok/s | 0.72 s | 15.7 Tok/s | 8.80 s |
+| Jetson Thor T2000 | 16 GB / 702 MHz, THOR_NANO | Image | 911 | 1233 Tok/s | 0.74 s | 19.6 Tok/s | 7.21 s |
+| Jetson Thor T2000 | 16 GB / 702 MHz, THOR_NANO | Video | 1263 | 1543 Tok/s | 0.82 s | 18.0 Tok/s | 7.87 s |
+| Jetson AGX Orin | 64 GB | Text | 1705 | 3260 Tok/s | 0.52 s | 12.3 Tok/s | 10.83 s |
+| Jetson AGX Orin | 64 GB | Image | 911 | 1840 Tok/s | 0.50 s | 12.3 Tok/s | 10.81 s |
+| Jetson AGX Orin | 64 GB | Video | 1263 | 2103 Tok/s | 0.60 s | 12.2 Tok/s | 10.97 s |
+
+<sub>Notes:
+1. Source: vLLM inference benchmarking for `nvidia/Cosmos3-Edge`; metrics were collected with one GPU at client-side concurrency levels of 1, 64, 128, and 256.
+2. **Time To First Token (TTFT)** measures latency until the first output token is emitted. **Request Latency** is end-to-end time per request. For single-token outputs (Output 1), TTFT and request latency are identical.
+3. **Request Throughput** is completed requests per second. **Output Token Throughput** is generated tokens per second. For Output 1 workloads, the two throughput values match.
+4. Concurrency is the number of simultaneous client requests, not tensor-parallel GPU count.
+5. The eager measurements above use Hugging Face Transformers in eager mode and should not be compared directly with the vLLM serving results.</sub>
+
+### Additional vLLM platforms
+
+All rows below use one GPU or integrated platform. The Thor sweep uses 30-second clips and includes concurrency 1 and 64. It is distinct from the eager Transformers measurements above. At 2 FPS, one output token and concurrency 256 on H20, the averages cover 511 valid replies out of 512 requests.
+
+#### H20 (Edge)
 
 | FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -139,7 +226,7 @@ At 2 FPS, one output token and concurrency 256 on H20, the averages cover 511 va
 | 2 | 100 | 128 | 256 / 256 | 30238.57 | 30613.43 | 3.79 | 3.189 | 318.52 |
 | 2 | 100 | 256 | 512 / 512 | 64359.06 | 64729.17 | 3.74 | 3.004 | 299.89 |
 
-#### H100 NVL
+#### H100 NVL (Edge)
 
 | FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -160,7 +247,7 @@ At 2 FPS, one output token and concurrency 256 on H20, the averages cover 511 va
 | 2 | 100 | 128 | 256 / 256 | 24363.81 | 26624.59 | 22.85 | 3.829 | 382.75 |
 | 2 | 100 | 256 | 512 / 512 | 46573.27 | 53236.18 | 67.37 | 4.011 | 400.61 |
 
-#### H200 NVL
+#### H200 NVL (Edge)
 
 | FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -310,75 +397,13 @@ Thor T3000 is emulated on a T5000. The memory fraction is the vLLM GPU memory ut
 | 2 | 100 | 1 | 0.7 | 50 / 50 | 3779.86 | 6520.19 | 27.70 | 0.153 | 15.32 |
 | 2 | 100 | 64 | 0.7 | 320 / 320 | 181784.60 | 276041.86 | 953.48 | 0.221 | 22.05 |
 
-### RTX PRO 4500 Blackwell Server Edition
-
-**Historical vLLM results.** The cache-disabled sweep did not cover this GPU. The earlier measurements below have no verified cache settings. Compare them separately.
-
-#### Input 50 / Output 1 / Video 1 FPS
-
-| Metric | Concurrency 1 | Concurrency 64 | Concurrency 128 | Concurrency 256 |
-|---|---:|---:|---:|---:|
-| Time To First Token (ms) | 165.79 | 8817.33 | 14702.20 | 29482.39 |
-| Request Latency (ms) | 165.79 | 8817.33 | 14702.20 | 29482.39 |
-| Request Count (requests) | 50 | 320 | 256 | 512 |
-| Request Throughput (Req/s) | 6.00 | 6.55 | 6.55 | 6.52 |
-| Output Token Throughput (Tok/s) | 6.00 | 6.55 | 6.55 | 6.52 |
-
-#### Input 50 / Output 1 / Video 2 FPS
-
-| Metric | Concurrency 1 | Concurrency 64 | Concurrency 128 | Concurrency 256 |
-|---|---:|---:|---:|---:|
-| Time To First Token (ms) | 371.67 | 20375.98 | 33812.45 | 68201.55 |
-| Request Latency (ms) | 371.67 | 20375.98 | 33812.45 | 68201.55 |
-| Request Count (requests) | 50 | 313 | 249 | 492 |
-| Request Throughput (Req/s) | 2.68 | 2.77 | 2.76 | 2.71 |
-| Output Token Throughput (Tok/s) | 2.68 | 2.77 | 2.76 | 2.71 |
-
-#### Input 50 / Output 100 / Video 1 FPS
-
-| Metric | Concurrency 1 | Concurrency 64 | Concurrency 128 | Concurrency 256 |
-|---|---:|---:|---:|---:|
-| Time To First Token (ms) | 166.86 | 6900.90 | 19625.83 | 45729.55 |
-| Request Latency (ms) | 764.15 | 16667.01 | 29196.84 | 55749.62 |
-| Request Count (requests) | 50 | 320 | 256 | 512 |
-| Request Throughput (Req/s) | 1.31 | 3.73 | 3.74 | 3.70 |
-| Output Token Throughput (Tok/s) | 130.63 | 372.40 | 373.98 | 369.87 |
-
-#### Input 50 / Output 100 / Video 2 FPS
-
-| Metric | Concurrency 1 | Concurrency 64 | Concurrency 128 | Concurrency 256 |
-|---|---:|---:|---:|---:|
-| Time To First Token (ms) | 374.93 | 23526.65 | 47550.99 | 101553.31 |
-| Request Latency (ms) | 1041.29 | 33712.54 | 57641.53 | 111895.20 |
-| Request Count (requests) | 50 | 320 | 256 | 512 |
-| Request Throughput (Req/s) | 0.96 | 1.79 | 1.79 | 1.78 |
-| Output Token Throughput (Tok/s) | 95.74 | 178.73 | 178.89 | 178.15 |
-
-### Embedded-Platform Eager Transformers
-
-These preliminary measurements use raw Hugging Face Transformers in eager mode rather than vLLM. They are presented separately because their runtime, workloads, and metric definitions differ from the vLLM serving benchmarks above.
-
-| Board | Specification | Input | Prompt Tokens | Prefill Throughput | Prefill Latency | Decode Throughput | End-to-End Latency |
-|---|---|---|---:|---:|---:|---:|---:|
-| Jetson AGX Thor T5000 | 128 GB / MAXN | Text | 1705 | 8717 Tok/s | 0.20 s | 37.3 Tok/s | 3.60 s |
-| Jetson AGX Thor T5000 | 128 GB / MAXN | Image | 911 | 4845 Tok/s | 0.19 s | 42.6 Tok/s | 3.17 s |
-| Jetson AGX Thor T5000 | 128 GB / MAXN | Video | 1263 | 6032 Tok/s | 0.21 s | 41.8 Tok/s | 3.25 s |
-| Jetson AGX Thor T4000 | 64 GB / MAXN, 1530 MHz | Text | 1705 | 6519 Tok/s | 0.26 s | 34.1 Tok/s | 3.99 s |
-| Jetson AGX Thor T4000 | 64 GB / MAXN, 1530 MHz | Image | 911 | 3471 Tok/s | 0.26 s | 40.3 Tok/s | 3.41 s |
-| Jetson AGX Thor T4000 | 64 GB / MAXN, 1530 MHz | Video | 1263 | 4164 Tok/s | 0.30 s | 38.1 Tok/s | 3.64 s |
-| Jetson Thor T3000 | 32 GB / 1100 MHz | Text | 1705 | 5230 Tok/s | 0.33 s | 29.7 Tok/s | 4.61 s |
-| Jetson Thor T3000 | 32 GB / 1100 MHz | Image | 911 | 2710 Tok/s | 0.34 s | 36.3 Tok/s | 3.83 s |
-| Jetson Thor T3000 | 32 GB / 1100 MHz | Video | 1263 | 3388 Tok/s | 0.37 s | 33.7 Tok/s | 4.14 s |
-| Jetson Thor T2000 | 16 GB / 702 MHz, THOR_NANO | Text | 1705 | 2355 Tok/s | 0.72 s | 15.7 Tok/s | 8.80 s |
-| Jetson Thor T2000 | 16 GB / 702 MHz, THOR_NANO | Image | 911 | 1233 Tok/s | 0.74 s | 19.6 Tok/s | 7.21 s |
-| Jetson Thor T2000 | 16 GB / 702 MHz, THOR_NANO | Video | 1263 | 1543 Tok/s | 0.82 s | 18.0 Tok/s | 7.87 s |
-| Jetson AGX Orin | 64 GB | Text | 1705 | 3260 Tok/s | 0.52 s | 12.3 Tok/s | 10.83 s |
-| Jetson AGX Orin | 64 GB | Image | 911 | 1840 Tok/s | 0.50 s | 12.3 Tok/s | 10.81 s |
-| Jetson AGX Orin | 64 GB | Video | 1263 | 2103 Tok/s | 0.60 s | 12.2 Tok/s | 10.97 s |
-
 ### Embedded NIM serving (BF16)
 
-NIM 2.2.0 runs Edge with both request caches disabled and video-token pruning set to 0.6 (`vidcom2`). Orin uses VP9 with CPU decoding. The vLLM sweep uses H.264, so video processing differs. Partial runs report metrics for replies with content. Reported / planned gives the request counts.
+These measurements use NIM 2.2.0, video-token pruning rate 0.6 (`vidcom2`), one integrated platform, 50 input text tokens, a 30-second VP9 video at the stated FPS, and the requested output length. The runtime is distinct from the vLLM and eager Transformers tables.
+
+**VP9 / CPU decoding**
+
+Orin uses CPU decoding with both request caches disabled. Partial runs report metrics for replies with content. Reported / planned gives the request counts.
 
 #### Jetson AGX Orin 64GB
 
@@ -395,11 +420,13 @@ NIM 2.2.0 runs Edge with both request caches disabled and video-token pruning se
 
 ## Cosmos3-Nano Reasoner
 
-The vLLM tables use the BF16 `nvidia/Cosmos3-Nano` checkpoint. Each vLLM run uses one GPU or integrated platform.
+These tables report **Cosmos3-Nano** reasoner serving performance through **vLLM**. Unlike the generator sections, Reasoner benchmarks measure **text understanding and generation latency** - time to first token (TTFT) in milliseconds, end-to-end request latency in milliseconds, and token throughput under concurrent load - not diffusion sampling time. Workloads vary output sequence length and video frame rate to reflect common captioning, VQA, and video-understanding request profiles.
 
-### Nano datacenter vLLM
+All runs use the **`nvidia/Cosmos3-Nano`** checkpoint. Metrics are collected with the AIPerf client at client-side concurrency levels of 1, 64, 128, and 256. Each GPU section below covers four workloads (Input 50 / Output 1 or 100 / Video 1 or 2 FPS). Lower is better for latency metrics; higher is better for throughput.
 
-#### RTX PRO 6000 Blackwell Server Edition
+Each datacenter configuration uses one GPU. RTX PRO 6000 Blackwell refers to the Server Edition in these tables.
+
+### RTX PRO 6000 Blackwell
 
 | FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -420,7 +447,7 @@ The vLLM tables use the BF16 `nvidia/Cosmos3-Nano` checkpoint. Each vLLM run use
 | 2 | 100 | 128 | 256 / 256 | 16983.31 | 47765.12 | 310.93 | 2.586 | 258.58 |
 | 2 | 100 | 256 | 512 / 512 | 55348.06 | 90265.43 | 352.70 | 2.516 | 251.64 |
 
-#### H20
+### H20
 
 | FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -441,49 +468,7 @@ The vLLM tables use the BF16 `nvidia/Cosmos3-Nano` checkpoint. Each vLLM run use
 | 2 | 100 | 128 | 256 / 256 | 34985.84 | 92267.67 | 578.63 | 1.356 | 135.56 |
 | 2 | 100 | 256 | 512 / 512 | 106164.46 | 170441.95 | 649.27 | 1.347 | 134.72 |
 
-#### H100 80GB HBM3
-
-| FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
-|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 1 | 1 | 1 | 50 / 50 | 222.32 | 222.32 | — | 4.456 | 4.46 |
-| 1 | 1 | 64 | 320 / 320 | 4580.43 | 4580.43 | — | 12.702 | 12.70 |
-| 1 | 1 | 128 | 256 / 256 | 7784.86 | 7784.86 | — | 12.579 | 12.58 |
-| 1 | 1 | 256 | 512 / 512 | 15419.59 | 15419.59 | — | 12.627 | 12.63 |
-| 1 | 100 | 1 | 50 / 50 | 233.00 | 932.63 | 7.07 | 1.069 | 106.94 |
-| 1 | 100 | 64 | 320 / 320 | 2496.38 | 6493.08 | 40.37 | 9.803 | 980.16 |
-| 1 | 100 | 128 | 256 / 256 | 3523.64 | 12197.71 | 87.62 | 10.373 | 1037.33 |
-| 1 | 100 | 256 | 512 / 512 | 11034.50 | 22894.69 | 119.81 | 10.405 | 1040.43 |
-| 2 | 1 | 1 | 50 / 50 | 380.01 | 380.01 | — | 2.616 | 2.62 |
-| 2 | 1 | 64 | 320 / 320 | 9297.34 | 9297.34 | — | 6.228 | 6.23 |
-| 2 | 1 | 128 | 256 / 256 | 15687.92 | 15687.92 | — | 6.188 | 6.19 |
-| 2 | 1 | 256 | 512 / 512 | 31094.35 | 31094.35 | — | 6.224 | 6.22 |
-| 2 | 100 | 1 | 50 / 50 | 381.65 | 1092.73 | 7.18 | 0.913 | 91.31 |
-| 2 | 100 | 64 | 320 / 320 | 4107.85 | 12330.12 | 83.05 | 5.168 | 516.78 |
-| 2 | 100 | 128 | 256 / 256 | 10966.01 | 23080.05 | 122.37 | 5.178 | 517.75 |
-| 2 | 100 | 256 | 512 / 512 | 29304.93 | 42433.82 | 132.61 | 5.206 | 520.64 |
-
-#### H200 141GB HBM3e
-
-| FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
-|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 1 | 1 | 1 | 50 / 50 | 221.83 | 221.83 | — | 4.462 | 4.46 |
-| 1 | 1 | 64 | 320 / 320 | 4603.63 | 4603.63 | — | 12.633 | 12.63 |
-| 1 | 1 | 128 | 256 / 256 | 7731.02 | 7731.02 | — | 12.674 | 12.67 |
-| 1 | 1 | 256 | 512 / 512 | 15523.32 | 15523.32 | — | 12.516 | 12.52 |
-| 1 | 100 | 1 | 50 / 50 | 222.37 | 761.02 | 5.44 | 1.310 | 130.99 |
-| 1 | 100 | 64 | 320 / 320 | 2075.70 | 6023.01 | 39.88 | 10.226 | 1022.45 |
-| 1 | 100 | 128 | 256 / 256 | 3775.38 | 11715.59 | 80.20 | 10.819 | 1081.89 |
-| 1 | 100 | 256 | 512 / 512 | 7487.71 | 23366.59 | 160.39 | 10.770 | 1076.98 |
-| 2 | 1 | 1 | 50 / 50 | 396.35 | 396.35 | — | 2.508 | 2.51 |
-| 2 | 1 | 64 | 320 / 320 | 9269.22 | 9269.22 | — | 6.252 | 6.25 |
-| 2 | 1 | 128 | 256 / 256 | 15766.28 | 15766.28 | — | 6.161 | 6.16 |
-| 2 | 1 | 256 | 512 / 512 | 31334.17 | 31334.17 | — | 6.177 | 6.18 |
-| 2 | 100 | 1 | 50 / 50 | 387.14 | 932.74 | 5.51 | 1.069 | 106.93 |
-| 2 | 100 | 64 | 320 / 320 | 5553.54 | 11992.99 | 65.04 | 5.318 | 531.76 |
-| 2 | 100 | 128 | 256 / 256 | 6173.21 | 23062.03 | 170.59 | 5.484 | 548.41 |
-| 2 | 100 | 256 | 512 / 512 | 21195.17 | 44457.15 | 234.95 | 5.440 | 544.09 |
-
-#### H100 NVL
+### H100 NVL
 
 | FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -504,7 +489,7 @@ The vLLM tables use the BF16 `nvidia/Cosmos3-Nano` checkpoint. Each vLLM run use
 | 2 | 100 | 128 | 256 / 256 | 13182.83 | 34026.22 | 210.54 | 3.638 | 363.79 |
 | 2 | 100 | 256 | 512 / 512 | 39722.51 | 63033.47 | 235.47 | 3.612 | 361.18 |
 
-#### H200 NVL
+### H200 NVL
 
 | FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -525,7 +510,49 @@ The vLLM tables use the BF16 `nvidia/Cosmos3-Nano` checkpoint. Each vLLM run use
 | 2 | 100 | 128 | 256 / 256 | 7542.07 | 25188.73 | 178.29 | 5.022 | 502.15 |
 | 2 | 100 | 256 | 512 / 512 | 22983.44 | 48329.93 | 256.03 | 4.997 | 499.68 |
 
-#### B200
+### H100 80GB HBM3 (SXM)
+
+| FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 1 | 1 | 50 / 50 | 222.32 | 222.32 | — | 4.456 | 4.46 |
+| 1 | 1 | 64 | 320 / 320 | 4580.43 | 4580.43 | — | 12.702 | 12.70 |
+| 1 | 1 | 128 | 256 / 256 | 7784.86 | 7784.86 | — | 12.579 | 12.58 |
+| 1 | 1 | 256 | 512 / 512 | 15419.59 | 15419.59 | — | 12.627 | 12.63 |
+| 1 | 100 | 1 | 50 / 50 | 233.00 | 932.63 | 7.07 | 1.069 | 106.94 |
+| 1 | 100 | 64 | 320 / 320 | 2496.38 | 6493.08 | 40.37 | 9.803 | 980.16 |
+| 1 | 100 | 128 | 256 / 256 | 3523.64 | 12197.71 | 87.62 | 10.373 | 1037.33 |
+| 1 | 100 | 256 | 512 / 512 | 11034.50 | 22894.69 | 119.81 | 10.405 | 1040.43 |
+| 2 | 1 | 1 | 50 / 50 | 380.01 | 380.01 | — | 2.616 | 2.62 |
+| 2 | 1 | 64 | 320 / 320 | 9297.34 | 9297.34 | — | 6.228 | 6.23 |
+| 2 | 1 | 128 | 256 / 256 | 15687.92 | 15687.92 | — | 6.188 | 6.19 |
+| 2 | 1 | 256 | 512 / 512 | 31094.35 | 31094.35 | — | 6.224 | 6.22 |
+| 2 | 100 | 1 | 50 / 50 | 381.65 | 1092.73 | 7.18 | 0.913 | 91.31 |
+| 2 | 100 | 64 | 320 / 320 | 4107.85 | 12330.12 | 83.05 | 5.168 | 516.78 |
+| 2 | 100 | 128 | 256 / 256 | 10966.01 | 23080.05 | 122.37 | 5.178 | 517.75 |
+| 2 | 100 | 256 | 512 / 512 | 29304.93 | 42433.82 | 132.61 | 5.206 | 520.64 |
+
+### H200 141GB HBM3
+
+| FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 1 | 1 | 50 / 50 | 221.83 | 221.83 | — | 4.462 | 4.46 |
+| 1 | 1 | 64 | 320 / 320 | 4603.63 | 4603.63 | — | 12.633 | 12.63 |
+| 1 | 1 | 128 | 256 / 256 | 7731.02 | 7731.02 | — | 12.674 | 12.67 |
+| 1 | 1 | 256 | 512 / 512 | 15523.32 | 15523.32 | — | 12.516 | 12.52 |
+| 1 | 100 | 1 | 50 / 50 | 222.37 | 761.02 | 5.44 | 1.310 | 130.99 |
+| 1 | 100 | 64 | 320 / 320 | 2075.70 | 6023.01 | 39.88 | 10.226 | 1022.45 |
+| 1 | 100 | 128 | 256 / 256 | 3775.38 | 11715.59 | 80.20 | 10.819 | 1081.89 |
+| 1 | 100 | 256 | 512 / 512 | 7487.71 | 23366.59 | 160.39 | 10.770 | 1076.98 |
+| 2 | 1 | 1 | 50 / 50 | 396.35 | 396.35 | — | 2.508 | 2.51 |
+| 2 | 1 | 64 | 320 / 320 | 9269.22 | 9269.22 | — | 6.252 | 6.25 |
+| 2 | 1 | 128 | 256 / 256 | 15766.28 | 15766.28 | — | 6.161 | 6.16 |
+| 2 | 1 | 256 | 512 / 512 | 31334.17 | 31334.17 | — | 6.177 | 6.18 |
+| 2 | 100 | 1 | 50 / 50 | 387.14 | 932.74 | 5.51 | 1.069 | 106.93 |
+| 2 | 100 | 64 | 320 / 320 | 5553.54 | 11992.99 | 65.04 | 5.318 | 531.76 |
+| 2 | 100 | 128 | 256 / 256 | 6173.21 | 23062.03 | 170.59 | 5.484 | 548.41 |
+| 2 | 100 | 256 | 512 / 512 | 21195.17 | 44457.15 | 234.95 | 5.440 | 544.09 |
+
+### B200
 
 | FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -546,7 +573,7 @@ The vLLM tables use the BF16 `nvidia/Cosmos3-Nano` checkpoint. Each vLLM run use
 | 2 | 100 | 128 | 256 / 256 | 6155.10 | 12529.45 | 64.39 | 9.327 | 932.66 |
 | 2 | 100 | 256 | 512 / 512 | 13440.46 | 25442.63 | 121.23 | 9.491 | 949.13 |
 
-#### B300
+### B300
 
 | FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -567,7 +594,7 @@ The vLLM tables use the BF16 `nvidia/Cosmos3-Nano` checkpoint. Each vLLM run use
 | 2 | 100 | 128 | 256 / 256 | 4711.71 | 12726.17 | 80.95 | 9.748 | 974.79 |
 | 2 | 100 | 256 | 512 / 512 | 18842.92 | 22515.33 | 37.10 | 8.990 | 898.94 |
 
-#### GB300
+### GB300
 
 | FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -587,6 +614,13 @@ The vLLM tables use the BF16 `nvidia/Cosmos3-Nano` checkpoint. Each vLLM run use
 | 2 | 100 | 64 | 320 / 320 | 10763.45 | 11368.53 | 6.11 | 5.095 | 509.46 |
 | 2 | 100 | 128 | 256 / 256 | 18092.03 | 18695.36 | 6.09 | 5.207 | 520.67 |
 | 2 | 100 | 256 | 512 / 512 | 37645.85 | 38245.59 | 6.06 | 5.060 | 505.94 |
+
+<sub>Notes:
+1. Source: vLLM inference benchmarking for `nvidia/Cosmos3-Nano`; AIPerf client was used as the benchmarking tool.
+2. Hardware: results are grouped by GPU product. Latencies are averages over the measured requests.
+3. **Time To First Token (TTFT)** measures latency until the first output token is emitted. **Request Latency** is end-to-end time per request. For single-token outputs (Output 1), TTFT and request latency are identical.
+4. **Request Throughput** is completed requests per second. **Output Token Throughput** is generated tokens per second (for Output 1 workloads, the two throughputs match).
+5. Concurrency is the number of simultaneous client requests issued by AIPerf, not tensor-parallel GPU count.</sub>
 
 ### Nano enterprise vLLM
 
@@ -676,13 +710,13 @@ The vLLM tables use the BF16 `nvidia/Cosmos3-Nano` checkpoint. Each vLLM run use
 
 ## Cosmos3-Super Reasoner
 
-The vLLM tables use the BF16 `nvidia/Cosmos3-Super` checkpoint. GPU counts are shown for each system.
+These tables report **Cosmos3-Super** reasoner serving performance through **vLLM**. Unlike the generator sections, Reasoner benchmarks measure **text understanding and generation latency** - time to first token (TTFT) in milliseconds, end-to-end request latency in milliseconds, and token throughput under concurrent load - not diffusion sampling time. Workloads vary output sequence length and video frame rate to reflect common captioning, VQA, and video-understanding request profiles.
 
-### Super datacenter vLLM
+All runs use the **`nvidia/Cosmos3-Super`** checkpoint. Metrics are collected with the AIPerf client at client-side concurrency levels of 1, 64, 128, and 256. Each GPU section below covers four workloads (Input 50 / Output 1 or 100 / Video 1 or 2 FPS). Lower is better for latency metrics; higher is better for throughput.
 
-GPU counts indicate tensor parallelism. Rates are totals for the listed configuration.
+The H20, H100 and H200 tables use eight GPUs with tensor parallelism. The other tables use one GPU. RTX PRO 6000 Blackwell refers to the Server Edition. Rates are totals for the listed configuration.
 
-#### RTX PRO 6000 Blackwell Server Edition (1 GPU)
+### RTX PRO 6000 Blackwell
 
 | FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -703,7 +737,7 @@ GPU counts indicate tensor parallelism. Rates are totals for the listed configur
 | 2 | 100 | 128 | 256 / 256 | 116661.35 | 134858.98 | 183.87 | 0.757 | 75.65 |
 | 2 | 100 | 256 | 512 / 512 | 241873.10 | 260491.05 | 188.12 | 0.761 | 76.08 |
 
-#### H20 (8 GPUs)
+### H20
 
 | FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -724,49 +758,7 @@ GPU counts indicate tensor parallelism. Rates are totals for the listed configur
 | 2 | 100 | 128 | 256 / 256 | 18502.70 | 51417.76 | 332.64 | 2.475 | 247.42 |
 | 2 | 100 | 256 | 512 / 512 | 46869.19 | 97272.29 | 509.28 | 2.503 | 250.26 |
 
-#### H100 80GB HBM3 (8 GPUs)
-
-| FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
-|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 1 | 1 | 1 | 50 / 50 | 232.03 | 232.03 | — | 4.270 | 4.27 |
-| 1 | 1 | 64 | 320 / 320 | 3740.31 | 3740.31 | — | 15.581 | 15.58 |
-| 1 | 1 | 128 | 256 / 256 | 6593.46 | 6593.46 | — | 15.079 | 15.08 |
-| 1 | 1 | 256 | 512 / 512 | 13051.01 | 13051.01 | — | 15.126 | 15.13 |
-| 1 | 100 | 1 | 50 / 50 | 231.99 | 800.54 | 5.75 | 1.245 | 124.32 |
-| 1 | 100 | 64 | 320 / 320 | 2727.27 | 5511.98 | 28.18 | 11.575 | 1155.93 |
-| 1 | 100 | 128 | 256 / 256 | 5180.77 | 10084.16 | 49.60 | 12.539 | 1251.97 |
-| 1 | 100 | 256 | 512 / 512 | 9798.72 | 17577.92 | 78.76 | 13.037 | 1301.11 |
-| 2 | 1 | 1 | 50 / 50 | 424.86 | 424.86 | — | 2.342 | 2.34 |
-| 2 | 1 | 64 | 320 / 320 | 7458.51 | 7458.51 | — | 7.779 | 7.78 |
-| 2 | 1 | 128 | 256 / 256 | 12655.64 | 12655.64 | — | 7.724 | 7.72 |
-| 2 | 1 | 256 | 512 / 512 | 25224.93 | 25224.93 | — | 7.725 | 7.72 |
-| 2 | 100 | 1 | 50 / 50 | 397.19 | 971.86 | 5.81 | 1.026 | 102.61 |
-| 2 | 100 | 64 | 320 / 320 | 5031.73 | 9942.31 | 49.64 | 6.415 | 640.94 |
-| 2 | 100 | 128 | 256 / 256 | 8790.27 | 18291.75 | 96.04 | 6.921 | 691.66 |
-| 2 | 100 | 256 | 512 / 512 | 16634.80 | 33504.38 | 170.47 | 7.222 | 721.86 |
-
-#### H200 141GB HBM3e (8 GPUs)
-
-| FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
-|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 1 | 1 | 1 | 50 / 50 | 224.18 | 224.18 | — | 4.419 | 4.42 |
-| 1 | 1 | 64 | 320 / 320 | 3662.00 | 3662.00 | — | 15.912 | 15.91 |
-| 1 | 1 | 128 | 256 / 256 | 6476.88 | 6476.88 | — | 15.369 | 15.37 |
-| 1 | 1 | 256 | 512 / 512 | 12798.26 | 12798.26 | — | 15.435 | 15.43 |
-| 1 | 100 | 1 | 50 / 50 | 226.29 | 721.47 | 5.01 | 1.382 | 138.05 |
-| 1 | 100 | 64 | 320 / 320 | 1839.49 | 5344.49 | 35.45 | 11.860 | 1184.55 |
-| 1 | 100 | 128 | 256 / 256 | 5064.08 | 9702.30 | 46.92 | 12.869 | 1284.90 |
-| 1 | 100 | 256 | 512 / 512 | 9468.16 | 17138.15 | 77.56 | 13.515 | 1350.02 |
-| 2 | 1 | 1 | 50 / 50 | 378.48 | 378.48 | — | 2.627 | 2.63 |
-| 2 | 1 | 64 | 320 / 320 | 7157.90 | 7157.90 | — | 8.098 | 8.10 |
-| 2 | 1 | 128 | 256 / 256 | 12277.63 | 12277.63 | — | 7.969 | 7.97 |
-| 2 | 1 | 256 | 512 / 512 | 24262.81 | 24262.81 | — | 8.017 | 8.02 |
-| 2 | 100 | 1 | 50 / 50 | 420.00 | 922.26 | 5.07 | 1.081 | 108.12 |
-| 2 | 100 | 64 | 320 / 320 | 4795.61 | 9348.18 | 46.02 | 6.824 | 681.89 |
-| 2 | 100 | 128 | 256 / 256 | 9225.38 | 17937.76 | 88.02 | 7.068 | 706.73 |
-| 2 | 100 | 256 | 512 / 512 | 15971.20 | 32034.81 | 162.29 | 7.579 | 757.76 |
-
-#### H100 NVL (8 GPUs)
+### H100 NVL
 
 | FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -787,7 +779,7 @@ GPU counts indicate tensor parallelism. Rates are totals for the listed configur
 | 2 | 100 | 128 | 256 / 256 | 27640.49 | 89622.26 | 626.21 | 1.380 | 137.92 |
 | 2 | 100 | 256 | 512 / 512 | 81397.27 | 167907.02 | 874.08 | 1.426 | 142.52 |
 
-#### H200 NVL (8 GPUs)
+### H200 NVL
 
 | FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -808,7 +800,49 @@ GPU counts indicate tensor parallelism. Rates are totals for the listed configur
 | 2 | 100 | 128 | 256 / 256 | 14405.54 | 46234.02 | 322.52 | 2.576 | 257.11 |
 | 2 | 100 | 256 | 512 / 512 | 39742.40 | 83004.79 | 437.17 | 2.806 | 280.45 |
 
-#### B200 (1 GPU)
+### H100 80GB HBM3 (SXM)
+
+| FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 1 | 1 | 50 / 50 | 232.03 | 232.03 | — | 4.270 | 4.27 |
+| 1 | 1 | 64 | 320 / 320 | 3740.31 | 3740.31 | — | 15.581 | 15.58 |
+| 1 | 1 | 128 | 256 / 256 | 6593.46 | 6593.46 | — | 15.079 | 15.08 |
+| 1 | 1 | 256 | 512 / 512 | 13051.01 | 13051.01 | — | 15.126 | 15.13 |
+| 1 | 100 | 1 | 50 / 50 | 231.99 | 800.54 | 5.75 | 1.245 | 124.32 |
+| 1 | 100 | 64 | 320 / 320 | 2727.27 | 5511.98 | 28.18 | 11.575 | 1155.93 |
+| 1 | 100 | 128 | 256 / 256 | 5180.77 | 10084.16 | 49.60 | 12.539 | 1251.97 |
+| 1 | 100 | 256 | 512 / 512 | 9798.72 | 17577.92 | 78.76 | 13.037 | 1301.11 |
+| 2 | 1 | 1 | 50 / 50 | 424.86 | 424.86 | — | 2.342 | 2.34 |
+| 2 | 1 | 64 | 320 / 320 | 7458.51 | 7458.51 | — | 7.779 | 7.78 |
+| 2 | 1 | 128 | 256 / 256 | 12655.64 | 12655.64 | — | 7.724 | 7.72 |
+| 2 | 1 | 256 | 512 / 512 | 25224.93 | 25224.93 | — | 7.725 | 7.72 |
+| 2 | 100 | 1 | 50 / 50 | 397.19 | 971.86 | 5.81 | 1.026 | 102.61 |
+| 2 | 100 | 64 | 320 / 320 | 5031.73 | 9942.31 | 49.64 | 6.415 | 640.94 |
+| 2 | 100 | 128 | 256 / 256 | 8790.27 | 18291.75 | 96.04 | 6.921 | 691.66 |
+| 2 | 100 | 256 | 512 / 512 | 16634.80 | 33504.38 | 170.47 | 7.222 | 721.86 |
+
+### H200 141GB HBM3
+
+| FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 1 | 1 | 50 / 50 | 224.18 | 224.18 | — | 4.419 | 4.42 |
+| 1 | 1 | 64 | 320 / 320 | 3662.00 | 3662.00 | — | 15.912 | 15.91 |
+| 1 | 1 | 128 | 256 / 256 | 6476.88 | 6476.88 | — | 15.369 | 15.37 |
+| 1 | 1 | 256 | 512 / 512 | 12798.26 | 12798.26 | — | 15.435 | 15.43 |
+| 1 | 100 | 1 | 50 / 50 | 226.29 | 721.47 | 5.01 | 1.382 | 138.05 |
+| 1 | 100 | 64 | 320 / 320 | 1839.49 | 5344.49 | 35.45 | 11.860 | 1184.55 |
+| 1 | 100 | 128 | 256 / 256 | 5064.08 | 9702.30 | 46.92 | 12.869 | 1284.90 |
+| 1 | 100 | 256 | 512 / 512 | 9468.16 | 17138.15 | 77.56 | 13.515 | 1350.02 |
+| 2 | 1 | 1 | 50 / 50 | 378.48 | 378.48 | — | 2.627 | 2.63 |
+| 2 | 1 | 64 | 320 / 320 | 7157.90 | 7157.90 | — | 8.098 | 8.10 |
+| 2 | 1 | 128 | 256 / 256 | 12277.63 | 12277.63 | — | 7.969 | 7.97 |
+| 2 | 1 | 256 | 512 / 512 | 24262.81 | 24262.81 | — | 8.017 | 8.02 |
+| 2 | 100 | 1 | 50 / 50 | 420.00 | 922.26 | 5.07 | 1.081 | 108.12 |
+| 2 | 100 | 64 | 320 / 320 | 4795.61 | 9348.18 | 46.02 | 6.824 | 681.89 |
+| 2 | 100 | 128 | 256 / 256 | 9225.38 | 17937.76 | 88.02 | 7.068 | 706.73 |
+| 2 | 100 | 256 | 512 / 512 | 15971.20 | 32034.81 | 162.29 | 7.579 | 757.76 |
+
+### B200
 
 | FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -829,7 +863,7 @@ GPU counts indicate tensor parallelism. Rates are totals for the listed configur
 | 2 | 100 | 128 | 256 / 256 | 18597.17 | 38162.97 | 197.71 | 3.144 | 314.29 |
 | 2 | 100 | 256 | 512 / 512 | 50140.78 | 71808.12 | 218.93 | 3.086 | 308.50 |
 
-#### B300 (1 GPU)
+### B300
 
 | FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -850,7 +884,7 @@ GPU counts indicate tensor parallelism. Rates are totals for the listed configur
 | 2 | 100 | 128 | 256 / 256 | 10635.09 | 37247.96 | 268.98 | 3.395 | 339.34 |
 | 2 | 100 | 256 | 512 / 512 | 34760.28 | 70042.47 | 356.95 | 3.437 | 343.33 |
 
-#### GB300 (1 GPU)
+### GB300
 
 | FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -870,3 +904,10 @@ GPU counts indicate tensor parallelism. Rates are totals for the listed configur
 | 2 | 100 | 64 | 320 / 320 | 5669.30 | 17014.70 | 114.83 | 3.746 | 373.83 |
 | 2 | 100 | 128 | 256 / 256 | 8803.89 | 32406.50 | 238.53 | 3.899 | 389.80 |
 | 2 | 100 | 256 | 512 / 512 | 29401.21 | 60937.73 | 318.72 | 3.968 | 396.63 |
+
+<sub>Notes:
+1. Source: vLLM inference benchmarking for `nvidia/Cosmos3-Super`; AIPerf client was used as the benchmarking tool.
+2. Hardware: results are grouped by GPU product. Latencies are averages over the measured requests.
+3. **Time To First Token (TTFT)** measures latency until the first output token is emitted. **Request Latency** is end-to-end time per request. For single-token outputs (Output 1), TTFT and request latency are identical.
+4. **Request Throughput** is completed requests per second. **Output Token Throughput** is generated tokens per second (for Output 1 workloads, the two throughputs match).
+5. Concurrency is the number of simultaneous client requests issued by AIPerf, not tensor-parallel GPU count.</sub>
