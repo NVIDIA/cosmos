@@ -10,10 +10,11 @@ from typing import Any
 
 from .contracts import Resource, Tool, ToolkitError
 from .deployment_discovery import deployment_matches, validate_applicability
+from .discovery import ExternalGuidance
 from .runtime import Runtime
 
 
-def _resource(tool: Tool, resource_id: str) -> Resource:
+def _resource(tool: Tool | ExternalGuidance, resource_id: str) -> Resource:
     if resource_id not in tool.resources:
         raise ToolkitError(
             "not_found", f"No discovery resource {resource_id!r} on {tool.name!r}", 5
@@ -49,34 +50,69 @@ def _summary(resource_id: str, resource: Resource) -> dict[str, Any]:
     return summary
 
 
-def _bytes(resource: Resource) -> bytes:
+def _bytes(tool: Tool | ExternalGuidance, resource_id: str, resource: Resource) -> bytes:
     if resource.path is not None:
         path = PurePosixPath(resource.path)
+        folder = tool.folder if isinstance(tool, ExternalGuidance) else None
         if (
             resource.content is not None
-            or not resource.package
+            or not (folder or resource.package)
             or path.is_absolute()
             or "\\" in resource.path
             or not path.parts
             or any(part in (".", "..") for part in path.parts)
         ):
-            raise ToolkitError("plugin_contract", "Invalid packaged resource path", 3)
+            raise ToolkitError("plugin_contract", f"Invalid path for resource {resource_id!r}", 3)
         try:
+            if folder is not None:
+                root = folder.resolve()
+                source = root.joinpath(*path.parts).resolve()
+                if not source.is_relative_to(root):
+                    raise ToolkitError(
+                        "plugin_contract", f"Invalid path for resource {resource_id!r}", 3
+                    )
+                return source.read_bytes()
             return files(resource.package).joinpath(*path.parts).read_bytes()
-        except (ImportError, OSError, TypeError) as exc:
+        except (ImportError, OSError, RuntimeError, TypeError, ValueError) as exc:
             raise ToolkitError(
-                "plugin_contract", "Cannot read packaged discovery resource", 3
+                "plugin_contract", f"Cannot read packaged resource {resource_id!r}", 3
             ) from exc
     if resource.content is None:
-        raise ToolkitError("plugin_contract", "Discovery resource has no content", 3)
-    if isinstance(resource.content, str):
-        return resource.content.encode("utf-8")
-    return (json.dumps(resource.content, ensure_ascii=True, indent=2) + "\n").encode("utf-8")
+        raise ToolkitError("plugin_contract", f"Resource {resource_id!r} has no content", 3)
+    try:
+        if isinstance(resource.content, str):
+            return resource.content.encode("utf-8")
+        return (json.dumps(resource.content, ensure_ascii=True, indent=2) + "\n").encode("utf-8")
+    except (TypeError, ValueError) as exc:
+        raise ToolkitError(
+            "plugin_contract", f"Invalid inline content for resource {resource_id!r}", 3
+        ) from exc
 
 
-def _export(tool: Tool, resource_id: str, directory: Path) -> list[dict[str, str]]:
+def _decode(resource_id: str, media_type: str, data: bytes) -> Any:
+    try:
+        if media_type == "application/json":
+            return json.loads(data)
+        if media_type.startswith("text/"):
+            return data.decode("utf-8")
+    except json.JSONDecodeError as exc:
+        raise ToolkitError(
+            "plugin_contract", f"Resource {resource_id!r} contains invalid JSON", 3
+        ) from exc
+    except UnicodeDecodeError as exc:
+        encoding = "text encoding" if media_type == "application/json" else "UTF-8"
+        raise ToolkitError(
+            "plugin_contract", f"Resource {resource_id!r} has invalid {encoding}", 3
+        ) from exc
+    return None
+
+
+def _export(
+    tool: Tool | ExternalGuidance, resource_id: str, directory: Path
+) -> list[dict[str, str]]:
     pending = [resource_id]
     payloads: dict[str, tuple[bytes, str]] = {}
+    filenames: dict[str, str] = {}
     while pending:
         current = pending.pop(0)
         if current in payloads:
@@ -89,7 +125,18 @@ def _export(tool: Tool, resource_id: str, directory: Path) -> list[dict[str, str
             if isinstance(resource.content, dict)
             else ".md"
         )
-        payloads[current] = (_bytes(resource), current + suffix)
+        filename = current + suffix
+        key = filename.casefold()
+        if key in filenames:
+            raise ToolkitError(
+                "plugin_contract",
+                f"Resources {filenames[key]!r} and {current!r} share export filename {filename!r}",
+                3,
+            )
+        filenames[key] = current
+        data = _bytes(tool, current, resource)
+        _decode(current, resource.media_type, data)
+        payloads[current] = (data, filename)
         pending.extend(resource.related)
     try:
         # A new directory avoids clobbering files or following existing child symlinks.
@@ -113,7 +160,7 @@ def _export(tool: Tool, resource_id: str, directory: Path) -> list[dict[str, str
 
 
 def discover_resources(
-    tool: Tool,
+    tool: Tool | ExternalGuidance,
     *,
     action: str | None = None,
     resource_id: str | None = None,
@@ -122,8 +169,10 @@ def discover_resources(
     deployment: bool = False,
 ) -> dict[str, Any]:
     """List metadata first; load content or export a bundle only on explicit selection."""
-    if action is not None and action not in tool.commands():
-        raise ToolkitError("not_found", f"No action {action!r} on {tool.name!r}", 5)
+    if action is not None:
+        actions = tool.metadata.actions if isinstance(tool, ExternalGuidance) else tool.commands()
+        if actions is not None and action not in actions:
+            raise ToolkitError("not_found", f"No action {action!r} on {tool.name!r}", 5)
     if output_dir is not None and resource_id is None:
         raise ToolkitError("invalid_input", "--output-dir requires --id", 2)
     resources = {}
@@ -176,10 +225,10 @@ def discover_resources(
     ]
     if output_dir is not None:
         selected["files"] = _export(tool, resource_id, output_dir)
-    elif resource.media_type == "application/json":
-        selected["content"] = json.loads(_bytes(resource))
-    elif resource.media_type.startswith("text/"):
-        selected["content"] = _bytes(resource).decode("utf-8")
+    elif resource.media_type == "application/json" or resource.media_type.startswith("text/"):
+        selected["content"] = _decode(
+            resource_id, resource.media_type, _bytes(tool, resource_id, resource)
+        )
     else:
         selected["message"] = "Binary asset: use --output-dir to materialize this resource."
     result["resource"] = selected

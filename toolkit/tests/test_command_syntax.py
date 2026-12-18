@@ -25,14 +25,14 @@ def test_every_registered_tool_has_standard_command_help(disk, invoke, tool, ope
     assert "COMMAND" in help_result.output
     assert "--check" in help_result.output
     commands = ["guide", "probe"]
-    if tool != "generate":
-        commands.append("check")
     if operation:
         commands.append(operation)
     for name in commands:
         assert name in help_result.output
         response = invoke(tool, name, "--help")
         assert response.exit_code == 0, response.output
+        if name == "probe" or name == operation:
+            assert "probe_unavailable" in response.output
     index = invoke(tool, "guide")
     assert index.exit_code == 0, index.output
     assert json.loads(index.stdout)["result"]["tool"] == tool
@@ -101,7 +101,7 @@ def test_named_default_can_scope_resources():
     assert index["resources"][0]["id"] == "guide"
 
 
-@pytest.mark.parametrize("command_name", ["BadName", "guide", "check", "probe"])
+@pytest.mark.parametrize("command_name", ["BadName", "guide", "probe"])
 def test_invalid_or_reserved_default_commands_are_rejected(command_name):
     class Example(Tool):
         name = "example"
@@ -115,7 +115,7 @@ def test_invalid_or_reserved_default_commands_are_rejected(command_name):
         discovery.validate(Example(), "example")
 
 
-@pytest.mark.parametrize("command_name", ["guide", "check", "probe"])
+@pytest.mark.parametrize("command_name", ["guide", "probe"])
 def test_framework_commands_cannot_be_shadowed(command_name):
     async def execute(ctx, inputs, settings):
         return Empty()
@@ -215,6 +215,37 @@ def test_multi_action_tool_can_declare_default_execution(disk, runtime, invoke, 
     assert invoke("echo", "other", "--text", "named").exit_code == 0
 
 
+@pytest.mark.parametrize("default", ["probe", "guide", "missing"])
+def test_multi_action_tool_rejects_a_default_outside_its_execution_actions(
+    disk, runtime, invoke, monkeypatch, default
+):
+    probe_calls = []
+
+    async def run(ctx, inputs, settings):
+        pytest.fail("An invalid default must never run an action")
+
+    async def probe(self, ctx, settings):
+        probe_calls.append(True)
+        return {}
+
+    tool = discovery.resolve(runtime, "echo")
+    monkeypatch.setattr(type(tool), "execute", Tool.execute)
+    monkeypatch.setattr(
+        type(tool), "actions", dict.fromkeys(("read", "write"), Action(Empty, Empty, run))
+    )
+    monkeypatch.setattr(type(tool), "default_command", default)
+    monkeypatch.setattr(type(tool), "probe", probe)
+
+    response = invoke("echo")
+    assert response.exit_code == 3, response.output
+    assert json.loads(response.stdout)["error"] == {
+        "code": "plugin_contract",
+        "message": f"Default command {default!r} must name a tool execution action",
+    }
+    assert probe_calls == []
+    assert not (runtime.home / "jobs.sqlite3").exists()
+
+
 @pytest.mark.parametrize("tool", ["generate", "plugin"])
 def test_multi_action_tool_without_default_does_not_guess(tool, invoke, monkeypatch):
     def forbidden(*args, **kwargs):
@@ -223,8 +254,14 @@ def test_multi_action_tool_without_default_does_not_guess(tool, invoke, monkeypa
     monkeypatch.setattr(Runtime, "settings", forbidden)
     monkeypatch.setattr(Runtime, "jobstore", property(forbidden))
     response = invoke(tool)
-    assert response.exit_code == 2
-    assert "has no default command" in json.loads(response.stdout)["error"]["message"]
+    tool_human = invoke(tool, "--human")
+    root_human = invoke("--human", tool)
+    assert response.exit_code == tool_human.exit_code == root_human.exit_code == 2
+    error = json.loads(response.stdout)["error"]
+    assert "has no default command" in error["message"]
+    assert (
+        tool_human.stdout == root_human.stdout == f"Error [{error['code']}]: {error['message']}\n"
+    )
 
 
 def test_guide_does_not_resolve_settings_or_create_jobs(invoke, monkeypatch):
@@ -256,22 +293,60 @@ def test_implicit_readiness_checks_do_not_create_jobs(disk, invoke, monkeypatch,
     assert response.exit_code == 0, response.output
 
 
-def test_generate_check_is_a_flag(invoke):
-    response = invoke("generate", "check")
+@pytest.mark.parametrize("tool", ["generate", "vlm", "plugin", "echo"])
+def test_framework_check_is_a_flag(disk, invoke, tool):
+    response = invoke(tool, "check")
     assert response.exit_code == 2
     assert "No such command 'check'" in response.output
 
 
-def test_tool_readiness_flags_share_the_readiness_handler(invoke, monkeypatch):
+def test_plugin_can_define_a_check_action(disk, runtime, invoke, monkeypatch):
+    async def run(ctx, inputs, settings):
+        return Empty()
+
+    tool = discovery.resolve(runtime, "echo")
+    monkeypatch.setattr(type(tool), "execute", Tool.execute)
+    monkeypatch.setattr(type(tool), "actions", {"check": Action(Empty, Empty, run)})
+    readiness = invoke("echo", "--check")
+    assert readiness.exit_code == 0, readiness.output
+    assert json.loads(readiness.stdout)["result"]["ready"] is True
+    response = invoke("echo", "check")
+    assert response.exit_code == 0, response.output
+    job_id = json.loads(response.stdout)["job"]["job_id"]
+    assert runtime.jobstore.get(job_id).type == "echo.check"
+
+
+def test_tool_probe_flag_and_subcommand_share_the_readiness_handler(invoke, monkeypatch):
     async def check(runtime, tool, *, probe=False):
         return {"ready": not probe, "tool": tool.name}
 
     monkeypatch.setattr("cosmos_toolkit.readiness.check", check)
-    for flag, code in (("check", 0), ("probe", 3)):
-        subcommand = invoke("plugin", flag)
-        response = invoke("plugin", f"--{flag}")
-        assert response.exit_code == subcommand.exit_code == code
-        assert json.loads(response.stdout) == json.loads(subcommand.stdout)
+    subcommand = invoke("plugin", "probe")
+    response = invoke("plugin", "--probe")
+    assert response.exit_code == subcommand.exit_code == 3
+    assert json.loads(response.stdout) == json.loads(subcommand.stdout)
+
+
+def test_plugin_probe_runs_its_optional_hook_without_creating_a_job(disk, invoke, runtime):
+    with (disk / "__init__.py").open("a") as plugin:
+        plugin.write("""
+    async def check(self, ctx, settings):
+        return {"capabilities": {"sample": True}, "blockers": []}
+    async def probe(self, ctx, settings):
+        return {"sample": settings.prefix}
+""")
+
+    check = invoke("echo", "--check")
+    assert check.exit_code == 0, check.output
+    assert "probe" not in json.loads(check.stdout)["result"]
+
+    for args, expected in ((["probe"], ""), (["--probe", "--prefix", "override:"], "override:")):
+        response = invoke("echo", *args)
+        assert response.exit_code == 0, response.output
+        result = json.loads(response.stdout)["result"]
+        assert result["ready"] and result["blockers"] == []
+        assert result["probe"] == {"sample": expected}
+    assert not (runtime.home / "jobs.sqlite3").exists()
 
 
 def test_default_input_help_does_not_execute(invoke, monkeypatch):

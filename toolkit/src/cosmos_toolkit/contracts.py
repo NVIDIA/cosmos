@@ -121,8 +121,8 @@ class Tool:
 
     Classes and instances can be registered. Constructors must accept no arguments.
     ``settings_from_config=False`` keeps recovery commands independent of tool settings.
-    Single-operation tools run directly. A tool can set ``default_command`` to expose a
-    named command and use it when callers omit a command.
+    Single-operation tools run directly, including an action registered under ``""``.
+    A tool with named actions can set ``default_command`` for calls without a command.
     """
 
     api_version: ClassVar[int] = API_VERSION
@@ -156,5 +156,5 @@ class Tool:
         return {self.default_command: Action(self.Input, self.Output, self.execute, self.summary)}
 
     def action_name(self, name: str) -> str:
-        """Resolve omitted commands for Python calls and retained actionless jobs."""
-        return name or self.default_command
+        """Resolve an omitted command, preserving an explicitly unnamed action."""
+        return name or ("" if "" in self.actions else self.default_command)

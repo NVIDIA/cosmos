@@ -10,10 +10,11 @@ import httpx
 import pytest
 
 from cosmos_toolkit import ToolkitError, tool_discovery
-from cosmos_toolkit.generate import GENERATE_TOOL
+from cosmos_toolkit.builtins import builtin_tools
 from cosmos_toolkit.runtime import Config, Runtime
 from cosmos_toolkit.tool_discovery import discover_resources
 
+GENERATE_TOOL = builtin_tools()["generate"]
 T2V = "profile.vllm-omni.edge.text2video"
 I2V = "profile.vllm-omni.edge.image2video"
 MODEL = "nvidia/Cosmos3-Edge"

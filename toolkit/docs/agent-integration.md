@@ -43,8 +43,9 @@ Codex skill directories follow the [official skill installation reference](https
 
 Setup probes installed plugin tools and reports readiness per tool. It keeps
 registration success separate from operational `ready`: an installation with no
-model tools is not ready to execute model inference. Plugins implement `check`
-and `probe`; an absent probe is an explicit blocker. The optional guide plugin is
+model tools is not ready to execute model inference. Plugins can implement `check`
+and optionally `probe`. For setup's probe report, an absent probe is reported as
+`probe_unavailable` if the readiness check passes. The optional guide plugin is
 not required to discover or invoke another tool.
 
 ## Existing and local model endpoints
@@ -78,14 +79,19 @@ URL takes an action bound to another server only when its model is known to run 
 server is a NIM, or the model bound there is known not to run it; the result lists the
 others under `skipped`. A full route URL binds only the functions that post to it.
 The onboarding agent inspects the selected model plugin's actual settings schema,
-binds the endpoint/model using that contract, runs its check/probe and executes
-the first task. No inference plugin ships in PR #409 or this change.
+binds the endpoint/model using that contract, checks readiness, and uses a probe
+when supported before executing the first task. No inference plugin ships in PR #409
+or this change.
 
 ## Readiness
 
 `cosmos <tool> --help` explains the contract and contacts no backend.
 `cosmos <tool> --check` validates settings and invokes the tool's readiness hook.
-`cosmos <tool> probe` additionally runs its minimal end-to-end request.
+`cosmos <tool> probe` and `cosmos <tool> --probe` ask the tool to run its optional
+minimal end-to-end request after readiness passes. When a tool has no probe,
+the readiness report includes a `probe_unavailable` blocker and the CLI exits 3.
+For example, the built-in `vlm` tool supports `--check` and reports
+`probe_unavailable` on a probe after a successful check.
 Single-operation tools run directly, as in `cosmos vlm --json INPUTS` and
 `cosmos guide --json INPUTS`. Command-level `--check` and `--probe` support
 setting overrides, for example `cosmos vlm --check --endpoint URL`.

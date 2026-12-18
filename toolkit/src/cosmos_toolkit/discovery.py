@@ -15,7 +15,7 @@ import sys
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import Version
@@ -25,11 +25,12 @@ from pydantic import (
     Field,
     StringConstraints,
     field_validator,
+    model_validator,
 )
 
 from . import __version__
 from .builtins import builtin_tools
-from .contracts import API_VERSION, Tool, ToolkitError
+from .contracts import API_VERSION, Resource, Tool, ToolkitError
 from .runtime import Runtime
 
 MANIFEST = "cosmos-plugin.toml"
@@ -37,7 +38,23 @@ Name = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9-]*$")]
 REFERENCE = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*:[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*")
 
 
-class Manifest(BaseModel):
+class GuidanceManifest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    actions: tuple[Name, ...] | None = None
+    identity_fields: tuple[Literal["endpoint", "model", "backend"], ...] = ()
+    resources: dict[str, Resource] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def resource_metadata(self) -> GuidanceManifest:
+        for resource in self.resources.values():
+            if resource.package is not None:
+                raise ValueError("Guidance paths are relative to the plugin manifest")
+            if self.actions is not None and set(resource.actions) - set(self.actions):
+                raise ValueError("Guidance resource references an undeclared action")
+        return self
+
+
+class PluginMetadata(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: Name
     summary: str
@@ -68,6 +85,16 @@ class Manifest(BaseModel):
         return SpecifierSet(self.requires_toolkit).contains(Version(__version__), prereleases=True)
 
 
+class Manifest(PluginMetadata):
+    guidance: dict[Name, GuidanceManifest] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def guidance_tools(self) -> Manifest:
+        if self.guidance.keys() - self.tools.keys():
+            raise ValueError("Guidance must belong to a registered tool")
+        return self
+
+
 def read_manifest(path: Path) -> Manifest:
     try:
         return Manifest.model_validate(tomllib.loads(path.read_text(encoding="utf-8")))
@@ -88,6 +115,17 @@ class Plugin:
     error: str | None = None
 
 
+@dataclass(frozen=True)
+class ExternalGuidance:
+    name: str
+    folder: Path | None
+    metadata: GuidanceManifest
+
+    @property
+    def resources(self) -> dict[str, Resource]:
+        return self.metadata.resources
+
+
 @dataclass
 class Snapshot:
     plugins: list[Plugin]
@@ -105,6 +143,29 @@ class Snapshot:
     def owners(self, name: str) -> list[Plugin]:
         return [p for p in self.plugins if name in p.tools]
 
+    def owner(self, name: str) -> Plugin:
+        owners = self.owners(name)
+        if len(owners) != 1:
+            code = "conflict" if owners else "not_found"
+            raise ToolkitError(
+                code, f"Tool {name!r} has {len(owners)} registrations", 3 if owners else 5
+            )
+        return self.plugin(owners[0].name)
+
+
+def _manifest_folder(entry: metadata.EntryPoint) -> Path:
+    if entry.value.isidentifier():
+        if entry.dist:
+            manifest = f"{entry.value}/{MANIFEST}"
+            for relative in entry.dist.files or ():
+                if relative.as_posix() == manifest:
+                    return Path(entry.dist.locate_file(relative)).parent
+        # Editable installs can leave package files out of the distribution record.
+        spec = importlib.util.find_spec(entry.value)
+        if spec and spec.submodule_search_locations:
+            return Path(next(iter(spec.submodule_search_locations)))
+    raise ToolkitError("plugin_manifest", "Manifest entry must name a top-level package", 3)
+
 
 def discover() -> Snapshot:
     """Do not import plugin modules or resolve user configuration here."""
@@ -117,13 +178,7 @@ def discover() -> Snapshot:
         if dist:
             by_distribution[dist.name] = plugin
         try:
-            spec = importlib.util.find_spec(entry.value) if entry.value.isidentifier() else None
-            folders = list(spec.submodule_search_locations or []) if spec else []
-            if not folders:
-                raise ToolkitError(
-                    "plugin_manifest", "Manifest entry must name a top-level package", 3
-                )
-            plugin.folder = Path(folders[0])
+            plugin.folder = _manifest_folder(entry)
             plugin.manifest = read_manifest(plugin.folder / MANIFEST)
             if plugin.manifest.name != entry.name:
                 raise ToolkitError("plugin_manifest", "Entry point and manifest names differ", 3)
@@ -196,6 +251,14 @@ def validate(tool: Any, name: str) -> Tool:
         raise ToolkitError("plugin_contract", f"{name!r} has no execute method or actions", 3)
     if not isinstance(tool.Settings, type) or not issubclass(tool.Settings, BaseModel):
         raise ToolkitError("plugin_contract", f"{name!r} needs a Pydantic Settings model", 3)
+    default = tool.default_command
+    if not isinstance(default, str):
+        raise ToolkitError("plugin_contract", "default_command must be a string", 3)
+    actions = tool.commands()
+    if default and default not in actions:
+        raise ToolkitError(
+            "plugin_contract", f"Default command {default!r} must name a tool execution action", 3
+        )
     reserved = {
         "help",
         "check",
@@ -208,15 +271,15 @@ def validate(tool: Any, name: str) -> Tool:
     }
     if (reserved - {"timeout"}) & tool.Settings.model_fields.keys():
         raise ToolkitError("plugin_contract", "Settings collide with CLI control fields", 3)
-    for action_name, action in tool.commands().items():
-        if action_name in {"guide", "check", "probe"}:
+    for action_name, action in actions.items():
+        if action_name in {"guide", "probe"}:
             raise ToolkitError(
                 "plugin_contract", f"Action {action_name!r} is reserved by the framework", 3
             )
         if reserved & action.Input.model_fields.keys():
             raise ToolkitError("plugin_contract", "Input collides with CLI control fields", 3)
-        if (action_name != "" or tool.actions) and (
-            not isinstance(action_name, str) or not re.fullmatch(r"[a-z][a-z0-9-]*", action_name)
+        if not isinstance(action_name, str) or (
+            action_name and not re.fullmatch(r"[a-z][a-z0-9-]*", action_name)
         ):
             raise ToolkitError("plugin_contract", f"Invalid action name {action_name!r}", 3)
         for model in (action.Input, action.Output):
@@ -260,19 +323,18 @@ def load_plugin_tool(plugin: Plugin, name: str) -> Tool:
         ) from exc
 
 
+def external_guidance(name: str) -> ExternalGuidance:
+    """Read guidance for an external tool without resolving its implementation."""
+    plugin = discover().owner(name)
+    guidance = plugin.manifest.guidance.get(name) if plugin.manifest else None
+    return ExternalGuidance(name, plugin.folder, guidance or GuidanceManifest())
+
+
 def resolve(runtime: Runtime, name: str) -> Tool:
     builtins = builtin_tools()
     if name in builtins:
         return validate(builtins[name], name)
-    snapshot = discover()
-    owners = snapshot.owners(name)
-    if len(owners) != 1:
-        code = "conflict" if owners else "not_found"
-        raise ToolkitError(
-            code, f"Tool {name!r} has {len(owners)} registrations", 3 if owners else 5
-        )
-    plugin = owners[0]
-    snapshot.plugin(plugin.name)  # duplicate plugin names cannot bypass ownership checks
+    plugin = discover().owner(name)
     state = runtime.config().plugins.get(plugin.name)
     if state and state.disabled:
         raise ToolkitError("disabled", f"Plugin {plugin.name!r} is disabled", 3)

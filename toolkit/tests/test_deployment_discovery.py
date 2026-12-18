@@ -3,18 +3,35 @@
 """Deployment matching is explicit, offline, credential-free and action-specific."""
 
 import json
+from pathlib import Path
 
 import httpx
 import pytest
 
-from cosmos_toolkit import Applicability, Resource, Tool, ToolkitError
-from cosmos_toolkit.deployment_discovery import match_profiles, validate_applicability
-from cosmos_toolkit.generate import GENERATE_TOOL
+from cosmos_toolkit import Applicability, Empty, Resource, Tool, ToolkitError
+from cosmos_toolkit.builtins import builtin_tools
+from cosmos_toolkit.deployment_discovery import (
+    deployment_matches,
+    match_profiles,
+    validate_applicability,
+)
 from cosmos_toolkit.runtime import Config, Runtime
 from cosmos_toolkit.tool_discovery import discover_resources
 
+GENERATE_TOOL = builtin_tools()["generate"]
 MODEL = "nvidia/Cosmos3-Edge"
 ENDPOINT = "http://localhost:8001/v1"
+EXPECTED_PROFILE_IDS = (
+    "profile.vllm-omni.nano-super.video",
+    "profile.vllm-omni.nano-super.text2image",
+    "profile.vllm-omni.edge.text2video",
+    "profile.vllm-omni.edge.image2video",
+    "profile.sglang.nano-super.video",
+    "profile.sglang.nano-super.text2image",
+    "profile.sglang.super-4step.image2video",
+    "profile.trtllm.nano-super.text2image",
+    "profile.trtllm.edge.text2image",
+)
 
 
 def profile(**kwargs):
@@ -176,16 +193,104 @@ def test_each_action_uses_its_own_binding_and_no_model_is_assumed(runtime):
     assert deployments["text2image"]["profile_match"]["status"] != "matched"
 
 
-def test_environment_endpoint_change_does_not_reuse_old_engine(runtime, monkeypatch):
+@pytest.mark.parametrize(
+    ("endpoint", "reported_endpoint"),
+    [("http://unknown/v1", "http://unknown/v1"), (f"{ENDPOINT}?tenant=private-tenant", ENDPOINT)],
+)
+def test_environment_endpoint_change_does_not_reuse_old_engine(
+    runtime, monkeypatch, invoke, endpoint, reported_endpoint
+):
     save_binding(runtime)
-    monkeypatch.setenv("COSMOS_GENERATE_ENDPOINT", "http://unknown/v1")
-    result = discover_resources(
-        GENERATE_TOOL, action="image2video", runtime=runtime, deployment=True
-    )
-    deployment = result["model_backend"]["deployments"][0]
+    monkeypatch.setenv("COSMOS_GENERATE_ENDPOINT", endpoint)
+    response = invoke("generate", "guide", "--action", "image2video", "--deployment")
+    assert response.exit_code == 0, response.output
+    [deployment] = json.loads(response.stdout)["result"]["model_backend"]["deployments"]
     assert deployment["engine"] is None
-    assert deployment["endpoint"] == "http://unknown/v1"
+    assert deployment["version"] is None
+    assert deployment["endpoint"] == reported_endpoint
     assert deployment["profile_match"]["status"] == "partial"
+    assert "private-tenant" not in response.stdout
+
+
+@pytest.mark.parametrize("engine", ["vllm-omni", "vllm"])
+def test_generic_version_cannot_satisfy_omni_version_constraint(runtime, engine):
+    config = save_binding(runtime)
+    config.servers[ENDPOINT]["name"] = engine
+    runtime.save(config)
+    profiles = {"versioned": profile(engines=(engine,), versions=">=0.31,<0.32")}
+
+    [deployment] = deployment_matches(runtime, GENERATE_TOOL, profiles, "image2video")
+    assert deployment["engine"] == engine and deployment["version"] == "0.31.0"
+    match = deployment["profile_match"]
+    if engine == "vllm-omni":
+        assert match["status"] == "partial" and match["ids"] == []
+        assert match["candidates"][0]["missing"] == ["version"]
+    else:
+        assert match["status"] == "matched" and match["ids"] == ["versioned"]
+
+
+@pytest.mark.parametrize("model", ["/models/checkpoint", ["/models/checkpoint"]])
+def test_path_model_identity_is_serializable_and_other_types_are_invalid(
+    invoke, runtime, monkeypatch, model
+):
+    class LocalSettings(Empty):
+        model: Path | list[str]
+
+    class LocalTool(Tool):
+        name = "local-tool"
+        summary = "Tool with a local model"
+        Settings = LocalSettings
+        resources = {
+            "local": Resource(
+                summary="Local checkpoint",
+                kind="profile",
+                applicability=Applicability(models=("/models/checkpoint",)),
+                content="Local example",
+            )
+        }
+
+    tool = LocalTool()
+    monkeypatch.setattr("cosmos_toolkit.cli.builtin_tools", lambda: {"local-tool": tool})
+    monkeypatch.setattr("cosmos_toolkit.cli.resolve", lambda runtime, name: tool)
+    runtime.save(Config(settings={"local-tool": {"model": model}}))
+
+    response = invoke("local-tool", "guide", "--deployment")
+    assert response.exit_code == 0, response.output
+    [deployment] = json.loads(response.stdout)["result"]["model_backend"]["deployments"]
+    if isinstance(model, str):
+        assert deployment["model"] == model
+        assert deployment["profile_match"]["ids"] == ["local"]
+        assert "invalid_identity_fields" not in deployment
+    else:
+        assert deployment["model"] is None
+        assert deployment["invalid_identity_fields"] == ["model"]
+        assert deployment["profile_match"]["status"] == "partial"
+
+
+@pytest.mark.parametrize(
+    ("saved_models", "query", "expected_model"),
+    [
+        ({MODEL: {}}, "", MODEL),
+        ({}, "", None),
+        ({MODEL: {}, "other/model": {}}, "", None),
+        ({MODEL: {}}, "?tenant=private-tenant", None),
+    ],
+)
+def test_generate_nim_uses_only_a_sole_saved_server_model(
+    runtime, monkeypatch, invoke, saved_models, query, expected_model
+):
+    config = save_binding(runtime, backend="nim", endpoint=ENDPOINT + query)
+    config.servers[ENDPOINT] = {"name": "nim", "models": saved_models}
+    runtime.save(config)
+    monkeypatch.setenv("COSMOS_GENERATE_MODEL", "ignored-model-override")
+
+    response = invoke("generate", "guide", "--action", "image2video", "--deployment")
+    assert response.exit_code == 0, response.output
+    [deployment] = json.loads(response.stdout)["result"]["model_backend"]["deployments"]
+    assert deployment["model"] == expected_model
+    assert deployment["engine"] == (None if query else "nim")
+    assert "ignored-model-override" not in response.stdout
+    assert "private-tenant" not in response.stdout
 
 
 def test_missing_openai_model_is_not_inferred_from_an_old_server_listing(runtime):
@@ -219,26 +324,27 @@ def test_unconfigured_discovery_and_invalid_config_do_not_break_offline_catalog(
     response = invoke("generate", "guide")
     assert response.exit_code == 0, response.output
     result = json.loads(response.stdout)["result"]
-    assert result["model_backend"]["profiles"]
+    profiles = result["model_backend"]["profiles"]
+    assert sorted(entry["id"] for entry in profiles) == sorted(EXPECTED_PROFILE_IDS)
     assert result["model_backend"]["deployments"] == []
     assert all("content" not in entry for entry in result["model_backend"]["profiles"])
     assert invoke("generate", "guide", "--deployment").exit_code == 3
 
 
-def test_profile_retrieval_and_export_remain_config_independent(runtime, tmp_path):
-    resource_id = next(
-        key
-        for key, value in GENERATE_TOOL.resources.items()
-        if value.kind == "profile" and "image2video" in value.actions
-    )
+@pytest.mark.parametrize("resource_id", EXPECTED_PROFILE_IDS)
+def test_profile_retrieval_and_export_keep_caveats_once(resource_id, runtime, tmp_path):
     result = discover_resources(GENERATE_TOOL, resource_id=resource_id)
-    assert result["resource"]["content"]
-    assert result["resource"]["applies_to"]
+    resource = result["resource"]
+    caveats = resource["content"]["caveats"]
+    assert len(caveats) >= 3 and len(caveats) == len(set(caveats))
+    assert not set(caveats).intersection(resource["notes"])
+    assert resource["applies_to"]
     assert "model_backend" not in result
     exported = discover_resources(
         GENERATE_TOOL, resource_id=resource_id, output_dir=tmp_path / "profile"
     )
-    assert exported["resource"]["files"]
+    paths = {entry["id"]: Path(entry["path"]) for entry in exported["resource"]["files"]}
+    assert json.loads(paths[resource_id].read_bytes())["caveats"] == caveats
     assert not runtime.home.exists()
 
 
@@ -254,11 +360,9 @@ def test_empty_plugin_still_has_successful_deployment_discovery(runtime):
     assert result["model_backend"]["deployments"][0]["profile_match"]["status"] == "none"
 
 
-@pytest.mark.parametrize(
-    "resource",
-    [resource for resource in GENERATE_TOOL.resources.values() if resource.kind == "profile"],
-)
-def test_profile_fragments_are_valid_action_inputs_not_whole_requests(resource):
+@pytest.mark.parametrize("resource_id", EXPECTED_PROFILE_IDS)
+def test_profile_fragments_are_valid_action_inputs_not_whole_requests(resource_id):
+    resource = GENERATE_TOOL.resources[resource_id]
     content = resource.content
     assert content["sources"]
     assert content["caveats"]

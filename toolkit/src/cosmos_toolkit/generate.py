@@ -24,7 +24,6 @@ from . import endpoint_info, nim_generate
 from .async_video import open_video
 from .contracts import Action, Context, Empty, Tool, ToolkitError
 from .generate_http import check_status, endpoint_headers
-from .generate_resources import RESOURCES
 from .image_edits import (
     FLOW_SHIFT,
     GUIDANCE,
@@ -413,7 +412,6 @@ async def generate_nim(ctx, inputs, settings):
 
 
 class Generate(Tool):
-    resources = RESOURCES
     name = "generate"
     summary = "Generate media using the configured model endpoint"
     Settings = Settings

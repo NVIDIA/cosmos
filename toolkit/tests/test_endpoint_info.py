@@ -170,6 +170,51 @@ def test_vlm_check_reports_the_binding(invoke, monkeypatch, runtime):
     assert "max model len: 262144" in human and "version: 0.21.0" in human
 
 
+def test_failed_vlm_check_preserves_error_and_report_with_or_without_overrides(
+    invoke, monkeypatch, runtime
+):
+    endpoint = "http://h:8000/v1"
+    runtime.save(Config(settings={"vlm": {"endpoint": endpoint, "model": MODEL}}))
+    seen = []
+    mock(monkeypatch, vllm(models=("other/model",), seen=seen))
+
+    plain = invoke("vlm", "--check")
+    overridden = invoke("vlm", "--check", "--endpoint", endpoint)
+    assert plain.exit_code == overridden.exit_code == 3
+    report = json.loads(plain.stdout)
+    assert report == json.loads(overridden.stdout)
+    assert report["ok"] is False and report["result"]["ready"] is False
+    assert report["error"] == {
+        "code": "configuration",
+        "message": "Tool is not ready; see blockers",
+    }
+    assert report["result"]["blockers"][0]["message"] == f"The endpoint does not serve {MODEL}"
+    assert seen == ["/v1/models"] * 2
+    assert not (runtime.home / "jobs.sqlite3").exists()
+
+
+def test_builtin_vlm_reports_probe_unavailable_after_a_successful_check(
+    invoke, monkeypatch, runtime
+):
+    runtime.save(Config(settings={"vlm": {"endpoint": "http://h:8000/v1", "model": MODEL}}))
+    seen = []
+    mock(monkeypatch, vllm(seen=seen))
+
+    ready = invoke("vlm", "--check")
+    assert ready.exit_code == 0, ready.output
+    assert json.loads(ready.stdout)["result"]["ready"] is True
+
+    probe = invoke("vlm", "--probe")
+    assert probe.exit_code == 3, probe.output
+    result = json.loads(probe.stdout)["result"]
+    assert result["ready"] is False
+    assert [(b["code"], b["message"]) for b in result["blockers"]] == [
+        ("probe_unavailable", "This tool has no end-to-end probe")
+    ]
+    assert seen == ["/v1/models"] * 2
+    assert not (runtime.home / "jobs.sqlite3").exists()
+
+
 def test_check_drops_credentials(invoke, monkeypatch):
     mock(monkeypatch, vllm())
     endpoint = "http://u:s3cr3t@h:8000/v1?key=t0ken"

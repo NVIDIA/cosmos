@@ -29,6 +29,11 @@ VIDEO_OPTIONS = {
     "use_duration_template": False,
     "guardrails": True,
 }
+VIDEO_SEQUENCE_LENGTH_CAVEAT = (
+    "The reference sends max_sequence_length=4096. Video inputs have no top-level field "
+    "for it. The CLI can send it in extra_params. Confirm that the deployed backend "
+    "accepts and honors it."
+)
 IMAGE_ADAPTER_CAVEAT = (
     "The toolkit image input has no extra_args/extra_params field. The reference image "
     "helper disables resolution templates and enables guardrails with engine-specific "
@@ -76,7 +81,6 @@ def _profile(
             "caveats": [*RECIPE_ONLY, *caveats],
         },
         related=("deployment-profiles",),
-        notes=RECIPE_ONLY,
     )
 
 
@@ -197,8 +201,8 @@ PROFILES = {
             "The skill recipe above uses guidance 5 and shift 8. The FP8 model-card I2V "
             "example instead uses 20 steps, guidance 6 and shift 12 (same 832x480/121/24 "
             "shape); its benchmark uses 35 steps. Do not blend these as a validated sampler.",
-            "The card example also sends max_sequence_length=4096, which the toolkit video "
-            "input cannot express. FP8 alias matching is not exact request reproduction.",
+            VIDEO_SEQUENCE_LENGTH_CAVEAT,
+            "FP8 alias matching does not guarantee exact request reproduction.",
             "Use an Edge-specific scene such as image2video.car-driving-edge; Edge has no audio.",
         ),
     ),
@@ -216,8 +220,7 @@ PROFILES = {
         caveats=(
             "The reference posts to /v1/videos and polls the returned job; do not bind the "
             "synchronous adapter merely because both are OpenAI-style video APIs.",
-            "The reference additionally sends max_sequence_length=4096, unavailable in the "
-            "toolkit video input; verify the deployed server's default.",
+            VIDEO_SEQUENCE_LENGTH_CAVEAT,
             "predict here excludes source-video continuation. Audio controls are not included.",
         ),
         omit_inputs=("video",),
@@ -256,8 +259,7 @@ PROFILES = {
             "not establish text-to-image support for that alias.",
             "Leave steps, guidance and shift unset: the reference removes all three for "
             "Distil. Do not transfer the base model's sampler or fabricate guidance=1.",
-            "The reference additionally sends max_sequence_length=4096, unavailable in the "
-            "toolkit video input; verify the deployed server's default.",
+            VIDEO_SEQUENCE_LENGTH_CAVEAT,
         ),
         omit_inputs=("num_inference_steps", "guidance_scale", "flow_shift"),
     ),
@@ -287,7 +289,7 @@ PROFILES = {
         omit_inputs=("flow_shift", "fps", "num_frames"),
     ),
     "profile.trtllm.edge.text2image": _profile(
-        "Edge native text-to-image recipe on TensorRT-LLM",
+        "Edge native text-to-image example for TensorRT-LLM VisualGen",
         models=EDGE,
         engine="trtllm",
         backend="trtllm.images.generations",
@@ -304,6 +306,9 @@ PROFILES = {
             f"{REFERENCES}/trt-llm.md Edge: Text to Image (native image mode)",
         ),
         caveats=(
+            "The model reference lists Edge text-to-image as unsupported. The TensorRT-LLM "
+            "recipe documents a native VisualGen image request. Confirm support on the "
+            "target deployment before using this example.",
             "640x640 is this TensorRT-LLM native image recipe, not an Edge video shape or "
             "a cross-engine model envelope. Do not transfer it to vLLM-Omni predict.",
             "Requires the TensorRT-LLM image adapter's output_type=image; generic image "

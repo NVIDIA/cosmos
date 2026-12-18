@@ -297,7 +297,8 @@ def setup_command() -> click.Command:
             if local_models
             else "not requested",
             "next_action": "Start a new harness conversation and ask it to use Cosmos; "
-            "discover installed tools, check and probe the selected tool, then run the first task",
+            "discover installed tools, check the selected tool, and run a probe if it supports "
+            "one before the first task",
             "path_action": "Ensure the executable directory is on the harness PATH",
         }
         emit({"ok": endpoint_result is None or endpoint_result["ready"], "result": result})
