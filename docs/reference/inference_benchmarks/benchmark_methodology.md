@@ -47,9 +47,9 @@ NIM measurements are separate sections. NIM 2.2.0 uses vLLM 0.28.0 and AIPerf 0.
 
 Embedded Edge NIM uses video-token pruning 0.6 with `vidcom2` and DFlash speculative decoding. Thor uses H.264 with NVDEC. Orin uses VP9 with CPU decoding. Its FPS label alone does not imply the same input work as vLLM. Eager Transformers measurements are a third, separate timing protocol.
 
-The datacenter sweeps use 30, 192, 128 and 256 warmup requests at concurrency 1, 64, 128 and 256, followed by 50, 320, 256 and 512 measured requests, respectively. Embedded tables use the corresponding counts at concurrency 1 and 64. **Valid / total** shows usable replies out of measured requests for vLLM. **Reported / planned** shows the recorded and scheduled request counts for NIM. The enterprise tables omit counts because they were unavailable.
+The datacenter sweeps use 30, 192, 128 and 256 warmup requests at concurrency 1, 64, 128 and 256, followed by 50, 320, 256 and 512 measured requests, respectively. Embedded tables use the corresponding counts at concurrency 1 and 64. **Request Count** shows usable replies for vLLM and recorded requests for NIM. Where it is below the measured requests, metrics cover those requests only. The enterprise tables omit counts because they were unavailable.
 
-**TTFT** is the mean time to the first token. **Latency** is mean end-to-end request time. **ITL** is the mean time between output tokens. For a one-token output, latency equals TTFT and ITL is undefined (—). **Req/s** and **Output tok/s** are aggregate rates across all concurrent requests. OOM indicates an out-of-memory failure.
+**Time To First Token** is the mean time to the first token. **Request Latency** is mean end-to-end request time; for a one-token output it equals TTFT. **Request Throughput** and **Output Token Throughput** are aggregate rates across all concurrent requests. OOM indicates an out-of-memory failure.
 
 Some single-token serving runs returned empty replies. Where successful-request metrics are retained, the text explicitly says so; those metrics do not establish a zero-error serving rate. Never combine successful-request throughput with a different request population.
 
