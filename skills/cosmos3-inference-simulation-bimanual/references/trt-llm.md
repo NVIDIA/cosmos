@@ -14,53 +14,43 @@ returns it as a tensor payload. The client encodes the frames to MP4.
 
 ## 1. Prerequisites
 
-- Linux with one NVIDIA GPU. The examples were validated on one GB200.
-- A TensorRT-LLM source build at commit
-  [`cae2a0e5f8`](https://github.com/NVIDIA/TensorRT-LLM/commit/cae2a0e5f8a66936b81409179eb3ec970fe44ffc)
-  or later on `main`. Cosmos3 Nano Sim support landed in
-  [TensorRT-LLM #22907](https://github.com/NVIDIA/TensorRT-LLM/pull/22907); no
-  release contains it yet.
-- FFmpeg with FFprobe, and Hugging Face read access to
-  `nvidia/Cosmos3-Nano-Sim-Bimanual`.
+- Linux with one NVIDIA GPU, Docker and the NVIDIA Container Toolkit.
+- The TensorRT-LLM image
+  `nvcr.io/nvidia/tensorrt-llm/release:1.4.0rc8.dev202612170007`, built from
+  [`7005454cf6`](https://github.com/NVIDIA/TensorRT-LLM/commit/7005454cf6813d2f500f6c98d6aaa327efc972f9).
+  Cosmos3 Nano Sim support landed in
+  [TensorRT-LLM #22907](https://github.com/NVIDIA/TensorRT-LLM/pull/22907) and
+  is in nightly images only, not yet in a release.
+- On the client: Python 3.10 or newer, FFmpeg with FFprobe, and Hugging Face
+  read access to `nvidia/Cosmos3-Nano-Sim-Bimanual`.
 
-## 2. Build TensorRT-LLM
-
-Clone TensorRT-LLM, check out the validated commit and follow the upstream
-[build-from-source instructions](https://nvidia.github.io/TensorRT-LLM/installation/build-from-source.html).
-Install the result into the Python environment that runs `trtllm-serve`. The
-same checkout supplies the serving config below.
+Install the client packages and FFmpeg:
 
 ```bash
-git clone https://github.com/NVIDIA/TensorRT-LLM.git
-git -C TensorRT-LLM checkout cae2a0e5f8a66936b81409179eb3ec970fe44ffc
-```
-
-Install the client packages in the same environment and FFmpeg on the host:
-
-```bash
-python -m pip install huggingface_hub numpy pillow requests safetensors
+python -m pip install huggingface_hub numpy pillow pyyaml requests safetensors
 { command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null; } || { apt-get update && apt-get install -y --no-install-recommends ffmpeg; }
 hf auth login
+docker pull nvcr.io/nvidia/tensorrt-llm/release:1.4.0rc8.dev202612170007
 ```
 
-## 3. Set up the paths and download the checkpoint
+## 2. Set up the paths and download the checkpoint
 
-Start Bash from the NVIDIA/cosmos repository root and set `TRTLLM_ROOT` to the
-absolute path of the TensorRT-LLM checkout. Run the remaining blocks in the same
-shell. Each run writes to a new output directory.
+Start Bash from the NVIDIA/cosmos repository root and run the remaining blocks
+in the same shell. Each run writes to a new output directory.
 
 ```bash
 set -euo pipefail
-: "${TRTLLM_ROOT:?Set TRTLLM_ROOT to the TensorRT-LLM checkout}"
 export SIM_BIMANUAL_SKILL="$PWD/skills/cosmos3-inference-simulation-bimanual"
 test -f "$SIM_BIMANUAL_SKILL/SKILL.md"
-test -f "$TRTLLM_ROOT/examples/visual_gen/configs/cosmos3-nano-sim-1gpu.yaml"
 
+export TRTLLM_IMAGE="${TRTLLM_IMAGE:-nvcr.io/nvidia/tensorrt-llm/release:1.4.0rc8.dev202612170007}"
+export TRTLLM_COMMIT="${TRTLLM_COMMIT:-7005454cf6813d2f500f6c98d6aaa327efc972f9}"
 export COSMOS3_MODEL_REVISION="${COSMOS3_MODEL_REVISION:-main}"
 export COSMOS3_CHECKPOINT_DIR="${COSMOS3_CHECKPOINT_DIR:-$PWD/checkpoints/Cosmos3-Nano-Sim-Bimanual-$COSMOS3_MODEL_REVISION}"
 export COSMOS3_OUTPUT_DIR="${COSMOS3_OUTPUT_DIR:-$(mktemp -d "$PWD/sim-bimanual-trtllm.XXXXXX")}"
 export TRTLLM_PORT="${TRTLLM_PORT:-8000}"
 export TRTLLM_BASE_URL="http://127.0.0.1:$TRTLLM_PORT"
+export TRTLLM_CONTAINER="sim-bimanual-trtllm-$$"
 mkdir -p "$COSMOS3_OUTPUT_DIR"
 echo "Output directory: $COSMOS3_OUTPUT_DIR"
 
@@ -68,43 +58,59 @@ hf download nvidia/Cosmos3-Nano-Sim-Bimanual \
   --revision "$COSMOS3_MODEL_REVISION" --local-dir "$COSMOS3_CHECKPOINT_DIR"
 ```
 
-## 4. Start the server
+## 3. Start the server
 
-The serving config ships with TensorRT-LLM. It runs the cosmos-framework
-recipe for this checkpoint: a K/V history of 64 latent frames with the first 8
-kept as an attention sink. The chunk size, the four-step schedule and the action
-layout come from the checkpoint.
+The serving config ships with TensorRT-LLM as
+`examples/visual_gen/configs/cosmos3-nano-sim-1gpu.yaml`. It runs the
+cosmos-framework recipe for this checkpoint: a K/V history of 64 latent frames
+with the first 8 kept as an attention sink. The chunk size, the four-step
+schedule and the action layout come from the checkpoint.
 
 The server captures CUDA graphs only for the first-frame sizes its config lists.
-The published examples start from a 640x360 image, so the block below copies the
-config and lists that size; any other size is served without CUDA graphs. List
-the sizes of your own first frames the same way.
+The published examples start from a 640x360 image, so the block below downloads
+the config at the image's commit and lists that size; any other size is served
+without CUDA graphs. List the sizes of your own first frames the same way.
+
+The server runs the model in a worker process and passes each finished video
+back through shared memory; a 901-frame video takes about 600 MB, more than
+Docker's default `/dev/shm`, so the container shares the host's IPC namespace
+with `--ipc=host`. `TRTLLM_MEDIA_STORAGE_PATH` keeps the server's own copy of
+each result inside the container, which is removed when the server stops.
 
 This model-validation run disables guardrails with
-`TRTLLM_DISABLE_COSMOS3_GUARDRAILS=1`. Apply the deployment's guardrail policy
-in other applications.
+`TRTLLM_DISABLE_COSMOS3_GUARDRAILS=1` and `"use_guardrails": false` in each
+request. Apply the deployment's guardrail policy in other applications.
 
 ```bash
 SERVE_CONFIG="$COSMOS3_OUTPUT_DIR/cosmos3-nano-sim-1gpu.yaml"
-python - "$TRTLLM_ROOT/examples/visual_gen/configs/cosmos3-nano-sim-1gpu.yaml" "$SERVE_CONFIG" <<'PY'
+curl -fsSL -o "$SERVE_CONFIG.orig" \
+  "https://raw.githubusercontent.com/NVIDIA/TensorRT-LLM/$TRTLLM_COMMIT/examples/visual_gen/configs/cosmos3-nano-sim-1gpu.yaml"
+python - "$SERVE_CONFIG.orig" "$SERVE_CONFIG" <<'PY'
 import sys
 import yaml
 
-config = yaml.safe_load(open(sys.argv[1]))
-config["compilation_config"]["resolutions"] = [[360, 640]]  # [height, width] of the first frames
-yaml.safe_dump(config, open(sys.argv[2], "w"), sort_keys=False)
+with open(sys.argv[1]) as source:
+    config = yaml.safe_load(source)
+config.setdefault("compilation_config", {})["resolutions"] = [[360, 640]]  # [height, width] of the first frames
+with open(sys.argv[2], "w") as target:
+    yaml.safe_dump(config, target, sort_keys=False)
 PY
 
-TRTLLM_DISABLE_COSMOS3_GUARDRAILS=1 trtllm-serve "$COSMOS3_CHECKPOINT_DIR" \
-  --visual_gen_args "$SERVE_CONFIG" \
-  --host 127.0.0.1 --port "$TRTLLM_PORT" \
-  > "$COSMOS3_OUTPUT_DIR/server.log" 2>&1 &
-TRTLLM_SERVER_PID=$!
-trap 'kill "$TRTLLM_SERVER_PID" 2>/dev/null || true' EXIT
+docker run -d --name "$TRTLLM_CONTAINER" --gpus '"device=0"' --ipc=host \
+  -e TRTLLM_DISABLE_COSMOS3_GUARDRAILS=1 \
+  -e TRTLLM_MEDIA_STORAGE_PATH=/tmp/trtllm-media \
+  -v "$COSMOS3_CHECKPOINT_DIR:/model:ro" \
+  -v "$SERVE_CONFIG:/config/cosmos3-nano-sim-1gpu.yaml:ro" \
+  -p "127.0.0.1:$TRTLLM_PORT:8000" \
+  "$TRTLLM_IMAGE" \
+  trtllm-serve /model \
+    --visual_gen_args /config/cosmos3-nano-sim-1gpu.yaml \
+    --host 0.0.0.0 --port 8000
+trap 'docker logs "$TRTLLM_CONTAINER" > "$COSMOS3_OUTPUT_DIR/server.log" 2>&1 || true; docker rm -f "$TRTLLM_CONTAINER" >/dev/null 2>&1 || true' EXIT
 
 for _ in $(seq 360); do
   curl -sf "$TRTLLM_BASE_URL/health" >/dev/null && break
-  kill -0 "$TRTLLM_SERVER_PID" || { tail -n 50 "$COSMOS3_OUTPUT_DIR/server.log"; exit 1; }
+  [ "$(docker inspect -f '{{.State.Running}}' "$TRTLLM_CONTAINER")" = true ] || { docker logs --tail 50 "$TRTLLM_CONTAINER"; exit 1; }
   sleep 5
 done
 curl -sf "$TRTLLM_BASE_URL/health" >/dev/null
@@ -114,7 +120,7 @@ echo "TensorRT-LLM server is ready at $TRTLLM_BASE_URL"
 Loading the weights, capturing the CUDA graphs and sizing the K/V cache take a
 few minutes. `/health` answers once warmup is done.
 
-## 5. Generate the videos
+## 4. Generate the videos
 
 The client downloads each example's manifest row, initial image and normalized
 59D action sidecar from Hugging Face and checks them against the checkpoint, as
@@ -130,6 +136,7 @@ the vLLM-Omni reference does. Every request states the full rollout:
 | `extra_params.action`             | All 900 rows of 59 values                          |
 | `extra_params.domain_id`          | One id per row, from the checkpoint's table        |
 | `extra_params.action_resolution`  | The row's `resolution` (480)                       |
+| `extra_params.use_guardrails`     | `false`, as in this model-validation run           |
 
 The response is a safetensors payload with a uint8 `video` tensor
 `[frames, height, width, 3]` and the `action` rows. The 901-frame examples
@@ -154,7 +161,6 @@ from PIL import Image
 from safetensors.numpy import load as load_safetensors
 
 MODEL_ID = "nvidia/Cosmos3-Nano-Sim-Bimanual"
-MODEL_REVISION = os.environ.get("COSMOS3_MODEL_REVISION", "main")
 EXAMPLE_REVISION = os.environ.get("COSMOS3_EXAMPLE_REVISION", "main")
 CASES = [
     {"manifest": "examples/inference/sim_bimanual_unifiedv1_hf.jsonl", "action": "agibot_001_normalized_unifiedv1.json"},
@@ -188,14 +194,20 @@ def validate_actions(row: dict, sidecar: dict, metadata: dict) -> tuple[np.ndarr
     if actions.shape != (count, contract["action_dim"]) or not np.isfinite(actions).all():
         raise ValueError(f"Expected {count} finite 59D actions, got {actions.shape}")
     names = sidecar["domain_names"]
-    if isinstance(names, str):
-        names = [names] * count
-    if len(names) != count:
-        raise ValueError("Supply one domain name per action, or one scalar domain name")
+    if isinstance(names, str) or (isinstance(names, list) and len(names) == 1):
+        names = [names if isinstance(names, str) else names[0]] * count
+    if not isinstance(names, list) or len(names) != count:
+        raise ValueError("Supply one domain name per action, a one-element list, or a single domain name")
     embodiments = metadata["conditioning"]["embodiments"]
-    unknown = sorted(set(names) - embodiments.keys())
-    if unknown:
-        raise ValueError(f"Unknown action domains: {unknown}")
+    allowed = {row["domain_name"], "camera_pose"}
+    if not allowed <= embodiments.keys():
+        raise ValueError(f"The checkpoint does not define the domains {sorted(allowed - embodiments.keys())}")
+    unexpected = sorted(set(names) - allowed)
+    if unexpected:
+        raise ValueError(f"Rows may use only {sorted(allowed)}, got {unexpected}")
+    camera_rows = np.array([name == "camera_pose" for name in names])
+    if np.any(actions[camera_rows, 9:]):
+        raise ValueError("camera_pose rows must zero action slots 9 through 58")
     if row["num_steps"] != len(metadata["fixed_step_sampler_config"]["t_list"]):
         raise ValueError("num_steps must match the checkpoint's saved sampling schedule")
     if row["format_prompt_as_json"] is not False:
@@ -290,7 +302,7 @@ PY
 python "$COSMOS3_OUTPUT_DIR/client.py"
 ```
 
-## 6. Validate the videos
+## 5. Validate the videos
 
 Fully decode each result and match its frame count, frame rate and size to the
 manifest row. Published inputs use the model's 480p preprocessing contract:
@@ -326,16 +338,17 @@ PY
 
 Inspect the complete rollout for frozen frames, discontinuities and
 disagreement with the supplied actions. In the mixed-domain example, inspect the
-transitions around 10 and 20 seconds, where the rows switch from `agibotworld`
-to `camera_pose` and back. For other inputs, derive transition times from their
-action rows and FPS. Use a new output directory when changing the checkpoint,
+switches between `agibotworld` and `camera_pose` rows: a camera lead-in of
+under a second, the two long blocks that switch at 10 and 20 seconds, and the
+brief alternations over the final six seconds. For other inputs, derive
+transition times from their action rows and FPS. Use a new output directory when changing the checkpoint,
 inputs or server settings.
 
-## 7. Stop the server
+## 6. Stop the server
 
 ```bash
-kill "$TRTLLM_SERVER_PID"
-wait "$TRTLLM_SERVER_PID" || true
+docker logs "$TRTLLM_CONTAINER" > "$COSMOS3_OUTPUT_DIR/server.log" 2>&1
+docker rm -f "$TRTLLM_CONTAINER" >/dev/null
 trap - EXIT
 ```
 
