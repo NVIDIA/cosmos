@@ -33,7 +33,7 @@ NIM 2.0.0 Nano measurements on DGX Spark and RTX PRO 5000 are separate from the 
 
 ## Reasoner workload and timing
 
-The vLLM and NIM tables report AIPerf serving metrics. Concurrency counts simultaneous client requests independently of tensor parallelism. Some additional platform tables retain rounded source values; trailing zeros do not add measurement accuracy.
+The vLLM and NIM tables report AIPerf serving metrics. Concurrency counts simultaneous client requests; it is not tensor parallelism. Some additional platform tables retain rounded source values; trailing zeros do not add measurement accuracy.
 
 The BF16 and FP8 datacenter video workloads use 50 text input tokens plus one 374×374, 30-second synthetic video at 1 or 2 FPS, and request 1 or 100 output tokens. The [Edge embedded vLLM section](cosmos3-edge-fp8-reasoner.md#embedded) supplies memory-utilization settings, runtime versions, kernel overrides, and common serving arguments. It distinguishes native Thor FP8 computation from Orin weight-only computation and identifies T3000 emulation.
 

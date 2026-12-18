@@ -35,7 +35,9 @@ The vLLM and NIM tables below use **BF16 weights**. See [FP8 Reasoner benchmarks
   - [RTX PRO 4500 Blackwell Server Edition](#rtx-pro-4500-blackwell-server-edition)
   - [RTX PRO 6000 Blackwell Server Edition](#rtx-pro-6000-blackwell-server-edition)
   - [Embedded-Platform Eager Transformers](#embedded-platform-eager-transformers)
-  - [Additional vLLM platforms](#additional-vllm-platforms)
+  - [Edge datacenter vLLM](#edge-datacenter-vllm)
+  - [Edge enterprise vLLM](#edge-enterprise-vllm)
+  - [Edge embedded vLLM](#edge-embedded-vllm)
   - [Embedded NIM serving (BF16)](#embedded-nim-serving-bf16)
 - [Cosmos3-Nano Reasoner](#cosmos3-nano-reasoner)
   - [RTX PRO 6000 Blackwell](#rtx-pro-6000-blackwell)
@@ -67,7 +69,7 @@ All vLLM runs use the **`nvidia/Cosmos3-Edge`** checkpoint with one GPU. Reporte
 
 ### RTX PRO 4500 Blackwell Server Edition
 
-**Cache settings are unverified for this GPU.** Compare these measurements separately from runs with caching disabled.
+**Cache settings are unverified for this GPU.** Compare these measurements separately from runs with caching disabled. These historical tables keep the earlier layout.
 
 #### Input 50 / Output 1 / Video 1 FPS
 
@@ -157,9 +159,9 @@ These preliminary measurements use raw Hugging Face Transformers in eager mode r
 2. **Time To First Token (TTFT)** measures latency until the first output token is emitted. **Request Latency** is end-to-end time per request. For single-token outputs (Output 1), TTFT and request latency are identical.
 3. **Request Throughput** is completed requests per second. **Output Token Throughput** is generated tokens per second. For Output 1 workloads, the two throughput values match.
 4. Concurrency is the number of simultaneous client requests, not tensor-parallel GPU count.
-5. The eager measurements above use Hugging Face Transformers in eager mode and should not be compared directly with the vLLM serving results.</sub>
+5. Embedded-platform measurements use Hugging Face Transformers in eager mode and should not be compared directly with the vLLM serving results.</sub>
 
-### Additional vLLM platforms
+### Edge datacenter vLLM
 
 All rows below use one GPU or integrated platform. The Thor sweep uses 30-second clips and includes concurrency 1 and 64. It is distinct from the eager Transformers measurements above. At 2 FPS, one output token and concurrency 256 on H20, the averages cover 511 valid replies out of 512 requests.
 

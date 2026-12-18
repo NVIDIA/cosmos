@@ -296,8 +296,6 @@ Datacenter NIM 2.2.0 uses the default preset on one GPU with prefix reuse and th
 
 ### NIM default
 
-[RTX PRO 6000](#rtx-pro-6000-blackwell-server-edition-default) · [H20](#h20-default) · [H100 80GB HBM3](#h100-80gb-hbm3-default) · [H200 141GB HBM3e](#h200-141gb-hbm3e-default) · [H100 NVL](#h100-nvl-default) · [H200 NVL](#h200-nvl-default)
-
 #### RTX PRO 6000 Blackwell Server Edition (default)
 
 | FPS | Output tokens | Concurrency | Reported / planned | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
@@ -432,9 +430,9 @@ These are separate **NIM 2.2.0** measurements, using one integrated platform, `N
 
 On Thor, Edge NIM uses video-token pruning 0.6 with `vidcom2` and both request caches disabled. H.264 uses NVDEC. All four T3000 configurations at concurrency 64 ran out of memory (OOM). Partial runs report metrics for replies with content. Reported / planned gives the request counts.
 
-[Jetson AGX Thor T5000](#jetson-agx-thor-t5000-embedded) · [Jetson AGX Thor as T3000](#jetson-agx-thor-t3000-emulated-embedded)
+[Jetson AGX Thor T5000](#jetson-agx-thor-t5000-nim) · [Jetson AGX Thor T3000 (emulated)](#jetson-agx-thor-t3000-emulated-nim)
 
-#### Jetson AGX Thor T5000 (embedded)
+#### Jetson AGX Thor T5000 (NIM)
 
 | FPS | Output tokens | Concurrency | Reported / planned | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s | Run note |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
@@ -447,7 +445,7 @@ On Thor, Edge NIM uses video-token pruning 0.6 with `vidcom2` and both request c
 | 2 | 100 | 1 | 50 / 50 | 741.12 | 1431.79 | 6.98 | 0.697 | 69.65 | — |
 | 2 | 100 | 64 | 320 / 320 | 9815.41 | 52984.12 | 436.61 | 1.196 | 119.41 | — |
 
-#### Jetson AGX Thor T3000 (emulated) (embedded)
+#### Jetson AGX Thor T3000 (emulated, NIM)
 
 | FPS | Output tokens | Concurrency | Reported / planned | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s | Run note |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---|

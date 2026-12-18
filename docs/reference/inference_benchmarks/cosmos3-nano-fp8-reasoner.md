@@ -311,8 +311,6 @@ NIM 2.2.0 uses the default preset on one GPU with prefix reuse and the multimoda
 
 ### NIM default
 
-[RTX PRO 6000](#rtx-pro-6000-blackwell-server-edition-default) · [H20](#h20-default) · [H100 80GB HBM3](#h100-80gb-hbm3-default) · [H200 141GB HBM3e](#h200-141gb-hbm3e-default) · [H100 NVL](#h100-nvl-default) · [H200 NVL](#h200-nvl-default) · [B200](#b200-default) · [B300](#b300-default) · [GB300](#gb300-default)
-
 #### RTX PRO 6000 Blackwell Server Edition (default)
 
 | FPS | Output tokens | Concurrency | Reported / planned | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |

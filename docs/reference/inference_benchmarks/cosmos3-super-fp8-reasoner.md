@@ -326,8 +326,6 @@ NIM 2.2.0 uses the default preset on one GPU with prefix reuse and the multimoda
 
 ### NIM default
 
-[B200](#b200-default) · [B300](#b300-default) · [GB300](#gb300-default)
-
 #### B200 (default)
 
 | FPS | Output tokens | Concurrency | Reported / planned | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
