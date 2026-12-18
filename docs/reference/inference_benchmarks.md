@@ -21,13 +21,13 @@ Generator results are organized by model so future checkpoints can be added with
 
 ## NIM 2.2.0 Reasoner benchmarks
 
-The datacenter tables cover a single GPU with the default and TTFT presets. For comparisons with standalone vLLM, match the GPU count, precision, frame rate, output length and concurrency. The [measurement settings](inference_benchmarks/benchmark_methodology.md#reasoner-workload-and-timing) describe the differences between serving stacks.
+The NIM tables use 1 and 2 FPS at the concurrency levels shared with standalone vLLM. The main datacenter results use the default preset on one GPU. Separate Nano and Super tables show how the TTFT preset affects single-token latency. See the [measurement settings](inference_benchmarks/benchmark_methodology.md#reasoner-workload-and-timing) before comparing engines.
 
-| Model | Datacenter FP8 | Datacenter NVFP4 | Embedded |
+| Model | Datacenter FP8 | Single-token preset comparison | Embedded |
 |---|---|---|---|
 | Edge | [FP8](inference_benchmarks/cosmos3-edge-fp8-reasoner.md#nim-serving) | — | [Thor FP8](inference_benchmarks/cosmos3-edge-fp8-reasoner.md#nim-embedded) · [Orin BF16](#embedded-nim-serving-bf16) |
-| Nano | [FP8](inference_benchmarks/cosmos3-nano-fp8-reasoner.md#nim-serving) | [NVFP4](inference_benchmarks/cosmos3-nvfp4-reasoner.md#nano) | — |
-| Super | [FP8](inference_benchmarks/cosmos3-super-fp8-reasoner.md#nim-serving) | [NVFP4](inference_benchmarks/cosmos3-nvfp4-reasoner.md#super) | — |
+| Nano | [FP8](inference_benchmarks/cosmos3-nano-fp8-reasoner.md#nim-serving) | [Default vs TTFT](inference_benchmarks/cosmos3-nano-fp8-reasoner.md#nim-ttft) | — |
+| Super | [FP8](inference_benchmarks/cosmos3-super-fp8-reasoner.md#nim-serving) | [Default vs TTFT](inference_benchmarks/cosmos3-super-fp8-reasoner.md#nim-ttft) | — |
 
 ## FP8 Reasoner benchmarks
 
@@ -269,7 +269,7 @@ At 2 FPS, one output token and concurrency 256 on H20, the averages cover 511 va
 
 ### Edge embedded vLLM
 
-Thor T3000 is emulated on a T5000. The memory fraction is the vLLM GPU memory utilization setting. Some runs required a lower fraction after an out-of-memory error. Only configurations with reported results appear here. Counts show valid replies out of attempted requests. Metrics exclude empty replies.
+Thor T3000 is emulated on a T5000. The memory fraction is the vLLM GPU memory utilization setting. The two sweeps share concurrency levels 1 and 64. Counts show valid replies out of attempted requests. Metrics exclude empty replies.
 
 #### Jetson AGX Thor T5000
 
@@ -277,24 +277,12 @@ Thor T3000 is emulated on a T5000. The memory fraction is the vLLM GPU memory ut
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | 1 | 1 | 1 | 0.6 | 50 / 50 | 679.54 | 679.54 | — | 1.468 | 1.47 |
 | 1 | 1 | 64 | 0.6 | 319 / 320 | 28891.39 | 28891.39 | — | 1.997 | 2.00 |
-| 1 | 1 | 128 | 0.6 | 256 / 256 | 48454.65 | 48454.65 | — | 2.001 | 2.00 |
-| 1 | 1 | 256 | 0.6 | 512 / 512 | 96880.15 | 96880.15 | — | 1.995 | 1.99 |
-| 1 | 1 | 512 | 0.6 | 1022 / 1024 | 192846.09 | 192846.09 | — | 1.996 | 2.00 |
 | 1 | 100 | 1 | 0.6 | 50 / 50 | 699.99 | 2359.09 | 16.76 | 0.423 | 42.34 |
 | 1 | 100 | 64 | 0.6 | 320 / 320 | 19288.30 | 54177.26 | 352.73 | 1.154 | 115.33 |
-| 1 | 100 | 128 | 0.6 | 256 / 256 | 62134.70 | 96531.48 | 347.65 | 1.152 | 115.16 |
-| 1 | 100 | 256 | 0.6 | 512 / 512 | 147005.17 | 183089.55 | 364.71 | 1.140 | 113.94 |
-| 1 | 100 | 512 | 0.6 | 1024 / 1024 | 315589.94 | 352315.67 | 371.19 | 1.141 | 114.02 |
 | 2 | 1 | 1 | 0.6 | 50 / 50 | 1441.43 | 1441.43 | — | 0.693 | 0.69 |
 | 2 | 1 | 64 | 0.6 | 313 / 320 | 64358.43 | 64358.43 | — | 0.879 | 0.88 |
-| 2 | 1 | 128 | 0.6 | 246 / 256 | 108399.47 | 108399.47 | — | 0.863 | 0.86 |
-| 2 | 1 | 256 | 0.6 | 505 / 512 | 215192.08 | 215192.08 | — | 0.886 | 0.89 |
-| 2 | 1 | 512 | 0.35 | 999 / 1024 | 424277.04 | 424277.04 | — | 0.884 | 0.88 |
 | 2 | 100 | 1 | 0.6 | 50 / 50 | 1457.49 | 3308.07 | 18.72 | 0.302 | 30.15 |
 | 2 | 100 | 64 | 0.6 | 320 / 320 | 69400.15 | 105928.78 | 369.44 | 0.574 | 57.28 |
-| 2 | 100 | 128 | 0.6 | 256 / 256 | 145266.36 | 181215.46 | 363.48 | 0.578 | 57.71 |
-| 2 | 100 | 256 | 0.6 | 512 / 512 | 314534.56 | 351569.68 | 374.40 | 0.572 | 57.20 |
-| 2 | 100 | 512 | 0.35 | 1024 / 1024 | 645461.19 | 682564.82 | 375.25 | 0.577 | 57.64 |
 
 #### Jetson AGX Thor T3000 (emulated)
 
@@ -302,11 +290,8 @@ Thor T3000 is emulated on a T5000. The memory fraction is the vLLM GPU memory ut
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | 1 | 1 | 1 | 0.5 | 50 / 50 | 1115.87 | 1115.87 | — | 0.895 | 0.89 |
 | 1 | 1 | 64 | 0.5 | 320 / 320 | 52016.88 | 52016.88 | — | 1.112 | 1.11 |
-| 1 | 1 | 128 | 0.5 | 255 / 256 | 87283.23 | 87283.23 | — | 1.103 | 1.10 |
-| 1 | 1 | 256 | 0.38 | 512 / 512 | 173797.32 | 173797.32 | — | 1.110 | 1.11 |
 | 1 | 100 | 1 | 0.5 | 50 / 50 | 1177.11 | 3012.18 | 18.56 | 0.332 | 33.11 |
 | 1 | 100 | 64 | 0.5 | 320 / 320 | 62550.21 | 77419.23 | 150.32 | 0.768 | 76.69 |
-| 1 | 100 | 128 | 0.5 | 256 / 256 | 117161.03 | 131971.34 | 149.68 | 0.766 | 76.53 |
 | 2 | 1 | 1 | 0.5 | 50 / 50 | 2452.86 | 2452.86 | — | 0.407 | 0.41 |
 | 2 | 1 | 64 | 0.5 | 311 / 320 | 120018.30 | 120018.30 | — | 0.471 | 0.47 |
 | 2 | 100 | 1 | 0.5 | 50 / 50 | 2481.05 | 4524.00 | 20.66 | 0.221 | 22.06 |
@@ -318,20 +303,12 @@ Thor T3000 is emulated on a T5000. The memory fraction is the vLLM GPU memory ut
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | 1 | 1 | 1 | 0.7 | 50 / 50 | 1806.24 | 1806.24 | — | 0.553 | 0.55 |
 | 1 | 1 | 64 | 0.7 | 320 / 320 | 87544.37 | 87544.37 | — | 0.661 | 0.66 |
-| 1 | 1 | 128 | 0.7 | 256 / 256 | 146043.89 | 146043.89 | — | 0.663 | 0.66 |
-| 1 | 1 | 256 | 0.7 | 511 / 512 | 291465.26 | 291465.26 | — | 0.661 | 0.66 |
-| 1 | 1 | 512 | 0.3 | 1024 / 1024 | 581832.17 | 581832.17 | — | 0.663 | 0.66 |
 | 1 | 100 | 1 | 0.7 | 50 / 50 | 1876.46 | 4316.32 | 24.66 | 0.231 | 23.13 |
 | 1 | 100 | 64 | 0.7 | 320 / 320 | 49370.84 | 136043.64 | 876.18 | 0.462 | 46.14 |
-| 1 | 100 | 128 | 0.7 | 256 / 256 | 156347.95 | 240850.94 | 854.20 | 0.466 | 46.54 |
-| 1 | 100 | 256 | 0.7 | 512 / 512 | 367225.82 | 456503.25 | 902.61 | 0.459 | 45.85 |
 | 2 | 1 | 1 | 0.7 | 49 / 50 | 3765.04 | 3765.04 | — | 0.260 | 0.26 |
 | 2 | 1 | 64 | 0.7 | 311 / 320 | 187991.75 | 187991.75 | — | 0.299 | 0.30 |
-| 2 | 1 | 128 | 0.7 | 250 / 256 | 312527.64 | 312527.64 | — | 0.301 | 0.30 |
-| 2 | 1 | 256 | 0.3 | 500 / 512 | 626104.58 | 626104.58 | — | 0.302 | 0.30 |
 | 2 | 100 | 1 | 0.7 | 50 / 50 | 3779.86 | 6520.19 | 27.70 | 0.153 | 15.32 |
 | 2 | 100 | 64 | 0.7 | 320 / 320 | 181784.60 | 276041.86 | 953.48 | 0.221 | 22.05 |
-| 2 | 100 | 128 | 0.7 | 256 / 256 | 381322.69 | 474296.62 | 940.46 | 0.222 | 22.15 |
 
 ### RTX PRO 4500 Blackwell Server Edition
 
@@ -408,24 +385,12 @@ NIM 2.2.0 runs Edge with both request caches disabled and video-token pruning se
 | FPS | Output tokens | Concurrency | Reported / planned | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s | Run note |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
 | 1 | 1 | 1 | 50 / 50 | 1144.67 | 1144.67 | — | 0.871 | 0.87 | — |
-| 1 | 1 | 8 | 50 / 50 | 8331.36 | 8331.36 | — | 0.930 | 0.93 | — |
-| 1 | 1 | 16 | 80 / 80 | 16091.60 | 16091.60 | — | 0.931 | 0.93 | — |
-| 1 | 1 | 32 | 159 / 160 | 31941.75 | 31941.75 | — | 0.923 | 0.92 | Partial |
 | 1 | 1 | 64 | 318 / 320 | 63347.97 | 63347.97 | — | 0.923 | 0.92 | Partial |
 | 1 | 100 | 1 | 50 / 50 | 1147.28 | 2428.66 | 12.95 | 0.411 | 41.12 | — |
-| 1 | 100 | 8 | 50 / 50 | 2976.53 | 10326.80 | 74.24 | 0.763 | 76.26 | — |
-| 1 | 100 | 16 | 80 / 80 | 4738.95 | 19837.97 | 152.57 | 0.795 | 79.48 | — |
-| 1 | 100 | 32 | 160 / 160 | 7681.43 | 40836.08 | 335.07 | 0.775 | 77.42 | — |
 | 1 | 100 | 64 | 320 / 320 | 13420.69 | 82220.70 | 696.21 | 0.771 | 76.95 | — |
 | 2 | 1 | 1 | 50 / 50 | 2329.54 | 2329.54 | — | 0.429 | 0.43 | — |
-| 2 | 1 | 8 | 50 / 50 | 16799.37 | 16799.37 | — | 0.456 | 0.46 | — |
-| 2 | 1 | 16 | 79 / 80 | 33034.25 | 33034.25 | — | 0.445 | 0.45 | Partial |
-| 2 | 1 | 32 | 160 / 160 | 65053.61 | 65053.61 | — | 0.452 | 0.45 | — |
 | 2 | 1 | 64 | 319 / 320 | 129156.99 | 129156.99 | — | 0.450 | 0.45 | Partial |
 | 2 | 100 | 1 | 50 / 50 | 2338.29 | 3797.83 | 14.78 | 0.263 | 26.24 | — |
-| 2 | 100 | 8 | 50 / 50 | 5460.91 | 20056.16 | 147.53 | 0.395 | 39.45 | — |
-| 2 | 100 | 16 | 80 / 80 | 8426.89 | 39644.97 | 315.53 | 0.399 | 39.89 | — |
-| 2 | 100 | 32 | 160 / 160 | 14703.55 | 81433.82 | 674.62 | 0.390 | 38.97 | — |
 | 2 | 100 | 64 | 320 / 320 | 61155.37 | 161341.93 | 1012.64 | 0.390 | 38.98 | — |
 
 ## Cosmos3-Nano Reasoner
