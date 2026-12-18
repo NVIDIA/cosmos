@@ -581,6 +581,12 @@ flag or `COSMOS_<TOOL>_ENDPOINT` moves the `endpoint` setting to another origin 
 Typed secrets in outputs are redacted, but plugin authors must not embed credentials in plain
 strings or their own stderr diagnostics.
 
+Every request the CLI makes (catalog, model endpoints, media URLs) follows `HTTPS_PROXY`,
+`HTTP_PROXY`, `ALL_PROXY` and `NO_PROXY`, and without them the macOS or Windows system proxy.
+Proxy URLs may use `http://`, `https://`, `socks5://` or `socks5h://`; any other scheme exits
+with status 3 and names the variable to fix. Add a local endpoint's host to `NO_PROXY` (for
+example `NO_PROXY=localhost,127.0.0.1`) to reach it directly while a proxy is set.
+
 ## Development checks
 
 ```bash

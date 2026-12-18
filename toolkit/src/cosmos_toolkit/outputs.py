@@ -10,6 +10,7 @@ from uuid import uuid4
 import httpx
 
 from .contracts import Context, Empty, ToolkitError
+from .http_client import async_client
 from .runtime import atomic_writer
 
 
@@ -73,7 +74,7 @@ async def source_file(ctx: Context, source: str, kind: str) -> Path:
         raise ToolkitError("invalid_input", "Expected a local file or HTTP(S) URL", 2)
     # Model endpoint credentials must never be sent to the media host.
     try:
-        async with httpx.AsyncClient(follow_redirects=True) as client:
+        async with async_client(follow_redirects=True) as client:
             async with client.stream("GET", source) as response:
                 mime = response.headers.get("content-type", "").partition(";")[0].strip().lower()
                 chunks = response.aiter_bytes(chunk_size=65536)
