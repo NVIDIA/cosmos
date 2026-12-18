@@ -341,6 +341,71 @@ Append the assistant turn and matching tool results to `--messages`; repeat the 
 Only user `image_url.url` and `video_url.url` fields resolve local paths. URI support in history (including HTTP(S), `data:`, `file://`, `s3://`) depends on the backend.
 The `--image` and `--video` flags reject `file://` and `s3://` with exit 2.
 
+## Optional video plugin
+
+Video requires `cosmos-toolkit>=0.1.1,<0.2` to keep signed media URLs out of job reports
+and history. Upgrade the toolkit before installing Video if you have 0.1.0.
+
+For local frame sampling, install system FFmpeg 4.4+ (both `ffmpeg` and `ffprobe` on `PATH`), then run
+`cosmos plugin install --name video` and `cosmos video chat --video clip.mp4 --fps 4 --prompt "What moves?"`.
+For `video chat`, `--fps` controls how often the plugin samples frames locally.
+The plugin forwards `--seed` and `--max-tokens` to the VLM.
+
+The plugin replaces one local video in place, preserving the order of the other message blocks.
+Each JPEG follows a text block `Frame <index> at <seconds> s`. The source frame index starts at zero.
+Seconds are relative to the first video frame and have six decimal places. The reply records both
+values in `effective.sent_frame_indices` and `effective.sent_timestamps`.
+
+`cosmos video --probe` encodes and inspects a one-frame MPEG-4 clip without a model call.
+`cosmos video --check` checks FFmpeg and ffprobe, then queries the configured VLM's
+model list. Local actions remain available if the VLM is missing, unreachable or
+rejects the key. Before using `video chat`, check `capabilities.chat`. For a model
+or configuration failure, `capabilities.chat_reason` gives the error `code`, `message`
+and `next_action`. The offline `--probe` skips the VLM check.
+
+The same optional plugin provides local operations without a model endpoint:
+
+```bash
+cosmos video inspect --video input.mp4
+cosmos video clip --video input.mp4 --start 1.5 --end 4 --output clip.mp4
+cosmos video chunk --video input.mp4 --seconds 2 --output-dir parts
+```
+
+`inspect` reports the first video stream's codec, encoded dimensions, counterclockwise display
+rotation in degrees, average FPS and duration in seconds (null if the video stream has no
+reported duration). At 90° or 270° the displayed width and height are swapped.
+
+`clip` writes only the MPEG-4 video track, from the start time up to, but excluding,
+the end time. Times are measured in seconds from the first video frame.
+Choose a new output filename. An existing output returns `invalid_input` (exit 2).
+Both `clip` and `chunk` require hard links to publish files without replacing an
+existing destination. Output files use the caller’s umask. A clip reports `path`,
+`mime` (`video/mp4`) and `bytes`, even if the name has no extension.
+
+`chunk` returns ordered `paths` and matching `start_timestamps` in seconds from the first
+source video frame. Its `files` list gives `path`, `mime` and `bytes` in the same order.
+Each MP4 contains a single MPEG-4 video track. An interval with no frames produces
+no part. The last partial chunk is included. Choose a new or empty directory. Before
+publishing any files, the plugin checks the part count and each decoded frame count
+against the source. It runs up to
+eight single-threaded frame-count probes concurrently, limited by the CPU count. A mismatch
+returns `invalid_input` (exit 2). An existing empty directory keeps its permissions and ownership.
+
+### Frame I/O for other plugins
+
+Resolve the enabled `video` tool through discovery and check `video.frame_io.API_VERSION == 1`.
+The following async operations run locally and create no toolkit jobs.
+
+* `check_inspection()` checks ffprobe. `inspect(path)` returns the stream metadata
+  and `frames`, the decoded frame count. The CLI command `video inspect` skips frame counting.
+* `check_chain(fps)` exercises both codecs. `prepare(folder, fps)` runs this check
+  and creates a sequence in a new folder inside the caller's temporary directory.
+* `sequence.append(path, expected=n, start=i, stop=j)` checks that the MP4 has
+  exactly `n` frames, keeps frames in the zero-based interval `[i, j)` and returns
+  the last retained PNG path. All frames must have the same dimensions.
+* `sequence.encode(target)` writes the retained frames to a new silent MP4.
+  Keep the temporary directory until encoding finishes.
+
 ## Agent guide
 
 The `guide` plugin replaces the echo demo with an offline guide for agents. Install
@@ -590,6 +655,9 @@ uv run --project toolkit ruff format --check toolkit
 uv run --project toolkit pytest -q toolkit/tests
 (cd toolkit && uv build)
 ```
+
+The standard test command discovers the first-party video plugin from its source tree.
+Install system `ffmpeg` and `ffprobe` 4.4+ on `PATH` to run the media integration tests.
 
 Tests exercise the unified dispatcher, generated flags, JSON input and output,
 settings precedence, broken-plugin recovery, duplicate ownership, compatibility,

@@ -265,13 +265,16 @@ def resumable_echo(disk):
     ).write_text("""from cosmos_toolkit import Action, Empty, Tool, ToolkitError
 class Input(Empty):
     text: str
+    image: str = "https://media.test/image?token=resume-test"
 class Output(Empty):
     text: str
 async def run(ctx, inputs, settings):
+    assert inputs.image == "https://media.test/image?token=resume-test"
     ctx.observe("progress", {"step": "downloaded"})
     raise ToolkitError("interrupted", "Try explicit resume")
 async def resume(ctx, inputs, settings):
     assert any(o["data"].get("step") == "downloaded" for o in ctx.jobstore.observations(ctx.job_id))
+    assert inputs.image == "https://media.test/image?token=resume-test"
     return Output(text=inputs.text)
 class Echo(Tool):
     name = "echo"
@@ -299,6 +302,8 @@ def test_explicit_resume_continues_same_job_and_retains_observations(
     job = wait_terminal(runtime.jobstore, job_id)
     assert job.status == "completed"
     assert job.attempt == 2
+    assert "resume-test" not in response.output
+    assert not list((runtime.home / "job-urls").iterdir())
     assert job.result == {"text": "x"}
     assert len(runtime.jobstore.list()) == 1
     assert any(o["attempt"] == 1 for o in runtime.jobstore.observations(job_id))
@@ -328,3 +333,54 @@ def test_secret_settings_are_references_not_values(disk, runtime, invoke, monkey
     assert snapshot["token"] == {"$cosmos_secret": {"field": "token", "source": "env"}}
     assert "do-not-store-credential" not in json.dumps(response)
     assert b"do-not-store-credential" not in runtime.jobstore.path.read_bytes()
+
+
+def test_url_credentials_stay_out_of_jobs_and_do_not_collapse_requests(runtime):
+    store = runtime.jobstore
+    image = "https://media.test/frame.png?sig=private-image&expires=9"
+    endpoint = "https://user:private-pass@model.test/v1?token=private-endpoint"
+    block = {"image_url": {"url": image}}
+    inputs = {"messages": [{"content": [block]}], "text": "https://public.test/ok"}
+    snapshot = {"inputs": inputs, "settings": {"endpoint": endpoint}}
+    job, created = store.create("chat", snapshot, key="same", timeout=30)
+    assert created and store.execution_input(store.get(job.job_id)) == snapshot
+    assert job.input["inputs"]["text"] == inputs["text"]
+    assert store.create("chat", snapshot, key="same", timeout=30)[1] is False
+    with pytest.raises(ToolkitError, match="different input"):
+        store.create(
+            "chat", {**snapshot, "settings": {"endpoint": endpoint + "2"}}, key="same", timeout=30
+        )
+    folder = runtime.home / "job-urls"
+    (private,) = folder.iterdir()
+    assert private.stat().st_mode & 0o777 == 0o600
+    assert folder.stat().st_mode & 0o777 == 0o700
+    store.observe(job.job_id, 1, "source", block)
+    store.finish(job.job_id, 1, "failed", error={"details": {"message": f"Rejected {endpoint}"}})
+    assert not private.exists()
+    for content in (
+        json.dumps(store.record(job.job_id)),
+        store.path.read_bytes().decode(errors="ignore"),
+    ):
+        assert all(s not in content for s in ("private-image", "private-pass", "private-endpoint"))
+
+
+def test_missing_or_changed_url_file_fails_closed(runtime):
+    store = runtime.jobstore
+    job, _ = store.create("chat", {"image": "https://example.test/img?sig=original"})
+    (path,) = (runtime.home / "job-urls").iterdir()
+    path.write_text(path.read_text().replace("original", "changed"))
+    with pytest.raises(ToolkitError, match="protected job URLs"):
+        store.execution_input(job)
+    path.unlink()
+    with pytest.raises(ToolkitError, match="protected job URLs"):
+        store.execution_input(job)
+
+
+def test_url_with_unescaped_space_in_a_filename(runtime):
+    store = runtime.jobstore
+    url = "https://media.test/clip 1.mp4?token=private-media"
+    job, _ = store.create("chat", {"video": url})
+    assert "private-media" not in json.dumps(store.record(job.job_id))
+    assert store.execution_input(job)["video"] == url
+    store.finish(job.job_id, 1, "completed", result={"nested": [{"video": url}]})
+    assert "private-media" not in json.dumps(store.record(job.job_id))
