@@ -19,9 +19,19 @@ Generator results are organized by model so future checkpoints can be added with
 | Cosmos3-Nano-FP8 | [t2v, i2v, t2i](inference_benchmarks/cosmos3-nano-fp8-generator.md#primary-vision-generation) | [v2v, t2av, v2av, i2av](inference_benchmarks/cosmos3-nano-fp8-generator.md#additional-audiovisual-generation) | [blur, depth, edge, multi_control, seg, wsm](inference_benchmarks/cosmos3-nano-fp8-generator.md#transfer-generation) | [Forward dynamics, inverse dynamics, policy](inference_benchmarks/cosmos3-nano-fp8-generator.md#action-generation) |
 | Cosmos3-Super-FP8 | [t2v, i2v, t2i](inference_benchmarks/cosmos3-super-fp8-generator.md#primary-vision-generation) | [v2v, t2av, v2av, i2av](inference_benchmarks/cosmos3-super-fp8-generator.md#additional-audiovisual-generation) | [blur, depth, edge, multi_control, seg, wsm](inference_benchmarks/cosmos3-super-fp8-generator.md#transfer-generation) | [Forward dynamics, inverse dynamics, policy](inference_benchmarks/cosmos3-super-fp8-generator.md#action-generation) |
 
+## NIM 2.2.0 Reasoner benchmarks
+
+The datacenter tables cover a single GPU with the default and TTFT presets. For comparisons with standalone vLLM, match the GPU count, precision, frame rate, output length and concurrency. The [measurement settings](inference_benchmarks/benchmark_methodology.md#reasoner-workload-and-timing) describe the differences between serving stacks.
+
+| Model | Datacenter FP8 | Datacenter NVFP4 | Embedded |
+|---|---|---|---|
+| Edge | [FP8](inference_benchmarks/cosmos3-edge-fp8-reasoner.md#nim-serving) | — | [Thor FP8](inference_benchmarks/cosmos3-edge-fp8-reasoner.md#nim-embedded) · [Orin BF16](#embedded-nim-serving-bf16) |
+| Nano | [FP8](inference_benchmarks/cosmos3-nano-fp8-reasoner.md#nim-serving) | [NVFP4](inference_benchmarks/cosmos3-nvfp4-reasoner.md#nano) | — |
+| Super | [FP8](inference_benchmarks/cosmos3-super-fp8-reasoner.md#nim-serving) | [NVFP4](inference_benchmarks/cosmos3-nvfp4-reasoner.md#super) | — |
+
 ## FP8 Reasoner benchmarks
 
-- [Cosmos3-Edge-FP8 Reasoner](inference_benchmarks/cosmos3-edge-fp8-reasoner.md): datacenter, enterprise, and embedded vLLM serving, plus embedded NIM.
+- [Cosmos3-Edge-FP8 Reasoner](inference_benchmarks/cosmos3-edge-fp8-reasoner.md): datacenter, enterprise, and embedded vLLM serving, plus datacenter and embedded NIM.
 - [Cosmos3-Nano-FP8 Reasoner](inference_benchmarks/cosmos3-nano-fp8-reasoner.md): datacenter and enterprise vLLM serving, plus datacenter NIM.
 - [Cosmos3-Super-FP8 Reasoner](inference_benchmarks/cosmos3-super-fp8-reasoner.md): datacenter vLLM and NIM serving.
 
@@ -391,51 +401,32 @@ These preliminary measurements use raw Hugging Face Transformers in eager mode r
 
 ### Embedded NIM serving (BF16)
 
-These measurements use NIM 2.1.0, video-token pruning rate 0.6 (`vidcom2`), memory utilization 0.7, maximum batched tokens 24,300, one integrated platform, 50 input text tokens, a 30-second H.264/mp4 video at the stated FPS, and the requested output length. The H.264 workload uses NVDEC; the separately labelled VP9 workload uses CPU decoding through OpenCV. Only passed runs are included; failed configurations remain blank. The runtime is distinct from the vLLM and eager Transformers tables.
-
-**VP9 / CPU decoding**
+NIM 2.2.0 runs Edge with both request caches disabled and video-token pruning set to 0.6 (`vidcom2`). Orin uses VP9 with CPU decoding. The vLLM sweep uses H.264, so video processing differs. Partial runs report metrics for replies with content. Reported / planned gives the request counts.
 
 #### Jetson AGX Orin 64GB
 
-##### Input 50 / Output 1 / Video 1 FPS
-
-| Metric | Concurrency 1 | Concurrency 8 | Concurrency 16 | Concurrency 32 | Concurrency 64 |
-|---|---:|---:|---:|---:|---:|
-| Time To First Token (ms) |  | 2352.84 | 4659.36 | 9007.14 |  |
-| Request Latency (ms) |  | 2352.84 | 4659.36 | 9007.14 |  |
-| Request Count (requests) |  | 50 | 80 | 160 |  |
-| Request Throughput (Req/s) |  | 3.28 | 3.24 | 3.31 |  |
-| Output Token Throughput (Tok/s) |  | 3.28 | 3.24 | 3.31 |  |
-
-##### Input 50 / Output 1 / Video 2 FPS
-
-| Metric | Concurrency 1 | Concurrency 8 | Concurrency 16 | Concurrency 32 | Concurrency 64 |
-|---|---:|---:|---:|---:|---:|
-| Time To First Token (ms) |  |  | 9612.18 | 19010.66 |  |
-| Request Latency (ms) |  |  | 9612.18 | 19010.66 |  |
-| Request Count (requests) |  |  | 80 | 160 |  |
-| Request Throughput (Req/s) |  |  | 1.55 | 1.55 |  |
-| Output Token Throughput (Tok/s) |  |  | 1.55 | 1.55 |  |
-
-##### Input 50 / Output 100 / Video 1 FPS
-
-| Metric | Concurrency 1 | Concurrency 8 | Concurrency 16 | Concurrency 32 | Concurrency 64 |
-|---|---:|---:|---:|---:|---:|
-| Time To First Token (ms) | 338.40 | 2124.69 | 3914.35 | 5872.41 | 9683.59 |
-| Request Latency (ms) | 2629.93 | 5601.70 | 9421.50 | 16638.29 | 31147.10 |
-| Request Count (requests) | 50 | 50 | 80 | 160 | 320 |
-| Request Throughput (Req/s) | 0.38 | 1.34 | 1.69 | 1.92 | 2.05 |
-| Output Token Throughput (Tok/s) | 37.94 | 133.85 | 168.52 | 191.99 | 205.00 |
-
-##### Input 50 / Output 100 / Video 2 FPS
-
-| Metric | Concurrency 1 | Concurrency 8 | Concurrency 16 | Concurrency 32 | Concurrency 64 |
-|---|---:|---:|---:|---:|---:|
-| Time To First Token (ms) | 682.71 | 3975.87 | 6704.01 | 10241.72 | 14299.57 |
-| Request Latency (ms) | 3101.96 | 9264.64 | 16849.51 | 32159.30 | 63084.09 |
-| Request Count (requests) | 50 | 50 | 80 | 160 | 320 |
-| Request Throughput (Req/s) | 0.32 | 0.82 | 0.95 | 0.99 | 1.00 |
-| Output Token Throughput (Tok/s) | 32.16 | 82.00 | 94.42 | 99.39 | 99.62 |
+| FPS | Output tokens | Concurrency | Reported / planned | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s | Run note |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| 1 | 1 | 1 | 50 / 50 | 1144.67 | 1144.67 | — | 0.871 | 0.87 | — |
+| 1 | 1 | 8 | 50 / 50 | 8331.36 | 8331.36 | — | 0.930 | 0.93 | — |
+| 1 | 1 | 16 | 80 / 80 | 16091.60 | 16091.60 | — | 0.931 | 0.93 | — |
+| 1 | 1 | 32 | 159 / 160 | 31941.75 | 31941.75 | — | 0.923 | 0.92 | Partial |
+| 1 | 1 | 64 | 318 / 320 | 63347.97 | 63347.97 | — | 0.923 | 0.92 | Partial |
+| 1 | 100 | 1 | 50 / 50 | 1147.28 | 2428.66 | 12.95 | 0.411 | 41.12 | — |
+| 1 | 100 | 8 | 50 / 50 | 2976.53 | 10326.80 | 74.24 | 0.763 | 76.26 | — |
+| 1 | 100 | 16 | 80 / 80 | 4738.95 | 19837.97 | 152.57 | 0.795 | 79.48 | — |
+| 1 | 100 | 32 | 160 / 160 | 7681.43 | 40836.08 | 335.07 | 0.775 | 77.42 | — |
+| 1 | 100 | 64 | 320 / 320 | 13420.69 | 82220.70 | 696.21 | 0.771 | 76.95 | — |
+| 2 | 1 | 1 | 50 / 50 | 2329.54 | 2329.54 | — | 0.429 | 0.43 | — |
+| 2 | 1 | 8 | 50 / 50 | 16799.37 | 16799.37 | — | 0.456 | 0.46 | — |
+| 2 | 1 | 16 | 79 / 80 | 33034.25 | 33034.25 | — | 0.445 | 0.45 | Partial |
+| 2 | 1 | 32 | 160 / 160 | 65053.61 | 65053.61 | — | 0.452 | 0.45 | — |
+| 2 | 1 | 64 | 319 / 320 | 129156.99 | 129156.99 | — | 0.450 | 0.45 | Partial |
+| 2 | 100 | 1 | 50 / 50 | 2338.29 | 3797.83 | 14.78 | 0.263 | 26.24 | — |
+| 2 | 100 | 8 | 50 / 50 | 5460.91 | 20056.16 | 147.53 | 0.395 | 39.45 | — |
+| 2 | 100 | 16 | 80 / 80 | 8426.89 | 39644.97 | 315.53 | 0.399 | 39.89 | — |
+| 2 | 100 | 32 | 160 / 160 | 14703.55 | 81433.82 | 674.62 | 0.390 | 38.97 | — |
+| 2 | 100 | 64 | 320 / 320 | 61155.37 | 161341.93 | 1012.64 | 0.390 | 38.98 | — |
 
 ## Cosmos3-Nano Reasoner
 
