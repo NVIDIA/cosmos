@@ -10,9 +10,19 @@ See [measurement settings and reproduction limits](benchmark_methodology.md). Di
 
 Serving measurements use AIPerf. Each request uses 50 text input tokens and one 374×374, 30-second synthetic video at 1 or 2 FPS. Requested output length is 1 or 100 tokens.
 
-[Datacenter](#datacenter) · [NIM 2.2.0](#nim-serving)
+[Datacenter vLLM](#datacenter) · [NIM 2.2.0](#nim-serving) · [Single-token presets](#nim-ttft)
+
+**Single-GPU datacenter results available for both engines**
+
+| GPU | Standalone vLLM 0.34.0 | NIM 2.2.0 |
+|---|---|---|
+| B200 | [vLLM](#b200-1-gpu) | [NIM default](#b200-default) |
+| B300 | [vLLM](#b300-1-gpu) | [NIM default](#b300-default) |
+| GB300 | [vLLM](#gb300-1-gpu) | [NIM default](#gb300-default) |
 
 ## Datacenter
+
+These runs use **standalone vLLM 0.34.0** and AIPerf 0.7.0 with prefix caching and the multimodal processor cache disabled.
 
 GPU counts indicate tensor parallelism. Rates are totals for the listed configuration.
 

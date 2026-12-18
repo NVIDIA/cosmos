@@ -29,7 +29,7 @@ See [measurement settings and reproduction limits](inference_benchmarks/benchmar
 
 ## Reasoner benchmarks
 
-See [workload and cache settings](inference_benchmarks/benchmark_methodology.md#reasoner-workload-and-timing) for details on how vLLM and NIM 2.2.0 process video requests.
+The vLLM and NIM tables below use **BF16 weights**. See [FP8 Reasoner benchmarks](#fp8-reasoner-benchmarks) for FP8 results and [workload and cache settings](inference_benchmarks/benchmark_methodology.md#reasoner-workload-and-timing) for the measurement protocol.
 
 - [Cosmos3-Edge Reasoner](#cosmos3-edge-reasoner)
   - [RTX PRO 4500 Blackwell Server Edition](#rtx-pro-4500-blackwell-server-edition)
@@ -356,7 +356,7 @@ All rows below use one GPU or integrated platform. The Thor sweep uses 30-second
 
 ### Edge embedded vLLM
 
-Thor T3000 is emulated on a T5000. The memory fraction is the vLLM GPU memory utilization setting. The two sweeps share concurrency levels 1 and 64. Counts show valid replies out of attempted requests. Metrics exclude empty replies.
+Thor T3000 is emulated on a T5000. The memory fraction is the vLLM GPU memory utilization setting. The embedded vLLM and NIM tables show concurrency 1 and 64. Counts show valid replies out of attempted requests. Metrics exclude empty replies.
 
 #### Jetson AGX Thor T5000
 
@@ -403,7 +403,7 @@ These measurements use NIM 2.2.0, video-token pruning rate 0.6 (`vidcom2`), one 
 
 **VP9 / CPU decoding**
 
-Orin uses CPU decoding with both request caches disabled. Partial runs report metrics for replies with content. Reported / planned gives the request counts.
+The vLLM measurements on Orin use H.264. Both NIM request caches are disabled. Partial runs report metrics for replies with content. Reported / planned gives the request counts.
 
 #### Jetson AGX Orin 64GB
 
@@ -424,7 +424,7 @@ These tables report **Cosmos3-Nano** reasoner serving performance through **vLLM
 
 All runs use the **`nvidia/Cosmos3-Nano`** checkpoint. Metrics are collected with the AIPerf client at client-side concurrency levels of 1, 64, 128, and 256. Each GPU section below covers four workloads (Input 50 / Output 1 or 100 / Video 1 or 2 FPS). Lower is better for latency metrics; higher is better for throughput.
 
-Each datacenter configuration uses one GPU. RTX PRO 6000 Blackwell refers to the Server Edition in these tables.
+Each datacenter configuration uses one GPU. The datacenter RTX PRO 6000 is the Server Edition. The [enterprise results](#nano-enterprise-vllm) cover the Workstation Edition.
 
 ### RTX PRO 6000 Blackwell
 
@@ -714,9 +714,11 @@ These tables report **Cosmos3-Super** reasoner serving performance through **vLL
 
 All runs use the **`nvidia/Cosmos3-Super`** checkpoint. Metrics are collected with the AIPerf client at client-side concurrency levels of 1, 64, 128, and 256. Each GPU section below covers four workloads (Input 50 / Output 1 or 100 / Video 1 or 2 FPS). Lower is better for latency metrics; higher is better for throughput.
 
-The H20, H100 and H200 tables use eight GPUs with tensor parallelism. The other tables use one GPU. RTX PRO 6000 Blackwell refers to the Server Edition. Rates are totals for the listed configuration.
+GPU counts indicate tensor parallelism. Rates are totals for the listed configuration.
 
 ### RTX PRO 6000 Blackwell
+
+**1 GPU** · Server Edition
 
 | FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -739,6 +741,8 @@ The H20, H100 and H200 tables use eight GPUs with tensor parallelism. The other 
 
 ### H20
 
+**8 GPUs**
+
 | FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | 1 | 1 | 1 | 50 / 50 | 356.27 | 356.27 | — | 2.788 | 2.79 |
@@ -759,6 +763,8 @@ The H20, H100 and H200 tables use eight GPUs with tensor parallelism. The other 
 | 2 | 100 | 256 | 512 / 512 | 46869.19 | 97272.29 | 509.28 | 2.503 | 250.26 |
 
 ### H100 NVL
+
+**8 GPUs**
 
 | FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -781,6 +787,8 @@ The H20, H100 and H200 tables use eight GPUs with tensor parallelism. The other 
 
 ### H200 NVL
 
+**8 GPUs**
+
 | FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | 1 | 1 | 1 | 50 / 50 | 347.13 | 347.13 | — | 2.864 | 2.86 |
@@ -801,6 +809,8 @@ The H20, H100 and H200 tables use eight GPUs with tensor parallelism. The other 
 | 2 | 100 | 256 | 512 / 512 | 39742.40 | 83004.79 | 437.17 | 2.806 | 280.45 |
 
 ### H100 80GB HBM3 (SXM)
+
+**8 GPUs**
 
 | FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -823,6 +833,8 @@ The H20, H100 and H200 tables use eight GPUs with tensor parallelism. The other 
 
 ### H200 141GB HBM3
 
+**8 GPUs**
+
 | FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | 1 | 1 | 1 | 50 / 50 | 224.18 | 224.18 | — | 4.419 | 4.42 |
@@ -843,6 +855,8 @@ The H20, H100 and H200 tables use eight GPUs with tensor parallelism. The other 
 | 2 | 100 | 256 | 512 / 512 | 15971.20 | 32034.81 | 162.29 | 7.579 | 757.76 |
 
 ### B200
+
+**1 GPU**
 
 | FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -865,6 +879,8 @@ The H20, H100 and H200 tables use eight GPUs with tensor parallelism. The other 
 
 ### B300
 
+**1 GPU**
+
 | FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | 1 | 1 | 1 | 50 / 50 | 242.24 | 242.24 | — | 4.109 | 4.11 |
@@ -885,6 +901,8 @@ The H20, H100 and H200 tables use eight GPUs with tensor parallelism. The other 
 | 2 | 100 | 256 | 512 / 512 | 34760.28 | 70042.47 | 356.95 | 3.437 | 343.33 |
 
 ### GB300
+
+**1 GPU**
 
 | FPS | Output tokens | Concurrency | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|

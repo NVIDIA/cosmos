@@ -4,19 +4,30 @@
 
 These tables measure text output through **vLLM** and, in separate sections, **NIM**, with FP8 weights. Latencies are milliseconds; request and output-token throughput are per second. Lower latency and higher throughput are better. Each system uses **one GPU or one integrated platform**; concurrency is the number of simultaneous client requests.
 
-The datacenter vLLM workload uses 50 text input tokens and one 374×374, 30-second synthetic video: 30 frames at 1 FPS or 60 frames at 2 FPS. Requested output length is 1 or 100 tokens. KV-cache precision is separate from model-weight precision. Blank cells have no validated published measurement and must not be read as lack of support.
+The datacenter workload for both engines uses 50 text input tokens and one 374×374, 30-second synthetic video: 30 frames at 1 FPS or 60 frames at 2 FPS. Requested output length is 1 or 100 tokens. KV-cache precision is separate from model-weight precision. Blank cells have no validated published measurement and must not be read as lack of support.
 
 See [measurement settings and reproduction limits](benchmark_methodology.md). Displayed values are rounded. Trailing zeros do not imply additional measurement accuracy.
 
-Datacenter runs use vLLM 0.34.0. Enterprise measurements cover RTX PRO 5000, RTX PRO 6000 Workstation Edition, DGX Spark, and DGX Station. Embedded runs use vLLM 0.31.1rc1, AIPerf 0.11.0, and JetPack 7.2.1 with MAXN and `jetson_clocks`. The T3000 row is a T5000 flashed with the T3000 emulation configuration (32 GB, 8 CPUs, 12 SMs).
-
-On Thor, set `VLLM_DISABLED_KERNELS=FlashInferFP8ScaledMMLinearKernel` and `VLLM_USE_FLASHINFER_SAMPLER=0` to select the measured CUTLASS FP8 path. Orin uses weight-only W8A16. GPU memory utilization is 0.7 on Orin, 0.6 on T5000, and 0.5 on the T3000 emulation. The embedded vLLM serving arguments are `--dtype auto --kv-cache-dtype auto --tensor-parallel-size 1 --max-model-len 16384 --reasoning-parser qwen3 --trust-remote-code --no-enable-prefix-caching --mm-processor-cache-gb 0 --limit-mm-per-prompt '{"video": 1}' --media-io-kwargs '{"video":{"num_frames": -1}}'`.
-
 **Request accounting:** Valid / total gives the number of usable replies and measured requests. Partial results cover successful requests only.
 
-[Datacenter](#datacenter) · [Enterprise](#enterprise) · [Embedded](#embedded) · [NIM 2.2.0](#nim-serving)
+[Datacenter vLLM](#datacenter) · [Enterprise vLLM](#enterprise) · [Embedded vLLM](#embedded) · [NIM 2.2.0](#nim-serving) · [Embedded NIM](#nim-embedded)
+
+**Single-GPU datacenter results available for both engines**
+
+| GPU | Standalone vLLM 0.34.0 | NIM 2.2.0 |
+|---|---|---|
+| RTX PRO 6000 Blackwell Server Edition | [vLLM](#rtx-pro-6000-blackwell-server-edition) | [NIM default](#rtx-pro-6000-blackwell-server-edition-default) |
+| H20 | [vLLM](#h20) | [NIM default](#h20-default) |
+| H100 80GB HBM3 | [vLLM](#h100-80gb-hbm3) | [NIM default](#h100-80gb-hbm3-default) |
+| H200 141GB HBM3e | [vLLM](#h200-141gb-hbm3e) | [NIM default](#h200-141gb-hbm3e-default) |
+| H100 NVL | [vLLM](#h100-nvl) | [NIM default](#h100-nvl-default) |
+| H200 NVL | [vLLM](#h200-nvl) | [NIM default](#h200-nvl-default) |
+
+For comparisons, use the 100-token rows. Some single-token requests returned empty replies.
 
 ## Datacenter
+
+These runs use **standalone vLLM 0.34.0** and AIPerf 0.7.0 with prefix caching and the multimodal processor cache disabled.
 
 At 2 FPS, one output token and concurrency 256 on H20 and RTX PRO 6000 Server Edition, the averages cover 511 valid replies out of 512 requests.
 
@@ -148,6 +159,8 @@ At 2 FPS, one output token and concurrency 256 on H20 and RTX PRO 6000 Server Ed
 
 ## Enterprise
 
+These runs use **standalone vLLM 0.34.0**. Request counts were unavailable.
+
 ### DGX Spark GB10
 
 | FPS | Output tokens | Concurrency | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
@@ -234,6 +247,10 @@ At 2 FPS, one output token and concurrency 256 on H20 and RTX PRO 6000 Server Ed
 
 ## Embedded
 
+Embedded runs use standalone vLLM 0.31.1rc1, AIPerf 0.11.0, and JetPack 7.2.1 with MAXN and `jetson_clocks`. The T3000 results use a T5000 flashed with the T3000 emulation configuration (32 GB, 8 CPUs, 12 SMs).
+
+On Thor, set `VLLM_DISABLED_KERNELS=FlashInferFP8ScaledMMLinearKernel` and `VLLM_USE_FLASHINFER_SAMPLER=0` to select the measured CUTLASS FP8 path. Orin uses weight-only W8A16. GPU memory utilization is 0.7 on Orin, 0.6 on T5000, and 0.5 on the T3000 emulation. The embedded vLLM serving arguments are `--dtype auto --kv-cache-dtype auto --tensor-parallel-size 1 --max-model-len 16384 --reasoning-parser qwen3 --trust-remote-code --no-enable-prefix-caching --mm-processor-cache-gb 0 --limit-mm-per-prompt '{"video": 1}' --media-io-kwargs '{"video":{"num_frames": -1}}'`.
+
 ### Jetson AGX Thor T5000
 
 | FPS | Output tokens | Concurrency | Memory fraction | Valid / total | TTFT (ms) | Latency (ms) | ITL (ms) | Req/s | Output tok/s |
@@ -275,7 +292,7 @@ At 2 FPS, one output token and concurrency 256 on H20 and RTX PRO 6000 Server Ed
 
 ## NIM serving
 
-NIM 2.2.0 uses the default preset on one GPU with prefix reuse and the multimodal preprocessor cache disabled. **Reported / planned** gives the recorded and scheduled request counts. Some one-token runs returned empty replies. The counts do not identify all affected runs, so use the 100-token rows for comparisons. See also [embedded NIM](#nim-embedded).
+Datacenter NIM 2.2.0 uses the default preset on one GPU with prefix reuse and the multimodal preprocessor cache disabled. **Reported / planned** gives the recorded and scheduled request counts. Some one-token runs returned empty replies. The counts do not identify all affected runs, so use the 100-token rows for comparisons. See also [embedded NIM](#nim-embedded).
 
 ### NIM default
 
@@ -413,7 +430,7 @@ These are separate **NIM 2.2.0** measurements, using one integrated platform, `N
 
 **H.264 / NVDEC**
 
-Edge NIM uses video-token pruning 0.6 with `vidcom2` and both request caches disabled. H.264 uses NVDEC. All four T3000 configurations at concurrency 64 ran out of memory (OOM). Partial runs report metrics for replies with content. Reported / planned gives the request counts.
+On Thor, Edge NIM uses video-token pruning 0.6 with `vidcom2` and both request caches disabled. H.264 uses NVDEC. All four T3000 configurations at concurrency 64 ran out of memory (OOM). Partial runs report metrics for replies with content. Reported / planned gives the request counts.
 
 [Jetson AGX Thor T5000](#jetson-agx-thor-t5000-embedded) · [Jetson AGX Thor as T3000](#jetson-agx-thor-t3000-emulated-embedded)
 

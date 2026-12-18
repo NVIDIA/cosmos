@@ -33,9 +33,9 @@ NIM 2.0.0 Nano measurements on DGX Spark and RTX PRO 5000 are separate from the 
 
 ## Reasoner workload and timing
 
-The vLLM tables report AIPerf serving metrics. Concurrency counts simultaneous client requests; it is not tensor parallelism. TTFT is time to first output token, request latency is end-to-end request time, request throughput counts completed requests per second, and output throughput counts generated output tokens per second. Request count identifies the population used by the measurement. Some additional platform tables retain rounded source values; trailing zeros do not add measurement accuracy.
+The vLLM and NIM tables report AIPerf serving metrics. Concurrency counts simultaneous client requests independently of tensor parallelism. Some additional platform tables retain rounded source values; trailing zeros do not add measurement accuracy.
 
-The FP8 video-serving workload uses 50 text input tokens plus one 374×374, 30-second synthetic video at 1 or 2 FPS, and requests 1 or 100 output tokens. The Edge embedded vLLM page supplies memory-utilization settings, runtime versions, kernel overrides, and common serving arguments. It distinguishes native Thor FP8 computation from Orin weight-only computation and identifies T3000 emulation.
+The BF16 and FP8 datacenter video workloads use 50 text input tokens plus one 374×374, 30-second synthetic video at 1 or 2 FPS, and request 1 or 100 output tokens. The [Edge embedded vLLM section](cosmos3-edge-fp8-reasoner.md#embedded) supplies memory-utilization settings, runtime versions, kernel overrides, and common serving arguments. It distinguishes native Thor FP8 computation from Orin weight-only computation and identifies T3000 emulation.
 
 Each request uses the same video clip. To simulate requests with different videos, the vLLM and NIM 2.2.0 benchmarks disable reuse of preprocessed video across requests. Cache settings are unverified for the RTX PRO 4500 results.
 
@@ -47,7 +47,9 @@ NIM measurements are separate sections. NIM 2.2.0 uses vLLM 0.28.0 and AIPerf 0.
 
 Embedded Edge NIM uses video-token pruning 0.6 with `vidcom2` and DFlash speculative decoding. Thor uses H.264 with NVDEC. Orin uses VP9 with CPU decoding. Its FPS label alone does not imply the same input work as vLLM. Eager Transformers measurements are a third, separate timing protocol.
 
-The datacenter sweeps use 30, 192, 128 and 256 warmup requests at concurrency 1, 64, 128 and 256, followed by 50, 320, 256 and 512 measured requests, respectively. Embedded tables use the corresponding counts at concurrency 1 and 64. **Valid / total** and **Reported / planned** show the recorded and scheduled request counts. ITL measures mean inter-token latency and is undefined for one token. OOM indicates an out-of-memory failure.
+The datacenter sweeps use 30, 192, 128 and 256 warmup requests at concurrency 1, 64, 128 and 256, followed by 50, 320, 256 and 512 measured requests, respectively. Embedded tables use the corresponding counts at concurrency 1 and 64. **Valid / total** shows usable replies out of measured requests for vLLM. **Reported / planned** shows the recorded and scheduled request counts for NIM. The enterprise tables omit counts because they were unavailable.
+
+**TTFT** is the mean time to the first token. **Latency** is mean end-to-end request time. **ITL** is the mean time between output tokens. For a one-token output, latency equals TTFT and ITL is undefined (—). **Req/s** and **Output tok/s** are aggregate rates across all concurrent requests. OOM indicates an out-of-memory failure.
 
 Some single-token serving runs returned empty replies. Where successful-request metrics are retained, the text explicitly says so; those metrics do not establish a zero-error serving rate. Never combine successful-request throughput with a different request population.
 

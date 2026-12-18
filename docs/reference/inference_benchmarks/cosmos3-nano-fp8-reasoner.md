@@ -4,15 +4,29 @@
 
 These tables measure text output through **vLLM** and, in separate sections, **NIM**, with FP8 weights. Latencies are milliseconds; request and output-token throughput are per second. Lower latency and higher throughput are better. Each system uses **one GPU or one integrated platform**; concurrency is the number of simultaneous client requests.
 
-The datacenter vLLM workload uses 50 text input tokens and one 374×374, 30-second synthetic video: 30 frames at 1 FPS or 60 frames at 2 FPS. Requested output length is 1 or 100 tokens. KV-cache precision is separate from model-weight precision. Blank cells have no validated published measurement and must not be read as lack of support.
+The datacenter workload for both engines uses 50 text input tokens and one 374×374, 30-second synthetic video: 30 frames at 1 FPS or 60 frames at 2 FPS. Requested output length is 1 or 100 tokens. KV-cache precision is separate from model-weight precision. Blank cells have no validated published measurement and must not be read as lack of support.
 
 See [measurement settings and reproduction limits](benchmark_methodology.md). Displayed values are rounded. Trailing zeros do not imply additional measurement accuracy.
 
-The synthetic-video workload is served with AIPerf. Exact runtime builds and complete prompt payloads were not retained with every measurement; these results describe the recorded configuration rather than a fully pinned reproduction environment.
+[Datacenter vLLM](#datacenter) · [Enterprise vLLM](#enterprise) · [NIM 2.2.0](#nim-serving) · [Single-token presets](#nim-ttft)
 
-[Datacenter](#datacenter) · [Enterprise](#enterprise) · [NIM 2.2.0](#nim-serving)
+**Single-GPU datacenter results available for both engines**
+
+| GPU | Standalone vLLM 0.34.0 | NIM 2.2.0 |
+|---|---|---|
+| RTX PRO 6000 Blackwell Server Edition | [vLLM](#rtx-pro-6000-blackwell-server-edition) | [NIM default](#rtx-pro-6000-blackwell-server-edition-default) |
+| H20 | [vLLM](#h20) | [NIM default](#h20-default) |
+| H100 80GB HBM3 | [vLLM](#h100-80gb-hbm3) | [NIM default](#h100-80gb-hbm3-default) |
+| H200 141GB HBM3e | [vLLM](#h200-141gb-hbm3e) | [NIM default](#h200-141gb-hbm3e-default) |
+| H100 NVL | [vLLM](#h100-nvl) | [NIM default](#h100-nvl-default) |
+| H200 NVL | [vLLM](#h200-nvl) | [NIM default](#h200-nvl-default) |
+| B200 | [vLLM](#b200) | [NIM default](#b200-default) |
+| B300 | [vLLM](#b300) | [NIM default](#b300-default) |
+| GB300 | [vLLM](#gb300) | [NIM default](#gb300-default) |
 
 ## Datacenter
+
+These runs use **standalone vLLM 0.34.0** and AIPerf 0.7.0 with prefix caching and the multimodal processor cache disabled.
 
 ### RTX PRO 6000 Blackwell Server Edition
 
@@ -204,6 +218,8 @@ The synthetic-video workload is served with AIPerf. Exact runtime builds and com
 | 2 | 100 | 256 | 512 / 512 | 36578.85 | 36972.14 | 3.97 | 5.226 | 522.53 |
 
 ## Enterprise
+
+These runs use **standalone vLLM 0.34.0**. Request counts were unavailable.
 
 ### DGX Spark GB10
 
