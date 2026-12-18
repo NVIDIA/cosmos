@@ -32,7 +32,9 @@ Register healthy GPU workers directly with `NVIDIA/cosmos` using `--no-default-l
 
 These labels route jobs within this repository. Another Cosmos workflow that explicitly requests the same label can use these machines. Review workflow changes and fork-run approvals with that access in mind.
 
-Configure `COSMOS_SKILL_EVAL_IMAGE` and `COSMOS_SKILL_EVAL_DASHBOARD` as repository variables and `COSMOS_SKILL_EVAL_NVIDIA_API_KEY` (or `NVIDIA_API_KEY`) as a repository secret. Use the same deployed evaluator/launcher pair as Framework, with the Docker launcher installed at `~/cosmos-skill-eval-src/scripts/cosmos-skill-eval`, and a runner able to reach the image registry, model service, dashboard and artifact store. Any publisher credentials and model access tokens belong to the existing runner service. Only one cell should use a given runner's shared task directory at a time.
+Set `COSMOS_SKILL_EVAL_IMAGE` as a repository variable. Set `COSMOS_SKILL_EVAL_DASHBOARD` and `COSMOS_SKILL_EVAL_NVIDIA_API_KEY` (or `NVIDIA_API_KEY`) as repository secrets.
+
+Use the same deployed evaluator/launcher pair as Framework, with the Docker launcher installed at `~/cosmos-skill-eval-src/scripts/cosmos-skill-eval`, and a runner able to reach the image registry, model service, dashboard and artifact store. Any publisher credentials and model access tokens belong to the existing runner service. Only one cell should use a given runner's shared task directory at a time.
 
 The evaluator mounts the full candidate checkout read-only at the config's `/opt/cosmos-src`, which the task copies into `/app/cosmos`. These configs measure execution. The adapter rejects `lift.enabled: true` because the current launcher can reuse that same checkout and task directory for the baseline. Enabling paired lift requires a separate baseline snapshot without the canonical skills, their discovery aliases or recoverable skill history, and fresh task state per arm.
 
