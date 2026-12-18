@@ -186,6 +186,126 @@ the deployment allows URL inputs. Unreported settings remain null in `effective`
 
 [Cosmos3 Generator API](https://docs.nvidia.com/nim/cosmos/latest/api-reference.html)
 
+## Predict video from actions
+
+The optional `action` plugin predicts video from a starting image and a prepared action sequence.
+It requires toolkit 0.1.1 or later in the 0.1 series to read actions from the
+completed job. It uses the `generate image2video` server and credentials. The plugin
+selects the asynchronous `/v1/videos` route even if `configure` chose the synchronous
+route for Generate. It leaves the saved configuration unchanged.
+
+Tested with Cosmos3-Nano and Cosmos3-Edge on vLLM-Omni. Use the model ID or alias
+served by your deployment. `cosmos action --check` verifies that the server lists the
+configured model. To verify forward dynamics support, run a prediction and check
+the action report and the video.
+
+From the repository root, activate the toolkit environment and substitute your server
+URL below. When switching servers, use the full `/v1/videos` route. Configuring
+only the base URL can preserve an older image2video binding for a custom model alias.
+
+```bash
+source toolkit/.venv/bin/activate
+cosmos plugin install --name action
+cosmos configure --endpoint http://localhost:8001/v1/videos
+cosmos action --check
+```
+
+Before submitting images or actions, confirm the `endpoint` and `model` in the check
+result. The check makes no inference request. Running `cosmos action --probe` or
+`cosmos setup` submits one small test prediction with a synthetic image, then removes
+the temporary files. The probe creates no local job record. If the server reports
+different actions, the probe fails. If it omits the report or the report is malformed,
+the probe warns that it could not verify the submitted values. In that case,
+`ready: true` only confirms that the endpoint returned a video.
+
+Read `capabilities.layouts` or the `x-domain-layouts` field on `actions` in the input
+schema for the column order, units, normalization and default frame rate. UMI uses
+the next observation's gripper width. Bridge uses the current action's gripper command.
+Supply a JSON file or pass the array in the `actions` field of `--json`. Each row represents
+one step and must contain only finite numbers. The plugin checks the shape and values
+before submission.
+
+The bundled UMI mouse example has two chunks of 16 steps with 10 values per step.
+This command runs the first chunk with its matching starting image.
+
+```bash
+assets=skills/cosmos3-inference-action/assets
+work=$(mktemp -d)
+python -c 'import json,sys; print(json.dumps(json.load(sys.stdin)[:16]))' \
+  < "$assets/actions/umi.json" > "$work/actions.json"
+cosmos action forward-dynamics --domain umi --image "$assets/images/umi.png" \
+  --actions "$work/actions.json" --prompt "mouse arrangement" --seed 0 \
+  --output "$work/umi.mp4"
+```
+
+| Prepared input | `--domain` | Default frame rate | Default camera | `extra_params.image_size` |
+|---|---|---|---|---|
+| UMI mouse | `umi` | 20 Hz | `ego_view` | 256 |
+| Bridge LeRobot | `bridge_orig_lerobot` | 5 Hz | `ego_view` | 480 |
+
+Use the [forward dynamics recipe](../skills/cosmos3-inference-action-forward-dynamics/SKILL.md)
+to prepare model inputs. Align the starting image and actions in time, apply the
+dataset's normalization once if needed and set the domain explicitly. For a 60 Hz UMI wrist
+recording prepared at its original rate, add `--fps 60 --view wrist_view`.
+Changing `--fps` does not resample actions. The plugin sets `extra_params.image_size`
+from the domain preset and sends the starting image's actual width and height in `size`.
+
+The plugin sends the domain and numeric array as `extra_params.domain_name`
+and `extra_params.action`. The model receives a separate text description.
+
+Expect one predicted frame per action plus the starting image. For example, a
+16-step Bridge clip at 5 fps has 17 frames and plays for 3.40 s. Its final frame
+starts at 3.20 s. Compare `submitted_actions` with
+`reported_actions` in the result. A missing or malformed action report gives
+`null`. A matching report confirms the values reached the server. Check the
+video separately to judge whether the predicted motion completes the task.
+
+### Longer action sequences
+
+By default the command accepts exactly one chunk. Pass `--chain` only when you want
+one model request per 16 steps, rounded up. Install the optional `video` plugin
+with frame I/O v1 and system FFmpeg 4.4+ with PNG and MPEG-4 support.
+Check `capabilities.chain` before use. The plugin tests the codecs again at the
+requested rate before submitting the first request. Single predictions work
+without the video plugin or FFmpeg.
+
+```bash
+cosmos action forward-dynamics --domain umi --image "$assets/images/umi.png" \
+  --actions "$assets/actions/umi.json" --prompt "mouse arrangement" --seed 0 \
+  --chain --output "$work/long.mp4"
+```
+
+Each call starts from a predicted frame. If the last chunk would be short, the plugin
+moves its start back to use a full window. A 28-step trajectory uses actions 0–15,
+then 12–27 from predicted frame 12. The output keeps frames 0–12 of the first clip
+and 1–16 of the second, giving 29 frames. No padding or later recorded images are used.
+
+For multiple calls, `chunks` lists each zero-based action offset, backend request ID,
+model, effective settings and action report. The local MP4 has no single request ID
+or backend settings. A missing report or disagreement in the overlap makes the combined
+`reported_actions` null. The job records each backend ID even if a later call fails.
+Use `--async` and set `--timeout` for the entire sequence. Retrying the whole command
+can repeat completed requests.
+
+### Check the saved video
+
+For automatic checks, install the optional `video` plugin with frame I/O v1 in
+the same environment and put ffprobe 4.4 or later on PATH. Run `cosmos action --check`.
+When `capabilities.video_validation` is true, Action inspects each downloaded clip
+and the final MP4. Without the plugin or ffprobe, predictions still work and
+`observed` stays null.
+
+| Result field | What to check |
+|---|---|
+| `effective` | Settings reported by the server. Missing values stay null. |
+| `observed` | Decoded frame count, average fps and resolution of the saved file. |
+| `warnings` | Differences from the request or server report, or a failed inspection. |
+
+For a chained run, inspect `chunks` for the individual results. The top-level
+`observed` describes the joined file. A warning preserves the video and does
+not trigger another model call. A clip with the wrong frame count cannot seed a
+reliable join, so chaining stops in that case. Inspect the motion separately.
+
 ## Harness skill
 
 [`skills/cosmos/SKILL.md`](skills/cosmos/SKILL.md) is the minimal agent entry point.
@@ -405,8 +525,8 @@ even when one claimant is disabled.
 
 [`catalog.json`](catalog.json) is committed alongside the toolkit. It describes
 plugins stored in the monorepo, including their package directory, manifest path,
-tool references, toolkit version range, and manifest SHA-256 digest. The agent guide
-plugin is the initial entry.
+tool references, toolkit version range, and manifest SHA-256 digest. It includes the agent
+guide and the optional Action plugin.
 
 From an editable source checkout, the CLI defaults to this local catalog and
 installs directly from its local package directory. No catalog server is needed.
@@ -588,7 +708,14 @@ uv sync --project toolkit --extra dev
 uv run --project toolkit ruff check toolkit
 uv run --project toolkit ruff format --check toolkit
 uv run --project toolkit pytest -q toolkit/tests
+uv run --project toolkit --with-editable ./toolkit/plugins/action --with-editable ./toolkit \
+  pytest -q toolkit/plugins/action/tests
+# With the video plugin source and FFmpeg installed, require real media checks.
+COSMOS_TEST_VIDEO=1 uv run --project toolkit --with-editable ./toolkit/plugins/action \
+  --with-editable ./toolkit/plugins/video --with-editable ./toolkit \
+  pytest -q toolkit/plugins/action/tests
 (cd toolkit && uv build)
+uv build toolkit/plugins/action --out-dir toolkit/dist
 ```
 
 Tests exercise the unified dispatcher, generated flags, JSON input and output,

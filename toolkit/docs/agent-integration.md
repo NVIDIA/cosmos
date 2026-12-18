@@ -159,9 +159,17 @@ the database; they are global to this Cosmos home. Non-secret settings are froze
 at submission. Typed secrets are stored as references, never values: the environment
 variable, or the reference `config.yaml` held for the call at submission, from the same read
 of the file as the call's other settings. They are resolved when the runner starts; a job
-that recorded no reference reads none from `config.yaml` later. A plugin's `ctx.vlm` client
-is the exception: it reads the `vlm` settings when the job first calls the model, not at
-submission.
+that recorded no reference reads none from `config.yaml` later. Plugins that reuse a built-in client resolve that client's settings
+when the job first uses it. This applies to `ctx.vlm` and to the Action plugin's inherited
+`generate image2video` settings. Action stores its own overrides and the parsed trajectory
+at submission.
+
+Job records mask HTTP(S) URLs with user information, queries or fragments, including
+URLs inside message blocks. Idempotency checks compare the full request. A runner
+reads the original URLs from a per-job file in `$COSMOS_HOME/job-urls` (directory
+0700, files 0600). Keep this directory private and out of exported artifacts.
+Completion removes the file. Only resumable actions retain it after a failed,
+cancelled or uncertain attempt. A missing or changed file stops recovery.
 
 | Event | Durable status |
 |---|---|

@@ -100,7 +100,7 @@ async def cancel_job(ctx, client, url, job_id):
 
 
 @asynccontextmanager
-async def open_video(ctx, client, settings, fields, files):
+async def open_video(ctx, client, settings, fields, files, *, on_completed=None):
     synchronous = settings.backend in {None, "openai.video.sync"}
     endpoint = openai_url(settings.endpoint, "/videos/sync" if synchronous else "/videos")
     ctx.backend_request()
@@ -137,6 +137,9 @@ async def open_video(ctx, client, settings, fields, files):
     except asyncio.CancelledError:
         await cancel_job(ctx, client, url, job_id)
         raise
+
+    if on_completed is not None:
+        on_completed(job)
 
     # A completed artifact is usable even when the provider's optional metadata is malformed.
     def reported(key, *types):

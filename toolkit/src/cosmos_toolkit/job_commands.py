@@ -84,11 +84,12 @@ def commands() -> click.Group:
             raise ToolkitError(
                 "not_resumable", "Atomic calls cannot resume; explicitly submit a new call", 2
             )
+        snapshot = runtime.jobstore.execution_input(job)
         if job.input.get("definition") != action_signature(action):
             raise ToolkitError("invalid_input", "Action definition changed since submission", 2)
         # Definition changes cannot accidentally run against an old input/settings schema.
-        action.Input.model_validate(job.input["inputs"], by_name=True, by_alias=False)
-        runtime.restore_settings(tool, job.input["settings"])
+        action.Input.model_validate(snapshot["inputs"], by_name=True, by_alias=False)
+        tool.restore_settings(runtime, snapshot["settings"])
         job, resumed = runtime.jobstore.resume(job_id)
         if not resumed:
             raise ToolkitError("conflict", "Job is not in a resumable state", 3)

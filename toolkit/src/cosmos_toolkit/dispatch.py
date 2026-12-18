@@ -108,7 +108,7 @@ async def execute(
         fields = ", ".join(".".join(map(str, e["loc"])) for e in exc.errors())
         raise ToolkitError("invalid_input", f"Invalid input fields: {fields}", 2) from exc
     # The settings and key reference the job runs with, from one read of config.yaml.
-    snapshot = runtime.snapshot_settings(tool, settings, action_name)
+    snapshot = tool.snapshot_settings(runtime, settings, action_name)
     parent = CURRENT_JOB.get()
     job, created = runtime.jobstore.create(
         tool_name + ("." + action_name if action_name else ""),
@@ -120,6 +120,7 @@ async def execute(
             "definition": action_signature(action),
         },
         key=idempotency_key,
+        resumable=action.resume is not None,
         parent_id=parent.job_id if parent else None,
         timeout=timeout,
     )
@@ -134,10 +135,10 @@ async def execute(
     if job.status == "running" or (asynchronous and job.status == "completed"):
         return record
     if job.status != "completed":
-        error = job.error or {"code": job.status, "message": "Job stopped", "exit_code": 1}
+        error = record["error"] or {"code": job.status, "message": "Job stopped", "exit_code": 1}
         exc = ToolkitError(
             error["code"], error["message"], error.get("exit_code", 1), details=error.get("details")
         )
         exc.job = record
         raise exc
-    return job.result
+    return record["result"]

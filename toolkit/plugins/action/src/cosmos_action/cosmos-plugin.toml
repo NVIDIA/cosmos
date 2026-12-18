@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: OpenMDW-1.1
+name = "action"
+summary = "Predict video from a starting image and a prepared action sequence"
+distribution = "cosmos-action"
+requires_toolkit = ">=0.1.1,<0.2"
+
+[tools]
+action = "cosmos_action:ActionTool"
