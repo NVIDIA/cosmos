@@ -3,9 +3,10 @@ name: cosmos3-inference-simulation-bimanual
 description: >
   Generate action-conditioned video with Cosmos3 Nano Sim Bimanual in Cosmos Framework. Download the matched release,
   prepare RGB and action inputs, run inference, inspect outputs, or use an exported student from the user's Stage 3
-  training. Also serves nvidia/Cosmos3-Nano-Sim-Bimanual through a vLLM-Omni or SGLang server and covers held-out PSNR
-  evaluation. Use when the user asks "run Sim-Bimanual inference", "generate a bimanual robot video from an action
-  trajectory", "run the AgiBot or mixed-action example", "serve Cosmos3-Nano-Sim-Bimanual with vLLM-Omni or SGLang",
+  training. Also serves nvidia/Cosmos3-Nano-Sim-Bimanual through a vLLM-Omni, SGLang or TensorRT-LLM server and covers
+  held-out PSNR evaluation. Use when the user asks "run Sim-Bimanual inference", "generate a bimanual robot video from an action
+  trajectory", "run the AgiBot or mixed-action example", "serve Cosmos3-Nano-Sim-Bimanual with vLLM-Omni, SGLang or
+  TensorRT-LLM",
   "run inference with my Sim-Bimanual Stage 3 student" or "score a rollout against held-out video". Not for training or
   distilling the model (use cosmos3-post-train-simulation-bimanual), for choosing robot actions (the model predicts video
   only) or for the Auto and Sim-Transfer Simulation models.
@@ -20,7 +21,7 @@ follow the selected input.
 
 ## When to use this skill
 
-- Use to run the released Cosmos3-Nano-Sim-Bimanual checkpoint on Cosmos Framework, a vLLM-Omni server or an SGLang server, to run your exported Stage 3 student on Cosmos Framework, and for held-out PSNR evaluation.
+- Use to run the released Cosmos3-Nano-Sim-Bimanual checkpoint on Cosmos Framework, a vLLM-Omni server, an SGLang server or a TensorRT-LLM server, to run your exported Stage 3 student on Cosmos Framework, and for held-out PSNR evaluation.
 - Not for training or distilling the model (see "Adapt the model"), for choosing robot actions (the model predicts video only) or for the Auto and Sim-Transfer models (see "Related skills").
 
 ## Paths
@@ -36,7 +37,7 @@ export COSMOS_FRAMEWORK_ROOT="$FRAMEWORK_DIR"
 
 Keep the native setup and inference in one Bash shell. The [Framework helper](../framework-env.sh) checks out the validated revision, enters its root and tests the inference import with the installed Python after `uv sync`.
 
-The guide and server clients are under `references/`; SGLang imports `scripts/bimanual_helpers.py` from the skill. All backends download the published examples from Hugging Face. Native inference writes under the specified working directory. Set `COSMOS3_OUTPUT_DIR` (vLLM-Omni) or `BIMANUAL_OUTPUT_DIR` (SGLang) for a writable client output folder.
+The guide and server clients are under `references/`; SGLang imports `scripts/bimanual_helpers.py` from the skill. All backends download the published examples from Hugging Face. Native inference writes under the specified working directory. Set `COSMOS3_OUTPUT_DIR` (vLLM-Omni, TensorRT-LLM) or `BIMANUAL_OUTPUT_DIR` (SGLang) for a writable client output folder. The TensorRT-LLM reference runs from the NVIDIA/cosmos repository root.
 
 ## Choose the task
 
@@ -57,11 +58,12 @@ Use the Framework revision selected by `framework-env.sh` with the default revis
 | Cosmos Framework | `nvidia/Cosmos3-Nano-Sim-Bimanual`, downloaded to a local directory | Native PyTorch inference: `torchrun`, one process             | No GPU class or memory stated: "The one-process example below is not a GPU-memory minimum." | AgiBot 001 from the unified manifest; the 60-second AgiBot rollout | Steps 1 to 6 of this file; `references/bimanual-guide.md` |
 | vLLM-Omni        | The same checkpoint, served from a local snapshot                   | `vllm/vllm-omni:cosmos3` Docker image, synchronous Videos API | "Linux with one NVIDIA GPU"; the launch passes `--gpus '"device=0"'`                        | One unified-action and one mixed-domain example                    | `references/vllm-omni.md`                                 |
 | SGLang           | The same checkpoint, downloaded by the server                       | `lmsysorg/sglang:dev` Docker image, asynchronous Videos API   | Not stated; the launch passes `--gpus all`                                                  | The mixed-domain `agibot_mixed_028` example                        | `references/sglang.md`                                    |
+| TensorRT-LLM     | The same checkpoint, served from a local snapshot                   | `nvcr.io/nvidia/tensorrt-llm/release` nightly Docker image, synchronous Videos API | "Linux with one NVIDIA GPU"; the launch passes `--gpus '"device=0"'` | One unified-action and one mixed-domain example | `references/trt-llm.md` |
 
 ## Prerequisites
 
 Framework installation, environment setup and checkpoint download in general: [cosmos3-setup](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-setup/SKILL.md).
-The model-specific prerequisites follow, with this model's inference-only install; the vLLM-Omni and SGLang sections name
+The model-specific prerequisites follow, with this model's inference-only install; the vLLM-Omni, SGLang and TensorRT-LLM sections name
 their own server and client requirements.
 
 Use a dedicated Framework checkout with Python 3.13, Git LFS, FFmpeg shared
@@ -420,12 +422,33 @@ Readiness (section 2): "The first start downloads the checkpoint into the mounte
 the weights are loaded and the warmup requests finish, so wait for the `Uvicorn running` line." Client (section 3):
 "Install FFmpeg with `ffprobe` on the client as well."
 
+## TensorRT-LLM
+
+Reference: the [TensorRT-LLM reference](references/trt-llm.md). Read it in full, then run its blocks in order from the
+NVIDIA/cosmos repository root in one Bash shell: "1. Prerequisites", "2. Set up the paths and download the checkpoint",
+"3. Start the server", "4. Generate the videos", "5. Validate the videos", "6. Stop the server".
+
+It runs the same two examples as the vLLM-Omni reference: AgiBot 001 from the unified-action manifest and the
+mixed-domain `agibot_mixed_028` row, each with seed 2026 at 30 FPS. Cosmos3 Nano Sim support is in TensorRT-LLM nightly
+images but in no release yet, so the reference serves from a pinned nightly image with `--ipc=host`. `trtllm-serve`
+loads the local checkpoint snapshot with the `examples/visual_gen/configs/cosmos3-nano-sim-1gpu.yaml` config at the
+image's commit: a 64-frame K/V history with an 8-frame attention sink, the recipe of the Framework command above. The
+reference copies the config to list the examples' 640x360 first-frame size, so the server captures CUDA graphs for it.
+
+Each request goes to `POST /v1/videos/sync` and states the whole rollout: `num_frames` (901), `fps`, `seed`,
+`num_inference_steps` (4, the checkpoint's schedule), and in `extra_params` `action_mode: forward_dynamics`, all 900
+action rows, one `domain_id` per row, `action_chunk_size` (900, `num_frames - 1`) and `action_resolution` (480). The
+server returns a safetensors payload with the uint8 `video` frames and the `action` rows; the client encodes the frames
+to MP4. This model-validation run disables guardrails with `TRTLLM_DISABLE_COSMOS3_GUARDRAILS=1` on the server and
+`use_guardrails: false` in each request.
+
 ## Check the result
 
 Apply the four points of the Simulation checklist,
 [Validate a rollout](../cosmos3-inference-simulation/references/simulation-readme.md#validate-a-rollout), then step 6
 below. The served references check their own outputs: "6. Validate and view" in the
-[vLLM-Omni reference](references/vllm-omni.md), "6. Verify and view the output" in the [SGLang reference](references/sglang.md).
+[vLLM-Omni reference](references/vllm-omni.md), "6. Verify and view the output" in the [SGLang reference](references/sglang.md),
+"5. Validate the videos" in the [TensorRT-LLM reference](references/trt-llm.md).
 
 > **Skill note (not in the source):** step 6 calls the `ffprobe` command-line tool, which the "FFmpeg shared libraries" prerequisite does not include; without it step 6 stops with `ffprobe: command not found` (exit status 127). The served references need `ffmpeg` and `ffprobe` on the client as well. Before step 6, run the block below: it installs the FFmpeg package, which has both commands, when either is missing (Debian or Ubuntu, as root). In a new container `apt-get install` alone stops with `Unable to locate package ffmpeg` until `apt-get update` has run.
 
@@ -486,6 +509,7 @@ To train or distill the model on your own data, use the [Sim-Bimanual post-train
 | `references/bimanual-guide.md`                     | The cookbook guide, verbatim: supported backends (with the FlashDreams links), the Cosmos Framework run on one page, the vLLM-Omni summary                                                 |
 | `references/vllm-omni.md`                          | Before the vLLM-Omni variant: the cookbook notebook, converted 1:1                                                                                                                         |
 | `references/sglang.md`                             | Before the SGLang variant: the cookbook notebook, converted 1:1                                                                                                                            |
+| `references/trt-llm.md`                            | Before the TensorRT-LLM variant: nightly image, server launch and the two examples                                                                                                          |
 | `references/inference-contract.md`                 | Before writing your own manifest row: manifest fields, the action sidecar, checkpoint and sampling, placement, output verification                                                         |
 | `references/input-contract.md`                     | Before preparing your own action sidecar: action mapping, Domain 2 (`camera_pose`) conversion, timing, the sidecar shape                                                                   |
 | `references/unified-v1-action-schema.md`           | For the 59-value action schema: dimensions, pose convention, gripper calibration, normalization, masks, a worked example, the validation command                                           |
