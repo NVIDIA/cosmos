@@ -86,7 +86,9 @@ The recipes are supported by the Cosmos platform, including [Cosmos Framework](h
   <tr><td><b>See it work</b> - zero install</td><td><a href="https://build.nvidia.com/nvidia/cosmos3-nano">Video generation</a>, <a href="https://build.nvidia.com/nvidia/cosmos3-nano-reasoner">visual reasoning</a></td><td>1 min</td></tr>
   <tr><td><b>Generate my first video</b></td><td><a href="#generate-your-first-video">Quickstart ↓</a></td><td>10 min</td></tr>
   <tr><td><b>Run generation/reasoning inference</b></td><td><a href="COOKBOOK.md#inference">Inference recipes</a></td><td>10 min</td></tr>
-  <tr><td><b>Serve an OpenAI-compatible API</b></td><td><a href="https://nvda.ws/4hUq6Tm">Serving guide:</a> vLLM, vLLM-Omni, or NIM</td><td>30 min</td></tr>
+  <tr><td><b>Serve with a popular inference engine</b></td><td><a href="https://nvda.ws/4hUq6Tm">Serving guide:</a> vLLM, vLLM-Omni, TensorRT-LLM</td><td>30 min</td></tr>
+  <tr><td><b>Serve with a prebuilt optimized container</b></td><td><a href="https://nvda.ws/4iztHGw">Cosmos3 NIM:</a> Generator or Reasoner</td><td>20 min</td></tr>
+  <tr><td><b>Build my own optimized container</b></td><td><a href="https://nvda.ws/4Az7zlw">Cosmos3 NIM Recipe:</a> template for Cosmos3 or similar models</td><td>hours</td></tr>
   <tr><td><b>Post-train on my own data:</b> SFT, LoRA, distill</td><td><a href="COOKBOOK.md#post-training">Post-train</a> and <a href="COOKBOOK.md#distillation">distill</a> recipes</td><td>hours</td></tr>
   <tr><td><b>Explore agent-runnable notebooks</b></td><td><a href="COOKBOOK.md">Cookbook</a></td><td>browse</td></tr>
   <tr><td><b>Evaluate a model</b></td><td><a href="https://nvda.ws/4AGwXXC">Evaluation suites:</a> PAIBench, Physics-IQ, VLMEvalKit</td><td>hours</td></tr>
@@ -163,7 +165,7 @@ Full I/O specs, generation settings, and supported action embodiments: [model re
 | [Cosmos Curator](https://github.com/NVIDIA/cosmos-curator) | Distributed data curation: processing, annotation, filtering, dedup |
 | [Cosmos Evaluator](https://github.com/NVIDIA/cosmos-evaluator) | Automated evaluation system for world generation & reasoning outputs |
 
-Cosmos 3 runs on Diffusers, Transformers, vLLM, vLLM-Omni, SGLang, TensorRT-LLM, and NIM. Pick a backend in the [environment setup guide](https://nvda.ws/4hUq6Tm).
+Cosmos 3 runs on Diffusers, Transformers, vLLM, vLLM-Omni, SGLang, TensorRT-LLM, and NIM. Pick a backend in the [environment setup guide](https://nvda.ws/4hUq6Tm). To deploy, use [Cosmos3 NIM](https://nvda.ws/4iztHGw), a prebuilt container for optimized serving, or build your own from the open-source [Cosmos3 NIM Recipe](https://nvda.ws/4Az7zlw) and customize it as needed.
 
 ## Community & contributing
 
