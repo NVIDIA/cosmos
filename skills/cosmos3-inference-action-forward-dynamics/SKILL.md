@@ -2,7 +2,7 @@
 name: cosmos3-inference-action-forward-dynamics
 description: >
   Run Cosmos3 action forward dynamics: a start image plus an action trajectory (AV ego poses, camera poses,
-  Bridge, DROID or UMI gripper actions, 57D human hand pose) rolled out into a future video with Cosmos3-Nano (Edge /
+  AgiBotWorld, Bridge, DROID, Fractal, RoboMIND or UMI gripper actions, 57D human hand pose) rolled out into a future video with Cosmos3-Nano (Edge /
   Super where a notebook offers them) through cosmos_framework, diffusers, TensorRT-LLM, vLLM-Omni or SGLang.
   Use when the user asks to "predict future frames from actions", "run forward dynamics with Cosmos3",
   "generate a driving video from ego poses or a trajectory", "roll out a DROID or UMI action chunk
@@ -42,10 +42,13 @@ export COSMOS_ROOT="$COSMOS_FRAMEWORK_ROOT/.agents/skills"
 The small sample media live under `$COSMOS_ACTION_SKILL/assets/`. The larger datasets live under
 `$COSMOS_ROOT/cookbooks/cosmos3/generator/action/assets/` and need Git LFS. Set the variant’s output and venv paths to a writable workspace when using a read-only installation.
 
-## Run UMI or Bridge with the Action plugin
+## Run forward dynamics with the Action plugin
 
 Use this path when Generate already points to a vLLM-Omni server that supports forward dynamics.
-Run `cosmos action --check` and confirm the endpoint, model, readiness and a layout of 16 steps by 10 values for your domain.
+Run `cosmos action --check` and confirm the endpoint, model and readiness. Look up the domain in
+`capabilities.local_layouts` to prepare the input. A null `capabilities.server_domains` means server
+support is unknown. Verify it with the requested prediction and its action report.
+The camera example uses 60 steps. Robot manipulation examples use 16 per chunk.
 See the [toolkit instructions](../../toolkit/README.md) for plugin installation and server configuration.
 Keep the toolkit environment active for `cosmos`. Use the Framework Python from Variant 1 for
 preparation. It needs PyAV and Pillow for the MP4 example and LeRobot for raw episodes.
@@ -56,6 +59,21 @@ prep_python="$COSMOS_FRAMEWORK_ROOT/.venv/bin/python"
 ```
 
 Choose one input below, then follow [Submit and verify](#submit-and-verify).
+
+### Camera trajectory
+
+Use the [camera example](references/diffusers.md) with its matched starting image and caption.
+The 60 rows describe relative motion in the previous OpenCV camera frame (translation in metres,
+then six rotation values). Keep the supplied poses unchanged. One request returns 61 frames at 30 Hz.
+The helper resizes the 720 × 540 lighthouse image to 640 × 480 without cropping the field of view.
+Compare landmark positions across the video to judge the camera motion.
+
+```bash
+run="$(mktemp -d)/camera"
+"$prep_python" scripts/prepare_example.py camera_pose "$COSMOS_ACTION_SKILL/assets/images/lighthouse_720.png" \
+  "$COSMOS_ACTION_SKILL/assets/actions/camera_action.json" "$run" \
+  --prompt "$(cat "$COSMOS_ACTION_SKILL/assets/prompts/lighthouse.txt")"
+```
 
 ### Bridge video with prepared actions
 
@@ -111,6 +129,120 @@ The helper checks the dataset width against the UMI domain registry. To verify t
 read `_load_actions` in `$COSMOS_FRAMEWORK_ROOT/cosmos_framework/inference/action.py`. It checks the
 raw width before padding internally. Stop on a mismatch.
 
+### RoboMIND UR and Fractal
+
+Choose the robot from the dataset metadata. The [preparation helper](scripts/prepare_robot.py) uses
+the pinned Framework loaders. It checks the full interval, aligns the observations, computes the
+relative poses and applies the domain's quantile transform once. Set `--start-index` to the first
+camera row in the source recording. Check the state and video indices in `provenance.json` before
+submitting. The two can differ for the specific examples below.
+
+For **UR**, fetch the Framework cookbook assets with Git LFS. The [UR loader](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/cosmos_framework/data/generator/action/datasets/robomind_ur_dataset.py)
+requires MuJoCo for forward kinematics. It derives poses from the joint commands because the
+recorded end-effector state can be constant. For the 30 Hz overhead video, the helper selects
+observations 0, 3, …, 48 to produce 16 actions at 10 Hz. Taking every third action after computing
+deltas would discard two thirds of the motion.
+
+```bash
+run="$(mktemp -d)/ur"
+PYTHONPATH="$COSMOS_FRAMEWORK_ROOT${PYTHONPATH:+:$PYTHONPATH}" "$prep_python" scripts/prepare_robot.py robomind-ur \
+  "$COSMOS_ROOT/cookbooks/cosmos3/generator/action/assets/robomind_lerobot_example/ur" "$run"
+```
+
+For **Fractal**, the [loader](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/cosmos_framework/data/generator/action/datasets/fractal_lerobot_dataset.py)
+derives pose changes from state and takes the gripper command from the current action.
+In the bundled clip, camera frame 0 matches state 1 in the original episode (12202).
+The helper recognizes this exact video and state file, pairs frames 0–35 with states 1–36 and
+excludes the scene change at frame 36. For a single 16-step prediction, the last valid start is 19.
+Other recordings use their own timestamps.
+
+```bash
+run="$(mktemp -d)/fractal"
+PYTHONPATH="$COSMOS_FRAMEWORK_ROOT${PYTHONPATH:+:$PYTHONPATH}" "$prep_python" scripts/prepare_robot.py fractal \
+  "$COSMOS_ACTION_SKILL/assets/fractal_lerobot_example" "$run"
+```
+
+### Single- and dual-arm RoboMIND Franka
+
+Use the [Franka loader](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/cosmos_framework/data/generator/action/datasets/robomind_franka_dataset.py)
+with the matching embodiment. Both recipes use three synchronized cameras and predict at 10 Hz.
+For `concat_view`, put the overhead (single) or front (dual) camera above the left and right panels.
+The helper fits the full composite to multiples of 16 for vLLM-Omni. It records the original
+and prepared dimensions alongside the three camera paths in `provenance.json`.
+
+| Recording | First 16 actions | Prepared row |
+|---|---|---|
+| Single, trash can | Select camera and state rows 0, 3, …, 48 from the 30 Hz recording | 10 values, including one minus joint command 7 |
+| Dual, pouring water | Match camera frames 0–16 to state rows 0, 3, …, 48 | 20 values, left arm first. Invert joint commands 7 and 15 for the grippers |
+
+The dual example retains 30 Hz state rows despite its 10 Hz label. All three camera metadata
+entries say 30 Hz, but the MP4s play at 10 Hz. The helper verifies the state file, all three
+videos, their declared rates and the episode offsets before applying this correction.
+Only 159 camera frames have matched states. The last complete 16-step window starts at 142.
+Use the base model's 20-value layout here. The separate Sim-Bimanual model uses a different schema.
+
+Choose **one** command. Fetch the Framework example with Git LFS for the dual-arm recording.
+
+```bash
+run="$(mktemp -d)/single"
+PYTHONPATH="$COSMOS_FRAMEWORK_ROOT${PYTHONPATH:+:$PYTHONPATH}" "$prep_python" scripts/prepare_robot.py robomind-franka \
+  "$COSMOS_ACTION_SKILL/assets/robomind_lerobot_example/franka" "$run"
+```
+
+```bash
+run="$(mktemp -d)/dual"
+PYTHONPATH="$COSMOS_FRAMEWORK_ROOT${PYTHONPATH:+:$PYTHONPATH}" "$prep_python" scripts/prepare_robot.py robomind-franka-dual \
+  "$COSMOS_ROOT/cookbooks/cosmos3/generator/action/assets/robomind_lerobot_example/franka_dual" "$run"
+```
+
+### Human hands
+
+Use the [hand loader](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/cosmos_framework/data/generator/action/datasets/human_hand_pose_lerobot_dataset.py)
+with the full egocentric camera image. Fetch this example from Framework with Git LFS.
+The loader selects observations 0, 2, …, 32 at 30 Hz for a 16-step prediction at 15 Hz.
+It computes camera motion (9), then right and left wrist motion (9 each) and the five
+fingertip positions in each corresponding wrist frame (15 each). It applies the hand
+quantiles once and clamps to [-1, 1]. Keep the camera columns and the recorded subtask.
+Choose a window within one subtask so the caption describes every step.
+
+```bash
+run="$(mktemp -d)/hands"
+PYTHONPATH="$COSMOS_FRAMEWORK_ROOT${PYTHONPATH:+:$PYTHONPATH}" "$prep_python" scripts/prepare_robot.py hand_pose \
+  "$COSMOS_ROOT/cookbooks/cosmos3/generator/action/assets/human_hand_pose_lerobot_example" "$run"
+```
+
+### AgiBotWorld multi-view rollout
+
+Use the [Nano model card](https://huggingface.co/nvidia/Cosmos3-Nano/blob/2cb71cf6eccc2a8146b1fe1de958835cdb6266d1/README.md)
+example. First [install the Video plugin](../../toolkit/README.md#install-video-for-this-checkout)
+with frame I/O v1 and system FFmpeg 4.4 or later. The catalog on this branch omits Video.
+Confirm `capabilities.chain` and that four model calls are intended before submission.
+The first image shows the head camera above both wrist cameras. The
+[Framework loader](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/cosmos_framework/data/generator/action/datasets/agibotworld_beta_lerobot_dataset.py)
+orders each action as head motion (9), right wrist and gripper (10), then left wrist and gripper (10).
+Keep the supplied normalized values and task text. The helper checks each chunk before joining its rows.
+Download the two public files when network access is available, or use a local copy with the same hashes.
+
+```bash
+example="$(mktemp -d)"
+run="$example/run"
+url=https://huggingface.co/nvidia/Cosmos3-Nano/resolve/2cb71cf6eccc2a8146b1fe1de958835cdb6266d1/assets/example_action_fd_agibotworld
+(
+  set -eu
+  cd "$example"
+  curl -fLsS "${url}_first_frame.png" -o first_frame.png
+  curl -fLsS "${url}_action_chunks.json" -o action_chunks.json
+  sha256sum -c <<'HASHES'
+78b7288846b05c2265f4aa9a31b7aa905d75e0154c2126adcf8472432a81053c  first_frame.png
+ba8408f727f9c77d4450b239069f81e9cdd9d099bf05da7f33f5bfb4cb2d55cd  action_chunks.json
+HASHES
+) && "$prep_python" scripts/prepare_example.py agibotworld "$example/first_frame.png" "$example/action_chunks.json" "$run"
+```
+
+The request sets `chain` and `generated_only`. Expect four 17-frame clips at 10 Hz and a
+64-frame output lasting 6.4 seconds. Check the four reports at offsets 0, 16, 32 and 48.
+Inspect the joins at output frames 15–16, 31–32 and 47–48 for duplicated images or jumps.
+
 ### Predict a longer recording
 
 For a longer LeRobot prediction, pass `--steps N` to the preparation command above.
@@ -165,7 +297,9 @@ the job record. Check the backend request ID before considering a retry for an u
 Only after `result.status` is `completed`, compare `submitted_actions` and, when available,
 `reported_actions` in `result.json` with the saved array.
 When `capabilities.video_validation` is true, check `observed` and `warnings` for the saved file
-and each chunk. Expect one more frame than action rows at the prepared rate and input resolution.
+and each chunk. Each backend clip includes a conditioning frame. The final MP4 should have one
+frame per action at the prepared rate and input resolution, plus the initial frame unless
+`generated_only` is true.
 If `observed` is null, report that the file was not verified automatically. Investigate warnings
 before resubmitting a job. Keep the backend's `effective` values separate from file measurements.
 

@@ -11,7 +11,7 @@ STEPS = 16
 TOLERANCE_S = 1e-4
 
 
-def recording_rate(info, camera):
+def recording_rate(info, camera, *, expected_camera_fps=None):
     features = info.get("features")
     feature = features.get(camera) if isinstance(features, dict) else None
     if not isinstance(feature, dict) or feature.get("dtype") != "video":
@@ -19,11 +19,14 @@ def recording_rate(info, camera):
     fps = info.get("fps")
     if type(fps) not in (int, float) or not float(fps).is_integer() or fps <= 0:
         raise ValueError("Expected a positive whole-number recording rate")
-    metadata = feature.get("info")
+    metadata = feature.get("info", feature.get("video_info"))
     camera_fps = metadata.get("video.fps") if isinstance(metadata, dict) else None
     if type(camera_fps) not in (int, float):
         raise ValueError(f"Declare video.fps for {camera} before preparing actions")
-    if camera_fps != fps:
+    if expected_camera_fps is not None:
+        if camera_fps != expected_camera_fps:
+            raise ValueError(f"Expected video.fps={expected_camera_fps} for {camera} in this example")
+    elif camera_fps != fps:
         raise ValueError("Video and state rates differ. Align them before preparing actions")
     return int(fps)
 
@@ -63,7 +66,21 @@ def check_inference_steps(num_inference_steps):
         raise ValueError("Provide a positive diffusion step count")
 
 
-def write_inputs(output, image, actions, provenance, *, domain, view, fps, prompt, seed, num_inference_steps):
+def write_inputs(
+    output,
+    image,
+    actions,
+    provenance,
+    *,
+    domain,
+    view,
+    fps,
+    prompt,
+    seed,
+    num_inference_steps,
+    chunk_steps=STEPS,
+    generated_only=False,
+):
     if not prompt.strip():
         raise ValueError("Provide a task description")
     output = output.absolute()
@@ -79,8 +96,10 @@ def write_inputs(output, image, actions, provenance, *, domain, view, fps, promp
         "actions": str(output / "actions.json"),
         "output": str(output / "vision.mp4"),
     }
-    if len(actions) > STEPS:
+    if len(actions) > chunk_steps:
         request["chain"] = True
+    if generated_only:
+        request["generated_only"] = True
     output.mkdir(parents=True, exist_ok=False)
     image.save(request["image"])
     (output / "actions.json").write_text(values + "\n")
@@ -102,9 +121,6 @@ def prepare_lerobot(root, output, start, seed, num_inference_steps, *, loader, c
         raise ValueError("Expected a metadata object in meta/info.json")
     fps = read_rate(info)
 
-    from cosmos_framework.datasets.generator.action.utils.domain_utils import get_action_dim
-    from PIL import Image
-
     dataset = loader(
         root=str(root),
         fps=fps,
@@ -114,21 +130,30 @@ def prepare_lerobot(root, output, start, seed, num_inference_steps, *, loader, c
         action_normalization="quantile",
         tolerance_s=TOLERANCE_S,
     )
-    # Both Framework loaders slice these rows at unit stride before decoding video.
+    # UMI and Bridge use one recorded interval per action.
     rows = dataset._rows[start : start + steps + 1]
     timestamp = info["features"].get("timestamp")
     check_window(rows, fps, steps, float32=isinstance(timestamp, dict) and timestamp.get("dtype") == "float32")
-    sample = dataset[start]
+    save_window(dataset, dataset[start], rows, camera, output, seed, num_inference_steps)
+
+
+def save_window(dataset, sample, rows, camera, output, seed, num_inference_steps, *, alignment=None):
+    from cosmos_framework.datasets.generator.action.utils.domain_utils import get_action_dim
+    from PIL import Image
+
+    steps = len(rows) - 1
     actions, video = sample["action"], sample["video"]
-    width = get_action_dim(dataset.domain_name)
+    # The pinned registry has a domain ID for hand_pose but only its loader
+    # declares the raw width. The camera-inclusive hand representation is 57D.
+    width = 57 if dataset.domain_name == "hand_pose" else get_action_dim(dataset.domain_name)
     if dataset.action_dim != width or actions.shape != (steps, width):
         raise ValueError(f"{dataset.domain_name} action shape disagrees with the domain registry")
     if video.shape[:2] != (3, steps + 1):
         raise ValueError("Expected one RGB frame per observation")
     episode = dataset._episodes[rows[0]["episode_index"]]
     provenance = {
-        "dataset": str(root),
-        "source": info.get("source_summary"),
+        "dataset": str(dataset._root),
+        "source": dataset._info.get("source_summary"),
         "episode_index": rows[0]["episode_index"],
         "task_index": rows[0]["task_index"],
         "camera": camera,
@@ -139,15 +164,26 @@ def prepare_lerobot(root, output, start, seed, num_inference_steps, *, loader, c
         "action_names": dataset.action_names,
         "normalization": dataset.action_normalization,
     }
+    if alignment is not None:
+        provenance["alignment"] = alignment
+    image = Image.fromarray(video[:, 0].permute(1, 2, 0).numpy())
+    if dataset.viewpoint == "concat_view":
+        # The video backend rounds each dimension down to a multiple of 16.
+        # Keep all three panels and give chained requests the same size.
+        size = (image.width // 16 * 16, image.height // 16 * 16)
+        provenance["composite_size"] = image.size
+        provenance["prepared_size"] = size
+        if size != image.size:
+            image = image.resize(size, Image.Resampling.LANCZOS)
     # The loader already normalized the actions. Values outside the quantiles are valid.
     write_inputs(
         output,
-        Image.fromarray(video[:, 0].permute(1, 2, 0).numpy()),
+        image,
         actions.tolist(),
         provenance,
         domain=dataset.domain_name,
         view=dataset.viewpoint,
-        fps=fps,
+        fps=int(dataset.fps),
         prompt=sample["ai_caption"],
         seed=seed,
         num_inference_steps=num_inference_steps,
