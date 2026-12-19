@@ -27,7 +27,7 @@ This skill replaces the inference skills `cosmos3-nano-transfer-auto-inference` 
 
 From the directory containing this `SKILL.md`, export `SKILL_DIR="$(pwd -P)"`. The helpers, WSM renderer, templates and negative prompt all live here. The reference cells also accept the legacy `COSMOS_COOKBOOK_ROOT` set to this directory, its parent, or the Cosmos repository root.
 
-For native Framework inference, use `COSMOS_FRAMEWORK_ROOT=/app/worktrees/repo` in the evaluation sandbox. Elsewhere choose an absolute path at least three directories deep after symlink resolution. The validated Framework revision indexes `parents[7]` when importing LiDAR support.
+For native Framework inference, use `COSMOS_FRAMEWORK_ROOT=/app/worktrees/repo` in the evaluation sandbox. Elsewhere choose an absolute checkout path such as `/app/repo`.
 
 Keep the native setup and inference in one Bash shell. The [Framework helper](../framework-env.sh) checks out the validated revision, enters its root and tests the inference import with the installed Python after `uv sync`.
 
@@ -53,7 +53,7 @@ No source states a required GPU model or a GPU-memory figure for any variant: fi
 
 ## Prerequisites
 
-Framework checkout, `uv` and checkpoint download: [`cosmos3-setup/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-setup/SKILL.md) and the repository [setup guide](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/docs/setup.md). The row's shared prerequisites (images and tags, the `--defaults-file` note): [Simulation README](../cosmos3-inference-simulation/references/simulation-readme.md#prerequisites). Then, per variant, as the sources state them:
+Framework checkout, `uv` and checkpoint download: [`cosmos3-setup/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-setup/SKILL.md) and the repository [setup guide](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/docs/setup.md). The row's shared prerequisites (images and tags, the `--defaults-file` note): [Simulation README](../cosmos3-inference-simulation/references/simulation-readme.md#prerequisites). Then, per variant, as the sources state them:
 
 - **Access:** a Hugging Face token with read access to `nvidia/Cosmos3-Nano-Transfer-Auto`, which also publishes the shared daytime sample, and for Sim-Auto also to `nvidia/Cosmos3-Nano-Sim-Auto`: "run `hf auth login` or set `HF_TOKEN`".
 - **Cosmos Framework, both models:** [environment and model assets](references/framework-runtime.md): the locked `cu130-train` environment with the `train` and `guardrail` extras, a complete local snapshot in `TRANSFER_AUTO_HF` or `SIM_AUTO_HF`, and `COSMOS_TRAINING=0` for inference. The run blocks use four GPUs. The native references also need FFmpeg/FFprobe on PATH and `huggingface_hub`, `numpy`, `safetensors`, `IPython` and `matplotlib` in the kernel.
@@ -86,7 +86,7 @@ The released model is optimized for the reference camera rig. You can try a
 custom rig, but expect reduced quality as camera placement, viewing direction,
 FOV and lens projection diverge. Choose between
 [retargeting WSM to the reference rig and retaining your own rig](references/input-preparation.md#choose-reference-rig-or-custom-rig-generation);
-the latter may require [post-training](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-auto/SKILL.md#quickstart-fine-tune-the-released-model).
+the latter may require [post-training](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-post-train-simulation-auto/SKILL.md#quickstart-fine-tune-the-released-model).
 
 Before the first run, read [Start here](references/start-here-and-sampling.md#start-here-transfer-auto): try the reference scene first, choose and match your cameras, prepare camera-local captions, then generate, inspect and tune.
 
@@ -136,6 +136,8 @@ task instruction as a system prompt. Do not duplicate either in your caption
 files. See [automatic prefixes](references/caption-policy.md#caption-text-and-automatic-prefixes).
 
 #### Run (Transfer-Auto)
+
+Native Framework inference for both Transfer-Auto and Sim-Auto regenerates outputs by default. Add `--resume` after the inference flags to continue an unchanged run in the same output directory. Use a fresh directory for comparisons.
 
 From the Framework root, inside your GPU allocation:
 
@@ -225,7 +227,7 @@ chmod 777 "$SGLANG_HF_CACHE"
 docker run --init --runtime nvidia --gpus all \
   -v $SGLANG_HF_CACHE:/root/.cache/huggingface \
   -v "${COSMOS_ROOT}:${COSMOS_ROOT}" \
-  -e HF_TOKEN=$HF_TOKEN \
+  -e HF_TOKEN \
   -p 30000:30000 \
   --ipc=host \
   lmsysorg/sglang:dev \
@@ -286,7 +288,7 @@ Before the first run, read [Start here](references/start-here-and-sampling.md#st
 
 1. Follow [Framework setup](references/framework-runtime.md).
    Set `SIM_AUTO_HF` to the downloaded student directory, or a complete student
-   export from [distillation](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-auto/SKILL.md#distill-sim-auto).
+   export from [distillation](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-post-train-simulation-auto/SKILL.md#distill-sim-auto).
 2. Follow [input preparation](references/sim-auto-inputs.md). Both Auto models share
    the [reference scene](references/reference-scene.md#get-the-scene);
    download the [sample](https://huggingface.co/nvidia/Cosmos3-Nano-Transfer-Auto/tree/main/assets/sample_data)
@@ -400,7 +402,7 @@ chmod 777 "$SGLANG_HF_CACHE"
 docker run --init --runtime nvidia --gpus all \
   -v $SGLANG_HF_CACHE:/root/.cache/huggingface \
   -v "${COSMOS_ROOT}:${COSMOS_ROOT}" \
-  -e HF_TOKEN=$HF_TOKEN \
+  -e HF_TOKEN \
   -p 30000:30000 \
   --ipc=host \
   lmsysorg/sglang:dev \
@@ -423,11 +425,11 @@ Apply the row's [validation checklist](../cosmos3-inference-simulation/reference
 
 ## Troubleshooting
 
-Inference symptoms of both models, with how to collect one failing example and report it: [`references/troubleshooting.md`](references/troubleshooting.md) ([Transfer-Auto](references/troubleshooting.md#transfer-auto), [Sim-Auto](references/troubleshooting.md#sim-auto)). Served requests: [vLLM-Omni troubleshooting](references/transfer-auto-guide.md#vllm-omni-troubleshooting) in the guide and the "Next steps" section of each served reference. Environment, CUDA, import and container failures: [`cosmos3-env-troubleshoot/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-env-troubleshoot/SKILL.md). Training, checkpoint, resume and distillation symptoms are in the troubleshooting reference of the Auto post-train skill: [Transfer-Auto](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-auto/references/troubleshooting.md#troubleshoot-cosmos3-nano-transfer-auto) and [Sim-Auto](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-auto/references/troubleshooting.md#troubleshoot-cosmos3-nano-sim-auto).
+Inference symptoms of both models, with how to collect one failing example and report it: [`references/troubleshooting.md`](references/troubleshooting.md) ([Transfer-Auto](references/troubleshooting.md#transfer-auto), [Sim-Auto](references/troubleshooting.md#sim-auto)). Served requests: [vLLM-Omni troubleshooting](references/transfer-auto-guide.md#vllm-omni-troubleshooting) in the guide and the "Next steps" section of each served reference. Environment, CUDA, import and container failures: [`cosmos3-env-troubleshoot/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-env-troubleshoot/SKILL.md). Training, checkpoint, resume and distillation symptoms are in the troubleshooting reference of the Auto post-train skill: [Transfer-Auto](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-post-train-simulation-auto/references/troubleshooting.md#troubleshoot-cosmos3-nano-transfer-auto) and [Sim-Auto](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-post-train-simulation-auto/references/troubleshooting.md#troubleshoot-cosmos3-nano-sim-auto).
 
 ## Adapt the model
 
-To adapt to your own rig or data, fine-tune Transfer-Auto with the [Transfer-Auto post-training skill](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-auto/SKILL.md#fine-tune-transfer-auto), then distill it into a Sim-Auto student with the [Sim-Auto post-training skill](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-auto/SKILL.md#distill-sim-auto).
+To adapt to your own rig or data, fine-tune Transfer-Auto with the [Transfer-Auto post-training skill](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-post-train-simulation-auto/SKILL.md#fine-tune-transfer-auto), then distill it into a Sim-Auto student with the [Sim-Auto post-training skill](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-post-train-simulation-auto/SKILL.md#distill-sim-auto).
 
 ## Reference files
 
@@ -477,7 +479,7 @@ Every file under `references/`, `assets/` and `scripts/helpers`, and the entry p
 | `../cosmos3-inference-simulation-bimanual/SKILL.md` | Sim-Bimanual inference                                                                       |
 | `../cosmos3-inference-simulation-transfer/SKILL.md` | Sim-Transfer inference                                                                       |
 | `../cosmos3-inference-transfer/SKILL.md`            | Control-to-video transfer with Cosmos3-Nano or Cosmos3-Super                                 |
-| [`cosmos3-setup/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-setup/SKILL.md)                         | Framework installation and checkpoint download                                               |
-| [`cosmos3-inference/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-inference/SKILL.md)                     | Framework-native inference reference: arguments and parallelism                              |
-| [`cosmos3-env-troubleshoot/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-env-troubleshoot/SKILL.md)              | CUDA, import, container and download failures                                                |
-| [`cosmos3-post-train-simulation-auto/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-auto/SKILL.md)    | Transfer-Auto and Sim-Auto post-training: fine-tune Transfer-Auto, distill Sim-Auto          |
+| [`cosmos3-setup/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-setup/SKILL.md)                         | Framework installation and checkpoint download                                               |
+| [`cosmos3-inference/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-inference/SKILL.md)                     | Framework-native inference reference: arguments and parallelism                              |
+| [`cosmos3-env-troubleshoot/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-env-troubleshoot/SKILL.md)              | CUDA, import, container and download failures                                                |
+| [`cosmos3-post-train-simulation-auto/SKILL.md`](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-post-train-simulation-auto/SKILL.md)    | Transfer-Auto and Sim-Auto post-training: fine-tune Transfer-Auto, distill Sim-Auto          |

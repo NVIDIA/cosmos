@@ -5,9 +5,9 @@ predictions with the [inference tutorial](../SKILL.md), keeping checkpoint,
 actions, prompt, frame rate, preprocessing, and sampling settings fixed.
 
 Read the [model contract](model-contract.md),
-[environment requirements](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-bimanual/references/environment.md), and
+[environment requirements](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-post-train-simulation-bimanual/references/environment.md), and
 [evaluation contract](#evaluation-contract). Framework documents its two scoring
-paths in [evaluation](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/docs/evaluation.md).
+paths in [evaluation](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/docs/evaluation.md).
 
 ## Evaluation contract
 
@@ -27,10 +27,21 @@ and preprocessing. Fully decode both files before scoring.
 
 ### Score generated videos
 
-Set `PREDICTIONS_DIR` to the inference output directory, `GT_DIR` to the
-aligned target directory, and `EVAL_OUTPUT` to a new directory. For prediction
-layout `<group>/<key>/<output_index>/vision.mp4`, place the target at
-`$GT_DIR/<key>.mp4`.
+Set `GT_DIR` to the aligned target directory and `EVAL_OUTPUT` to a new
+directory. For a native prediction at `selected/sample/vision.mp4`, place
+the target at `$GT_DIR/sample.mp4`.
+
+- The [pinned Framework](../../framework-env.sh) expects numbered outputs.
+  For a single output, copy the generated video into a fresh scoring tree
+  at `selected/sample/0/vision.mp4` and set `PREDICTIONS_DIR` to that tree's root.
+- With [Framework #493](https://github.com/NVIDIA/cosmos-framework/pull/493),
+  set `PREDICTIONS_DIR` directly to the inference `-o` directory. Keep
+  `sample_args.json` in place to distinguish numeric sample names from indices.
+  If a rerun left both layouts for one sample, add
+  `--predictions-glob 'selected/sample/vision.mp4'` to select the single output.
+
+Numbered outputs such as `selected/sample/0/vision.mp4` and
+`selected/sample/1/vision.mp4` are scored separately against the same target.
 
 ```bash
 : "${PREDICTIONS_DIR:?set the generated inference output directory}"

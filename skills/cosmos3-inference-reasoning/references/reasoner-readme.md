@@ -2,14 +2,14 @@
 
 > **Skill note (not in the source):** this file is the cookbook README `README.md` (retired into this skill from `.agents/skills/cookbooks/cosmos3/reasoner/README.md`, cosmos-framework `main` bbd4a67) adapted for execution from the installed skill. Local asset paths and links point to their current owners.
 
-For Edge/Nano/Super static FP8 checkpoints, see the [quantization cookbook](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-quantization/SKILL.md)
+For Edge/Nano/Super static FP8 checkpoints, see the [quantization cookbook](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-quantization/SKILL.md)
 and the **Quantized Checkpoints** section in the vLLM notebook.
 
 Run the Cosmos3 Reasoner (vision-language reasoning over images and video) across
-multiple inference backends. Sample inputs live under [`assets/`](https://github.com/NVIDIA/cosmos-framework/tree/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/reasoner/assets).
+multiple inference backends. Sample inputs live under [`assets/`](https://github.com/NVIDIA/cosmos-framework/tree/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cookbooks/cosmos3/reasoner/assets).
 
 Environment setup for every backend is centralized in the shared
-[Cosmos3 cookbooks environment setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md) guide; each backend below
+[Cosmos3 cookbooks environment setup](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cookbooks/cosmos3/README.md) guide; each backend below
 links to the section you need.
 
 ## Choosing a backend (memory footprint)
@@ -43,23 +43,30 @@ See the [Reasoner Prompt Guide](./prompt-guide.md).
 
 ### Quickstart
 
-Set up the environment: [Cosmos Framework setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#cosmos-framework).
-This produces the framework venv at `packages/cosmos3/.venv`; run the commands
-below from that checkout (`cd packages/cosmos3`).
-
-Create a Reasoner input file. The Reasoner does not currently support the audio modality by design, so the `enable_sound=false` field is intentional and required. The framework's strict validation rejects audio requests on a model that doesn't support audio, rather than ignoring the flag:
+Complete [native setup](../SKILL.md)
+in the same shell. The skill provides the example image and the separate Framework
+checkout provides the interpreter. Create the image request from the Framework
+root with audio disabled.
 
 ```bash
-mkdir -p outputs/cookbooks/cosmos3/reasoner/inputs
-cat > outputs/cookbooks/cosmos3/reasoner/inputs/robot_image.json <<'JSON'
-{
-  "model_mode": "reasoner",
-  "name": "robot_image",
-  "prompt": "Describe what is happening in this image in one sentence.",
-  "vision_path": "../../cookbooks/cosmos3/reasoner/assets/robot_153.jpg",
-  "enable_sound": false
+cd "${COSMOS3_REPO:?set the absolute Framework checkout path}" || exit 1
+.venv/bin/python - "${SKILL_DIR:?set the absolute Reasoning skill directory}" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+image = (Path(sys.argv[1]) / "assets/robot_153.jpg").resolve(strict=True)
+request = {
+    "model_mode": "reasoner",
+    "name": "robot_image",
+    "prompt": "Describe what is happening in this image in one sentence.",
+    "vision_path": str(image),
+    "enable_sound": False,
 }
-JSON
+path = Path("outputs/cookbooks/cosmos3/reasoner/inputs/robot_image.json")
+path.parent.mkdir(parents=True, exist_ok=True)
+path.write_text(json.dumps(request) + "\n")
+PY
 ```
 
 Run Nano on a single GPU:
@@ -96,8 +103,8 @@ because the current Cosmos Framework Reasoner path expects image inputs through
 ### Quickstart
 
 Set up the environment and start the server:
-[vLLM setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#vllm) (install) and
-[Start the server](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#start-the-server) (launch commands).
+[vLLM setup](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cookbooks/cosmos3/README.md#vllm) (install) and
+[Start the server](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cookbooks/cosmos3/README.md#start-the-server) (launch commands).
 
 The quickstart below uses **Cosmos3-Nano** on port 8000. The
 [`run_with_vllm.ipynb`](./vllm.md) notebook defaults to
@@ -233,7 +240,7 @@ option without validating how the server handles both.
 ### Notebook walkthrough
 
 [`run_with_vllm.ipynb`](./vllm.md) uses the **Cosmos3-Super** launch
-from the [environment setup guide](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#start-the-server) and walks
+from the [environment setup guide](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cookbooks/cosmos3/README.md#start-the-server) and walks
 through many more image and video examples: detailed captioning,
 VQA, temporal localization, embodied reasoning, common-sense reasoning, 2D
 grounding, describe-anything, action CoT trajectories, driving scenes,
@@ -246,7 +253,7 @@ example resolves the model dynamically
 
 ### Quickstart
 
-Set up the environment: [NIM setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#cosmos3-nim). The
+Set up the environment: [NIM setup](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cookbooks/cosmos3/README.md#cosmos3-nim). The
 Cosmos3 NIM serves the Reasoner through the same OpenAI-compatible
 chat-completions API as the vLLM path on port 8000, without the vLLM/CUDA
 setup. You can also try this same NIM interactively in your browser on the
@@ -254,7 +261,8 @@ setup. You can also try this same NIM interactively in your browser on the
 Launch it with `NIM_MODEL_TYPE=reasoner`:
 
 ```bash
-export NGC_API_KEY=<your_key>
+: "${NGC_API_KEY:?provide NGC_API_KEY through the environment before launching NIM}"
+export NGC_API_KEY
 export LOCAL_NIM_CACHE="${LOCAL_NIM_CACHE:-$HOME/.cache/nim}"
 mkdir -p "$LOCAL_NIM_CACHE"
 chmod -R 777 "$LOCAL_NIM_CACHE" 2>/dev/null || true
@@ -274,8 +282,8 @@ docker run -d --name cosmos3-reasoner \
 ```
 
 For Super, Edge, and unified-memory systems such as DGX Spark, refer to
-[Launch Reasoner](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/nim/deployment.md#launch-reasoner) and
-[Deploy Edge Models](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/nim/deployment.md#deploy-edge-models). Once the server
+[Launch Reasoner](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cookbooks/cosmos3/nim/deployment.md#launch-reasoner) and
+[Deploy Edge Models](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cookbooks/cosmos3/nim/deployment.md#deploy-edge-models). Once the server
 is up, query it with the OpenAI client and resolve the served model name
 dynamically. Run this client from the Reasoning skill directory, or set `SKILL_DIR` to its absolute path.
 
@@ -313,15 +321,15 @@ print(response.choices[0].message.content)
 Video inputs use the `video_url` content type and accept `media_io_kwargs`
 frame-sampling controls through `extra_body`
 (`{"media_io_kwargs": {"video": {"fps": 4.0}}}`). See the
-[Cosmos3 NIM reasoning guide](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/nim/reasoning.md) for the full request
+[Cosmos3 NIM reasoning guide](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cookbooks/cosmos3/nim/reasoning.md) for the full request
 reference, the Responses API, structured output, and a runnable task catalog
-under [`nim/examples/`](https://github.com/NVIDIA/cosmos-framework/tree/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/nim/examples).
+under [`nim/examples/`](https://github.com/NVIDIA/cosmos-framework/tree/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cookbooks/cosmos3/nim/examples).
 
 ## Run with Transformers
 
 ### Quickstart
 
-Set up the environment: [Transformers setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#transformers). This
+Set up the environment: [Transformers setup](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cookbooks/cosmos3/README.md#transformers). This
 installs a Transformers release with the Cosmos3 Nano/Super integration.
 
 Run **Cosmos3-Nano** Reasoner inference in process:
@@ -428,7 +436,7 @@ GPUs.
 ### Quickstart
 
 Set up the environment and start the server with the shared
-[TensorRT-LLM Reasoner setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#tensorrt-llm-reasoner). It covers the
+[TensorRT-LLM Reasoner setup](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cookbooks/cosmos3/README.md#tensorrt-llm-reasoner). It covers the
 prebuilt release container or a local source installation, Hugging Face
 authentication, and launch commands for **Cosmos3-Nano** or **Cosmos3-Edge**
 on one GPU, or **Cosmos3-Super** on four GPUs. Nano and Super use the pinned
@@ -491,7 +499,7 @@ physical plausibility, and situation understanding.
 ### Quickstart
 
 Set up the environment with the shared
-[TensorRT-Edge-LLM setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#tensorrt-edge-llm) (upstream install,
+[TensorRT-Edge-LLM setup](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cookbooks/cosmos3/README.md#tensorrt-edge-llm) (upstream install,
 `EDGELLM_ROOT`, ONNX/engine workspace). This path targets **Cosmos3-Edge** on
 Jetson Thor/Orin, DRIVE, DGX Spark, or an x86 developer build. It is separate
 from the datacenter [TensorRT-LLM](#run-with-tensorrt-llm) server.

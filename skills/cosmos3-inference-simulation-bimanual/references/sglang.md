@@ -12,7 +12,7 @@ The model predicts the visual result of supplied actions. It does not choose rob
 | SGLang             | The published [`lmsysorg/sglang:dev`](https://hub.docker.com/r/lmsysorg/sglang/tags) image, which carries the Cosmos Dreams pipeline from [sgl-project/sglang#39475](https://github.com/sgl-project/sglang/pull/39475); the tag moves, so pull it before starting the server |
 | Model and examples | The Hugging Face revisions selected by `COSMOS3_MODEL_REVISION` and `COSMOS3_EXAMPLE_REVISION`, by default the repository's current default revision                                                                                                                         |
 
-> **Skill note (not in the source):** this file is the cookbook notebook `run_bimanual_with_sglang.ipynb` (retired into this skill from `.agents/skills/cookbooks/cosmos3/simulation/bimanual/run_bimanual_with_sglang.ipynb`, cosmos-framework `main` 45fecab) migrated 1:1: every markdown cell and every code cell in the notebook's order, code cells fenced as `python`, outputs omitted (the committed notebook has none). Edits are limited to three kinds: link targets that pointed at files this migration moved were re-pointed; path anchors in code that the move invalidated were replaced, each marked in place with a `Skill note (not in the source)` comment; and location text that named the retired cookbook folder (default output folders, where to run from) now names this skill's folder, each marked by a skill note. The changes are recorded in `docs/cookbook_to_skill_migration.md`.
+> **Skill note** — This guide follows the cells of the original `run_bimanual_with_sglang.ipynb` notebook from Cosmos Framework commit `45fecab`. Links and local paths reflect the skill layout. The validation cell uses the same sidecar loader as request preparation.
 
 ## 1. Model and runtime contract
 
@@ -42,7 +42,7 @@ mkdir -p "$SGLANG_HF_CACHE"
 chmod 777 "$SGLANG_HF_CACHE"
 docker run --init --runtime nvidia --gpus all \
   -v $SGLANG_HF_CACHE:/root/.cache/huggingface \
-  -e HF_TOKEN=$HF_TOKEN \
+  -e HF_TOKEN \
   -p 30000:30000 \
   --ipc=host \
   lmsysorg/sglang:dev \
@@ -91,7 +91,6 @@ from pathlib import Path
 from fractions import Fraction
 from urllib.parse import unquote
 import json
-import math
 import os
 import shutil
 import subprocess
@@ -153,7 +152,7 @@ print(json.dumps(models_payload, indent=2))
 ```python
 from huggingface_hub import hf_hub_download
 
-from bimanual_helpers import domain_runs, prepare_bimanual_input, submit_bimanual
+from bimanual_helpers import domain_runs, load_action_sidecar, prepare_bimanual_input, submit_bimanual
 
 # Preparation is local CPU work. The server applies its checkpoint contract.
 ```
@@ -162,11 +161,16 @@ from bimanual_helpers import domain_runs, prepare_bimanual_input, submit_bimanua
 
 The manifest, by default `examples/inference/sim_bimanual_mixed_action_hf.jsonl`, comes from the model repository at `COSMOS3_EXAMPLE_REVISION`. Each row names its initial image and action sidecar by Hugging Face URL; the next cell selects the row whose sidecar is `COSMOS3_BIMANUAL_ACTION`, by default `agibot_mixed_028`, downloads both files into the Hugging Face cache, and keeps the row's frame count, FPS, seed, resolution, action width, and prompt format for the request. The action values are already normalized and validity-masked; the server pads the 59 input channels to the model's 64.
 
-To use your own recording, set these before starting the notebook; the published row still supplies the frame count, FPS, seed, and prompt format:
+To use your own recording, set the overrides below before starting the notebook.
+The published row supplies the frame count, FPS, seed and prompt format.
+When you set `ACTION_PATH`, the example's robot domain no longer applies.
+Include explicit `domain_names` in your sidecar or set `BIMANUAL_DOMAIN_NAME`
+to the correct default for a single-domain clip. Use per-row names for mixed inputs.
 
 | Variable          | Replaces                                                                                                                                                         |
 | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ACTION_PATH`     | The sidecar: a JSON object with `action_space: "normalized_unified_v1"`, a `900 × 59` `action` array, and `domain_names`, one per row or one for the whole clip. |
+| `ACTION_PATH`     | The sidecar: a JSON object with `action_space: "normalized_unified_v1"`, a `900 × 59` `action` array, and [`domain_names`](input-contract.md#inference-action-sidecar) as a string, a one-element list, or one name per row. |
+| `BIMANUAL_DOMAIN_NAME` | Default domain for a custom `ACTION_PATH` only, for example `abc_yam` for the YAM 023 recording. |
 | `VISION_PATH`     | The initial observation: an image, or a video whose first frame is used.                                                                                         |
 | `HUMANOID_PROMPT` | The task description, sent as plain text.                                                                                                                        |
 
@@ -184,9 +188,14 @@ def download_hosted_asset(url: str) -> Path:
 
 
 VISION_PATH = Path(os.environ.get("VISION_PATH") or download_hosted_asset(row["vision_path"])).expanduser().resolve()
-ACTION_PATH = Path(os.environ.get("ACTION_PATH") or download_hosted_asset(row["action_path"])).expanduser().resolve()
+action_override = os.environ.get("ACTION_PATH")
+ACTION_PATH = Path(action_override or download_hosted_asset(row["action_path"])).expanduser().resolve()
 PROMPT = os.environ.get("HUMANOID_PROMPT", row["prompt"])
-record = {key: row[key] for key in ("num_frames", "fps", "seed", "resolution", "raw_action_dim", "format_prompt_as_json") if key in row}
+fields = ("num_frames", "fps", "seed", "resolution", "raw_action_dim", "format_prompt_as_json")
+record = {key: row[key] for key in fields if key in row}
+default_domain = os.environ.get("BIMANUAL_DOMAIN_NAME") if action_override else row.get("domain_name")
+if default_domain:
+    record["domain_name"] = default_domain
 record.update(prompt=PROMPT, vision_path=str(VISION_PATH), action_path=str(ACTION_PATH))
 
 for path in (ACTION_PATH, VISION_PATH):
@@ -214,19 +223,14 @@ The sidecar has `action_space: "normalized_unified_v1"`, a `900×59` action arra
 Poses use the checkpoint's `backward_chunk_anchored_16f` convention and six rotation values (the first two matrix columns). Values are already globally asinh-normalized; unavailable channels are masked to zero after normalization. Do not normalize again: the request sends `action_normalization="none"`, the server pads 59 channels to 64, and camera rows may only carry values in columns `0:9`.
 
 ```python
+# The helper also accepts bare arrays for older clients. This recipe requires a schema-5 sidecar.
 sidecar = json.loads(ACTION_PATH.read_text(encoding="utf-8"))
-assert sidecar["action_space"] == "normalized_unified_v1", sidecar.get("action_space")
-actions = sidecar["action"]
-domain_names = sidecar["domain_names"]
-if isinstance(domain_names, str):
-    domain_names = [domain_names] * len(actions)
-assert isinstance(actions, list) and len(actions) == record["num_frames"] - 1, "expected num_frames - 1 action rows"
-assert len(domain_names) == len(actions), "one domain name is required per action row"
-for row_index, values in enumerate(actions):
-    assert isinstance(values, list) and len(values) == 59, f"row {row_index}: expected 59 values"
-    for value in values:
-        assert isinstance(value, (int, float)) and not isinstance(value, bool), f"row {row_index}: non-numeric value"
-        assert math.isfinite(value), f"row {row_index}: non-finite value"
+if not isinstance(sidecar, dict) or sidecar.get("action_space") != "normalized_unified_v1":
+    raise ValueError("Expected a normalized_unified_v1 action sidecar object")
+if sidecar.get("domain_names") is None and not record.get("domain_name"):
+    raise ValueError("Set domain_names in the sidecar or supply BIMANUAL_DOMAIN_NAME for a custom ACTION_PATH")
+actions, domain_names = load_action_sidecar(ACTION_PATH, default_domain=record.get("domain_name"))
+assert actions.shape == (record["num_frames"] - 1, 59), "expected num_frames - 1 rows of 59 values"
 print(f"Validated {len(actions)}×{len(actions[0])} finite actions from {ACTION_PATH}")
 print("Domain sequence:", [(name, end - start) for name, start, end in domain_runs(domain_names)])
 ```

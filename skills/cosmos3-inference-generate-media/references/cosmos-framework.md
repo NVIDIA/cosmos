@@ -9,7 +9,7 @@ Use [Variant 2](../SKILL.md) to build a full payload JSON. Run the [launcher](..
 For a separate § 5 GPU check before launch, this optional command prepares the environment and checks both Hub models. Use the same absolute checkout, venv and cache settings in each shell.
 
 ```bash
-LD_LIBRARY_PATH= bash "$SKILL_DIR/../run-framework.sh" setup "$COSMOS_FRAMEWORK_ROOT" Cosmos3-Edge Cosmos3-Nano
+bash "$SKILL_DIR/../run-framework.sh" setup "$COSMOS_FRAMEWORK_ROOT" Cosmos3-Edge Cosmos3-Nano
 ```
 
 To capture a log, set `set -o pipefail` and pipe the entire `image` command to `tee`. Piping a sourced preflight alone discards its private `HF_HUB_CACHE` before inference. For other recipes, including multi-GPU runs, use the notebook instructions below.
@@ -18,7 +18,7 @@ To capture a log, set `set -o pipefail` and pipe the entire `image` command to `
 
 ### Quickstart
 
-Set up the environment: [Cosmos Framework setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#cosmos-framework).
+Set up the environment: [Cosmos Framework setup](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cookbooks/cosmos3/README.md#cosmos-framework).
 Activate the framework venv created during setup (`$COSMOS3_REPO/.venv` at the
 cookbook root, `.agents/skills`), or call its `torchrun` by path. The notebook builds a full inference
 payload JSON (not the raw prompt asset alone); build one the same way, then run
@@ -85,7 +85,7 @@ four-GPU inference examples for `nvidia/Cosmos3-Super-Text2Image-4Step` and
 
 ### Distillation training recipe
 
-[`distill/README.md`](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/generator/audiovisual/distill/README.md) documents the short T2I and I2V DMD2
+[`distill/README.md`](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cookbooks/cosmos3/generator/audiovisual/distill/README.md) documents the short T2I and I2V DMD2
 training, resume, and student-only export workflow. The first supported topology
 is exactly 8 GB200 nodes with 4 GPUs per node. This is an integration smoke
 recipe, not a production reproduction recipe.
@@ -159,7 +159,7 @@ For one-GPU Edge or Nano text-to-image, skip §§ 3–4 and use the launcher abo
 
 Set `SKILL_DIR` as in [the skill](../SKILL.md). In the sandbox, use `COSMOS_FRAMEWORK_ROOT=/app/worktrees/repo`.
 Run this step and the install cell in one Bash shell. The [helper](../../framework-env.sh)
-checks the physical path depth and refuses to change an existing checkout at another revision.
+requires an absolute path and refuses to change an existing checkout at another revision.
 Keep any private `HF_HUB_CACHE` selected by the import preflight for inference.
 
 ```bash
@@ -189,7 +189,7 @@ if [ ! -x "$COSMOS3_UV_ENV/bin/python" ]; then
   echo "Check UV_PROJECT_ENVIRONMENT above; uv created the environment somewhere else or the install failed."
   exit 1
 fi
-LD_LIBRARY_PATH= source "$SKILL_DIR/../framework-env.sh" preflight Cosmos3-Edge Cosmos3-Nano
+source "$SKILL_DIR/../framework-env.sh" preflight Cosmos3-Edge Cosmos3-Nano
 ```
 
 Skill note (not in the notebook): `command -v uv` is not enough — the uv version must equal `tool.uv.required-version` of the checkout (`==0.11.29` in its `pyproject.toml`), which uv applies from any cwd under the checkout; any other uv aborts `uv sync` with exit 2 (`error: Required uv version ==0.11.29 does not match the running version …`). `uv self update 0.11.29` only works for a standalone-installer uv (it refuses for pip/apt/vendored uv: `Self-update is only available for uv binaries installed via the standalone installation scripts`). For a manual installation, install the pinned uv side-by-side (`curl -LsSf "https://astral.sh/uv/0.11.29/install.sh" | env UV_INSTALL_DIR="$HOME/.local/uv-0.11.29" INSTALLER_NO_MODIFY_PATH=1 sh`, then put that directory first on `PATH`), or leave the `uv` on PATH alone and run `GIT_LFS_SKIP_SMUDGE=1 uvx --from 'uv==0.11.29' uv sync --all-extras --group="$COSMOS3_UV_GROUP"` from the checkout.
@@ -264,7 +264,7 @@ Nano text-to-image generation using a structured JSON prompt.
 set -euo pipefail
 
 cd "$COSMOS3_REPO"
-CUDA_VISIBLE_DEVICES="$CUDA_VISIBLE_DEVICES" LD_LIBRARY_PATH= \
+CUDA_VISIBLE_DEVICES="$CUDA_VISIBLE_DEVICES" \
 "$COSMOS3_UV_ENV/bin/torchrun" \
   --nproc-per-node="$COSMOS3_NUM_GPUS" \
   --master-addr="$COSMOS3_MASTER_ADDR" \
@@ -294,7 +294,7 @@ uvx hf@latest download "$FP8_MODEL_ID" \
   --revision "$FP8_REVISION" \
   --local-dir "$FP8_CHECKPOINT"
 
-CUDA_VISIBLE_DEVICES="$CUDA_VISIBLE_DEVICES" LD_LIBRARY_PATH= \
+CUDA_VISIBLE_DEVICES="$CUDA_VISIBLE_DEVICES" \
 "$COSMOS3_UV_ENV/bin/torchrun" \
   --nproc-per-node="$COSMOS3_NUM_GPUS" \
   --master-addr="$COSMOS3_MASTER_ADDR" \
@@ -321,7 +321,7 @@ Run the published `nvidia/Cosmos3-Super-Text2Image-4Step` student on four GPUs. 
 set -euo pipefail
 
 cd "$COSMOS3_REPO"
-COSMOS_TRAINING=1 COSMOS_INTERNAL=0 CUDA_VISIBLE_DEVICES="$CUDA_VISIBLE_DEVICES" LD_LIBRARY_PATH= \
+COSMOS_TRAINING=1 COSMOS_INTERNAL=0 CUDA_VISIBLE_DEVICES="$CUDA_VISIBLE_DEVICES" \
 "$COSMOS3_UV_ENV/bin/torchrun" \
   --nproc-per-node="$COSMOS3_NUM_GPUS" \
   --master-addr="$COSMOS3_MASTER_ADDR" \
@@ -372,7 +372,7 @@ Run the published `nvidia/Cosmos3-Super-Image2Video-4Step` student on four GPUs 
 set -euo pipefail
 
 cd "$COSMOS3_REPO"
-COSMOS_TRAINING=1 COSMOS_INTERNAL=0 CUDA_VISIBLE_DEVICES="$CUDA_VISIBLE_DEVICES" LD_LIBRARY_PATH= \
+COSMOS_TRAINING=1 COSMOS_INTERNAL=0 CUDA_VISIBLE_DEVICES="$CUDA_VISIBLE_DEVICES" \
 "$COSMOS3_UV_ENV/bin/torchrun" \
   --nproc-per-node="$COSMOS3_NUM_GPUS" \
   --master-addr="$COSMOS3_MASTER_ADDR" \

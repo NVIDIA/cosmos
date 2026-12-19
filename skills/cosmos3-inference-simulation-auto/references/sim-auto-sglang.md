@@ -67,7 +67,7 @@ chmod 777 "$SGLANG_HF_CACHE"
 docker run --init --runtime nvidia --gpus all \
   -v $SGLANG_HF_CACHE:/root/.cache/huggingface \
   -v "${COSMOS_ROOT}:${COSMOS_ROOT}" \
-  -e HF_TOKEN=$HF_TOKEN \
+  -e HF_TOKEN \
   -p 30000:30000 \
   --ipc=host \
   lmsysorg/sglang:dev \
@@ -81,7 +81,7 @@ docker run --init --runtime nvidia --gpus all \
 | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `-v "${COSMOS_ROOT}:${COSMOS_ROOT}"`           | Mounts the cookbook root at its host path. The request names every WSM control and RGB condition by absolute path, and the trimmed controls and staged RGB conditions that step 4 writes under the output folder must be visible at the same path.                                                                                                                                                                                                                                                                            |
 | `-v $SGLANG_HF_CACHE:/root/.cache/huggingface` | Keeps the downloaded checkpoint across container restarts. The setup lines default the directory to `~/.cache/sglang-huggingface`, create it, and make it world-writable.                                                                                                                                                                                                                                                                                                                                                     |
-| `-e HF_TOKEN=$HF_TOKEN`                        | Read access to the gated checkpoint.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `-e HF_TOKEN`                                  | Read access to the gated checkpoint.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `--revision`                                   | Loads the checkpoint from `main`. The first start downloads it into the mounted cache.                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `docker pull`                                  | The `dev` tag moves with SGLang's main branch; pulling before each start picks up the current image. This notebook was validated against the image built from SGLang commit [`ab580b2e`](https://github.com/sgl-project/sglang/commit/ab580b2e060059c0f8387b598a9f648dcec13f93), published as the fixed tag `lmsysorg/sglang:nightly-dev-20261020-ab580b2e`; use that tag in place of `dev` to reproduce the validated run.                                                                                                   |
 | `--gpus all`                                   | Makes every GPU visible; select one with `--gpus '"device=0"'`. With N GPUs, add `--num-gpus N --ulysses-degree N --sp-degree N` to `sglang serve`: Ulysses sequence parallelism splits every chunk across the GPUs and speeds up generation. Sim-Auto supports no other sequence parallelism, so pass both degrees explicitly, and N must divide the checkpoint's 8 key/value heads (2, 4, or 8). `--tp-size` can be combined when the model does not fit on one GPU, as long as `tp_size × ulysses_degree` still divides 8. |
@@ -136,7 +136,7 @@ if str(AUTO_ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(AUTO_ROOT / "scripts"))
 
 from helpers.auto_helpers import prepare_controls, split_cameras, stage_conditions, validate_rgb_conditions
-from helpers.daytime_sample import SAMPLE_REPO, SAMPLE_REVISION, fetch_sample
+from helpers.daytime_sample import SAMPLE_REPO, SAMPLE_REVISION, fetch_sample_with_source, file_sha256
 from helpers.sim_auto_sglang_helpers import CAMERA_ORDER, MODEL_ID, load_request, prepare_request, require_inputs
 
 MODEL_REVISION = "main"
@@ -149,6 +149,7 @@ OUTPUT_DIR = Path(
     os.environ.get("COSMOS3_OUTPUT_DIR", SIMULATION_ROOT / "outputs" / "sglang" / "sim_auto")
 ).expanduser().resolve()
 AUTO_SAMPLE_ROOT = os.environ.get("AUTO_SAMPLE_ROOT")  # Unset: download the sample from Hugging Face
+verified_root = None  # Custom scenes can skip the sample download and set SAMPLE_ROOT directly.
 CAPTION_FOLDER = "captions_with_timestamp"  # Alternative: "captions"
 
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -407,8 +408,10 @@ Download the seven cameras' RGB recordings, WSM controls, and both caption style
 `CAPTION_FOLDER="captions_with_timestamp"` selects timestamped captions, which better match training and empirically improve inference. Set it to `"captions"` for the original dense paragraphs.
 
 ```python
-SAMPLE_ROOT = fetch_sample(AUTO_SAMPLE_ROOT)
+verified_root, verified_source = fetch_sample_with_source(AUTO_SAMPLE_ROOT, revision=SAMPLE_REVISION)
+SAMPLE_ROOT = verified_root
 print("Verified sample:", SAMPLE_ROOT)
+print("Source:", verified_source)
 print("Cameras:", ", ".join(CAMERA_ORDER))
 ```
 
@@ -436,13 +439,28 @@ The next cell checks the request and reports every missing file at once. It deco
 REQUEST_PATH = AUTO_ROOT / "assets" / "daytime_scene" / "sim_auto.json"
 CONTROL_DIR = None  # Or a directory with one <camera_key>.mp4 WSM control per camera
 
-manifest = load_request(REQUEST_PATH, SAMPLE_ROOT, caption_folder=CAPTION_FOLDER, control_dir=Path(CONTROL_DIR) if CONTROL_DIR else None)
+root = Path(SAMPLE_ROOT).expanduser().resolve()
+caption_files = []
+manifest = load_request(
+    REQUEST_PATH, root, caption_folder=CAPTION_FOLDER,
+    control_dir=Path(CONTROL_DIR) if CONTROL_DIR else None, caption_files=caption_files,
+)
 require_inputs(manifest)
 views = manifest["multiview"]["views"]
-validate_rgb_conditions(views, SAMPLE_ROOT)
+validate_rgb_conditions(views, root)
+
+
+def video_paths(views):
+    return [view[key] for view in views for key in ("control_path", "vision_path")]
+
+
+# A custom scene can replace SAMPLE_ROOT after the sample download.
+sample_source = verified_source if root == verified_root else {"sample_source": "local", "sample_root": str(root)}
+source_files = [REQUEST_PATH, *caption_files, *video_paths(views)]
+source_sha256 = {str(path): file_sha256(Path(path)) for path in source_files}
 
 sample_dir = OUTPUT_DIR / "rgb"
-controls = prepare_controls(views, SAMPLE_ROOT, sample_dir / "prepared_controls", manifest["num_frames"], manifest["fps"], materialize=True)
+controls = prepare_controls(views, root, sample_dir / "prepared_controls", manifest["num_frames"], manifest["fps"], materialize=True)
 conditions = stage_conditions(views, sample_dir / "staged_conditions")
 prepared = copy.deepcopy(manifest)
 for view, control, condition in zip(prepared["multiview"]["views"], controls, conditions, strict=True):
@@ -519,6 +537,13 @@ Generate the rollout. The first job takes longer than later ones, and the cell p
 ```python
 video = None
 form, _ = prepare_request(prepared, MODEL_ID)
+inputs = video_paths(json.loads(form["extra_params"])["multiview"]["views"])
+run_inputs = {
+    **sample_source,
+    "source_sha256": source_sha256,
+    "inputs": inputs,
+    "input_sha256": {path: file_sha256(Path(path)) for path in inputs},
+}
 with httpx.Client(base_url=SGLANG_BASE_URL, headers=HEADERS, timeout=HTTP_TIMEOUT) as client:
     started = time.monotonic()
     job = submit_video_job(client, form, sample_dir, timeout=GENERATION_TIMEOUT)
@@ -542,7 +567,9 @@ outputs/sglang/sim_auto/rgb/
   sample_outputs.json             # Status, timing, job, inputs, cameras, and the decoded video properties
 ```
 
-A rejected submission or a failed job leaves `response_error.txt` with the server's response instead of the MP4. A video that decodes at the right size does not establish control adherence, cross-camera consistency, or visual quality; inspect the frames and playback below, and see the [shared Simulation checklist](../../cosmos3-inference-simulation/references/simulation-readme.md#validate-a-rollout).
+The summary records `sample_source` and the `sample_root` for local inputs. For Hugging Face samples it records `sample_repo`, the requested `sample_revision` and the exact `sample_commit` from the downloaded snapshot. `source_sha256` covers the request template, selected captions, RGB recordings and WSM controls, including any `CONTROL_DIR` override. `input_sha256` covers the prepared files named in `inputs` at submission time.
+
+A rejected submission or a failed job leaves `response_error.txt` with the server's response instead of the MP4. A video that decodes at the right size does not establish control adherence, cross-camera consistency, or visual quality. Inspect the frames and playback below, and see the [shared Simulation checklist](../../cosmos3-inference-simulation/references/simulation-readme.md#validate-a-rollout).
 
 ```python
 if video is None:
@@ -555,13 +582,10 @@ write_sample_outputs(sample_dir, [{
     "status": "success",
     "job_id": job["id"],
     "model_revision": MODEL_REVISION,
-    "sample_revision": SAMPLE_REVISION,
+    **run_inputs,
     "video": video,
     "request": sample_dir / "request.json",
     "job": sample_dir / "job.json",
-    "inputs": [
-        view[key] for view in json.loads(form["extra_params"])["multiview"]["views"] for key in ("control_path", "vision_path")
-    ],
     "elapsed_seconds": elapsed_seconds,
     "frames_per_camera": num_frames,
     "cameras": cameras,

@@ -18,7 +18,7 @@ Keep `COSMOS3_TRTLLM_BASE_URL` from the launcher or restore it from the run’s
 `url` file. Use the block’s `stop` command after the request, including on failure.
 The following native launch is for Nano.
 
-Follow the shared [TensorRT-LLM setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#tensorrt-llm-generator), then run this
+Follow the shared [TensorRT-LLM setup](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cookbooks/cosmos3/README.md#tensorrt-llm-generator), then run this
 from the TensorRT-LLM checkout. This notebook is a client; keep the server in a separate terminal.
 
 ```bash

@@ -268,8 +268,12 @@ def validate_sglang_lidar(path: Path, sweeps: int, *, fps: float = 10.0) -> dict
             ):
                 raise ValueError(f"Invalid SGLang LiDAR values in sweep {index}.")
             valid = validity == 1
-            if (ranges[valid] <= 0).any() or (ranges[~valid] != 0).any() or (intensity[~valid] != 0).any():
+            valid_ranges = ranges[valid]
+            if (valid_ranges <= 0).any() or (ranges[~valid] != 0).any() or (intensity[~valid] != 0).any():
                 raise ValueError(f"Invalid masked SGLang LiDAR values in sweep {index}.")
+            # Compare as Python floats so NumPy cannot round the metadata bounds to FP32.
+            if valid_ranges.size and (float(valid_ranges.min()) < min_range or float(valid_ranges.max()) > max_range):
+                raise ValueError(f"SGLang LiDAR range outside [{min_range}, {max_range}] m in sweep {index}.")
     return {"shape": shape, "dtypes": dtypes, "metadata": metadata}
 
 

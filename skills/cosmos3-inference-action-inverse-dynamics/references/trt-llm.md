@@ -17,7 +17,7 @@ Keep `COSMOS3_TRTLLM_BASE_URL` from the launcher or restore it from the run’s
 `url` file. Use the block’s `stop` command after the request, including on failure.
 The following native launch is for Nano.
 
-Follow the shared [TensorRT-LLM setup](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md#tensorrt-llm-generator), then run this
+Follow the shared [TensorRT-LLM setup](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cookbooks/cosmos3/README.md#tensorrt-llm-generator), then run this
 from the TensorRT-LLM checkout. This notebook is a client; keep the server in a separate terminal.
 
 ```bash
@@ -236,7 +236,7 @@ test -s "$artifacts/result_summary.md" && cat "$artifacts/result_summary.md"
 
 ### 1. "Follow the shared TensorRT-LLM setup": the setup guide's source build, quoted
 
-The setup guide ([cookbooks/cosmos3/README.md](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cookbooks/cosmos3/README.md), "TensorRT-LLM Generator" — in the framework checkout:
+The setup guide ([cookbooks/cosmos3/README.md](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cookbooks/cosmos3/README.md), "TensorRT-LLM Generator" — in the framework checkout:
 `.agents/skills/cookbooks/cosmos3/README.md`): "Install TensorRT-LLM following its upstream documentation. To build
 TensorRT-LLM from source, follow NVIDIA's Build from Source guide. This is the right path when you need a checkout that
 contains a recent Cosmos3 VisualGen change before it is available in your installed package or release image."
@@ -256,14 +256,15 @@ git lfs pull
 #   `undefined symbol: ncclGetPeerDeviceLeInfo` (its torch links a newer NCCL than requirements.txt's `nvidia-nccl-cu13` pin;
 #   seen with devel:1.4.0rc3 on this checkout) — verified remedy: comment out that pin in requirements.txt before build_wheel.py;
 #   `-a 90-real` builds H100 only (~33 min on 256 cores; the clone with LFS took ~17 min — longer than a 10-minute tool cap, so background it).
-docker pull nvcr.io/nvidia/tensorrt-llm/devel:<tag>
+: "${TRTLLM_DEVEL_TAG:?set the devel tag matching your TensorRT-LLM checkout}"
+docker pull "nvcr.io/nvidia/tensorrt-llm/devel:$TRTLLM_DEVEL_TAG"
 docker run --rm -it \
   --ipc=host \
   --ulimit memlock=-1 --ulimit stack=67108864 \
   --gpus=all \
   --volume "$PWD":"$PWD" \
   --workdir "$PWD" \
-  nvcr.io/nvidia/tensorrt-llm/devel:<tag>
+  "nvcr.io/nvidia/tensorrt-llm/devel:$TRTLLM_DEVEL_TAG"
 
 # Inside the container:
 apt-get update && apt-get -y install ffmpeg

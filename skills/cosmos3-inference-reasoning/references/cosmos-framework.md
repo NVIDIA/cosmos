@@ -11,9 +11,9 @@ python -m cosmos_framework.scripts.inference
 
 It is intentionally written as a first-run cookbook: clone or locate the framework source, install dependencies from scratch, create working Reasoner input JSON files, run Nano text/image examples, try several image-based capability prompts, and run the same text/image prompts on the Edge and Super models.
 
-Tested path from the audit:
+Framework environment for this walkthrough
 
-- Framework checkout: `packages/cosmos3`
+- Framework checkout: `$COSMOS_FRAMEWORK_ROOT` (a separate, pinned checkout)
 - Install command: `uv sync --all-extras --group=cu130-train`
 - Backend: Cosmos Framework / `cosmos_framework.scripts.inference`
 - Models: `Cosmos3-Nano` (default), `Cosmos3-Edge`, and `Cosmos3-Super`. All run the same Reasoner entrypoint; only `--checkpoint-path` differs. `Cosmos3-Super` needs a large-memory GPU (or multiple GPUs).
@@ -32,21 +32,15 @@ Before running the notebook:
 uvx hf@latest auth login
 ```
 
-or set:
-
-```bash
-export HF_TOKEN=<your_token>
-```
+Alternatively, supply `HF_TOKEN` through your environment before starting the notebook.
 
 4. Use a disk/cache location with enough free space. Nano downloads can use tens of GiB in the Hugging Face cache.
 
 ## 2. Configure Paths
 
-The defaults are intentionally relative to this `cosmos` checkout:
-
-```text
-<cosmos>/packages/cosmos3
-```
+Set `SKILL_DIR` and `COSMOS_FRAMEWORK_ROOT` as in [the skill](../SKILL.md).
+The notebook writes under `$COSMOS3_REPO/outputs/cookbooks/cosmos3/reasoner/nano`
+by default. Set `COSMOS3_OUTPUT_ROOT` to choose a different output directory.
 
 You can override the important knobs before running the next cell:
 
@@ -58,7 +52,7 @@ export HF_HOME=/path/to/large/huggingface/cache
 export CUDA_VISIBLE_DEVICES=0
 ```
 
-For SSH access, set `COSMOS3_GIT_URL=https://github.com/NVIDIA/cosmos-framework.git`.
+For SSH access, set `COSMOS3_GIT_URL=git@github.com:NVIDIA/cosmos-framework.git`.
 
 > The path cell uses the installed skill directory for the bundled sample media.
 
@@ -118,7 +112,7 @@ This cell clones Framework at the configured checkout path if it is missing. The
 
 Set `SKILL_DIR` as in [the skill](../SKILL.md). In the sandbox, use `COSMOS_FRAMEWORK_ROOT=/app/worktrees/repo`.
 Run this step and the install cell in one Bash shell. The [helper](../../framework-env.sh)
-checks the physical path depth and refuses to change an existing checkout at another revision.
+requires an absolute path and refuses to change an existing checkout at another revision.
 Keep any private `HF_HUB_CACHE` selected by the import preflight for inference.
 
 ```bash
@@ -184,8 +178,8 @@ PY
 The current shipped Reasoner examples fail without `enable_sound=false`. This cell writes patched Nano smoke-test inputs and image-based capability inputs under:
 
 ```text
-packages/cosmos3/outputs/cookbooks/cosmos3/reasoner/nano/inputs/
-packages/cosmos3/outputs/cookbooks/cosmos3/reasoner/nano/inputs/capabilities/
+$COSMOS3_OUTPUT_ROOT/inputs/
+$COSMOS3_OUTPUT_ROOT/inputs/capabilities/
 ```
 
 These are local cookbook inputs; they do not modify the shipped framework examples. Cosmos Framework Reasoner currently treats `vision_path` as a PIL image input, so video Reasoner examples should be run with [`run_with_vllm.ipynb`](./vllm.md).
@@ -493,7 +487,7 @@ This runs `Cosmos3-Nano` on a text-only Reasoner prompt.
 Expected output file:
 
 ```text
-packages/cosmos3/outputs/cookbooks/cosmos3/reasoner/nano/cosmos_framework_nano_text/nano_text/reasoner_text.txt
+$COSMOS3_OUTPUT_ROOT/cosmos_framework_nano_text/nano_text/reasoner_text.txt
 ```
 
 ```bash
@@ -534,7 +528,7 @@ Set `FP8_NUM_GPUS=1` to run without FSDP. To shard the model with FSDP, expose m
 Expected output file:
 
 ```text
-packages/cosmos3/outputs/cookbooks/cosmos3/reasoner/nano/cosmos_framework_nano_fp8_text/nano_text/reasoner_text.txt
+$COSMOS3_OUTPUT_ROOT/cosmos_framework_nano_fp8_text/nano_text/reasoner_text.txt
 ```
 
 ```bash
@@ -589,7 +583,7 @@ This runs `Cosmos3-Nano` on an image-conditioned Reasoner prompt. The result cel
 Expected output file:
 
 ```text
-packages/cosmos3/outputs/cookbooks/cosmos3/reasoner/nano/cosmos_framework_nano_image/nano_image/reasoner_text.txt
+$COSMOS3_OUTPUT_ROOT/cosmos_framework_nano_image/nano_image/reasoner_text.txt
 ```
 
 ```bash
@@ -634,7 +628,7 @@ Detailed image captioning example using the same robot image as the smoke test.
 Expected output file:
 
 ```text
-packages/cosmos3/outputs/cookbooks/cosmos3/reasoner/nano/cosmos_framework_image_caption_detail/image_caption_detail/reasoner_text.txt
+$COSMOS3_OUTPUT_ROOT/cosmos_framework_image_caption_detail/image_caption_detail/reasoner_text.txt
 ```
 
 ```bash
@@ -669,7 +663,7 @@ Embodied planning example for moving the flower into the red bottle.
 Expected output file:
 
 ```text
-packages/cosmos3/outputs/cookbooks/cosmos3/reasoner/nano/cosmos_framework_robot_planning/robot_planning/reasoner_text.txt
+$COSMOS3_OUTPUT_ROOT/cosmos_framework_robot_planning/robot_planning/reasoner_text.txt
 ```
 
 ```bash
@@ -704,7 +698,7 @@ Grounding example that asks the model to locate the load as a bounding box and r
 Expected output file:
 
 ```text
-packages/cosmos3/outputs/cookbooks/cosmos3/reasoner/nano/cosmos_framework_ground_load_bbox/ground_load_bbox/reasoner_text.txt
+$COSMOS3_OUTPUT_ROOT/cosmos_framework_ground_load_bbox/ground_load_bbox/reasoner_text.txt
 ```
 
 ```bash
@@ -740,7 +734,7 @@ Marked-subject description example that asks for a JSON list of subject IDs, cat
 Expected output file:
 
 ```text
-packages/cosmos3/outputs/cookbooks/cosmos3/reasoner/nano/cosmos_framework_describe_marked_subjects/describe_marked_subjects/reasoner_text.txt
+$COSMOS3_OUTPUT_ROOT/cosmos_framework_describe_marked_subjects/describe_marked_subjects/reasoner_text.txt
 ```
 
 ```bash
@@ -775,7 +769,7 @@ Action trajectory example that asks for 2D gripper coordinates for moving the pi
 Expected output file:
 
 ```text
-packages/cosmos3/outputs/cookbooks/cosmos3/reasoner/nano/cosmos_framework_trajectory_bowl/trajectory_bowl/reasoner_text.txt
+$COSMOS3_OUTPUT_ROOT/cosmos_framework_trajectory_bowl/trajectory_bowl/reasoner_text.txt
 ```
 
 ```bash
@@ -811,7 +805,7 @@ Second trajectory example using the robot planning image and the flower-to-red-b
 Expected output file:
 
 ```text
-packages/cosmos3/outputs/cookbooks/cosmos3/reasoner/nano/cosmos_framework_trajectory_flower/trajectory_flower/reasoner_text.txt
+$COSMOS3_OUTPUT_ROOT/cosmos_framework_trajectory_flower/trajectory_flower/reasoner_text.txt
 ```
 
 ```bash
@@ -847,7 +841,7 @@ draw_trajectory_if_present(sample, output_text)
 Expected output file:
 
 ```text
-packages/cosmos3/outputs/cookbooks/cosmos3/reasoner/nano/cosmos_framework_edge_text/nano_text/reasoner_text.txt
+$COSMOS3_OUTPUT_ROOT/cosmos_framework_edge_text/nano_text/reasoner_text.txt
 ```
 
 ```bash
@@ -886,7 +880,7 @@ This runs `Cosmos3-Edge` on the same image-conditioned Reasoner prompt used for 
 Expected output file:
 
 ```text
-packages/cosmos3/outputs/cookbooks/cosmos3/reasoner/nano/cosmos_framework_edge_image/nano_image/reasoner_text.txt
+$COSMOS3_OUTPUT_ROOT/cosmos_framework_edge_image/nano_image/reasoner_text.txt
 ```
 
 ```bash
@@ -929,7 +923,7 @@ if benchmark_path.exists():
 Expected output file:
 
 ```text
-packages/cosmos3/outputs/cookbooks/cosmos3/reasoner/nano/cosmos_framework_super_text/nano_text/reasoner_text.txt
+$COSMOS3_OUTPUT_ROOT/cosmos_framework_super_text/nano_text/reasoner_text.txt
 ```
 
 ```bash
@@ -968,7 +962,7 @@ This runs `Cosmos3-Super` on the same image-conditioned Reasoner prompt used for
 Expected output file:
 
 ```text
-packages/cosmos3/outputs/cookbooks/cosmos3/reasoner/nano/cosmos_framework_super_image/nano_image/reasoner_text.txt
+$COSMOS3_OUTPUT_ROOT/cosmos_framework_super_image/nano_image/reasoner_text.txt
 ```
 
 ```bash

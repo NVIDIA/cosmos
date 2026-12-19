@@ -21,7 +21,7 @@ export COSMOS_DEVICE=cuda WANDB_MODE=disabled
 export OMP_NUM_THREADS=1 TOKENIZERS_PARALLELISM=false
 ```
 
-The [helper](../../framework-env.sh) uses the validated Framework revision and checks the physical path. Use `/app/worktrees/repo` in the sandbox. For CUDA 12.8, use `cu128-train` consistently.
+The [helper](../../framework-env.sh) uses the validated Framework revision and requires an absolute path. Use `/app/worktrees/repo` in the sandbox. For CUDA 12.8, use `cu128-train` consistently.
 Both training groups include matched NPP packages. Complete the
 [native-library and CUDA-toolkit setup](environment.md) on each host.
 After the native libraries are available, run the import check in this shell before continuing.
@@ -30,10 +30,10 @@ After the native libraries are available, run the import check in this shell bef
 source "$SKILL_DIR/../framework-env.sh" preflight || exit 1
 ```
 
-Use the [multi-node launcher](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-transfer/references/multinode-training.md) for two four-GPU
+Use the [multi-node launcher](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-post-train-simulation-transfer/references/multinode-training.md) for two four-GPU
 hosts.
 
-[Nano conversion](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-transfer/references/nano-conversion.md)
+[Nano conversion](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-post-train-simulation-transfer/references/nano-conversion.md)
 uses this checkout and environment, checks the converter's source hash and
 records the actual Framework revision. No separate converter checkout is needed.
 
@@ -51,23 +51,23 @@ and support logs.
 ## Continue with the example workflow
 
 Download the [Hugging Face examples](hf-sample.md). Use **example2** for
-captioning, [bundle preparation](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-transfer/references/local-dataset.md), training and
+captioning, [bundle preparation](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-post-train-simulation-transfer/references/local-dataset.md), training and
 inference. The **example1** walkthrough covers long-rollout inference. Saved
 captions need no caption-service credentials; follow [captioning](caption-guide.md)
 to generate new captions.
 
 The example download contains media and captions. The
-[bundle preparation guide](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-transfer/references/local-dataset.md) downloads the text
+[bundle preparation guide](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-post-train-simulation-transfer/references/local-dataset.md) downloads the text
 tokenizer from Hugging Face.
-[Nano conversion](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-transfer/references/nano-conversion.md)
+[Nano conversion](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-post-train-simulation-transfer/references/nano-conversion.md)
 downloads the model and video VAE for training. Continue with
-[post-training](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-transfer/SKILL.md) or
+[post-training](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-post-train-simulation-transfer/SKILL.md) or
 [inference](../SKILL.md).
 
 ## References
 
 - [Environment and native-library requirements](environment.md)
-- [Two-node training launcher](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-transfer/references/multinode-training.md)
-- [Nano checkpoint conversion](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-transfer/references/nano-conversion.md)
+- [Two-node training launcher](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-post-train-simulation-transfer/references/multinode-training.md)
+- [Nano checkpoint conversion](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-post-train-simulation-transfer/references/nano-conversion.md)
 - [Hugging Face examples](hf-sample.md)
-- [Local training bundle preparation](https://github.com/NVIDIA/cosmos-framework/blob/2af37d506d47d9d8b6652ef174afffeda5cf316a/.agents/skills/cosmos3-post-train-simulation-transfer/references/local-dataset.md)
+- [Local training bundle preparation](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-post-train-simulation-transfer/references/local-dataset.md)
