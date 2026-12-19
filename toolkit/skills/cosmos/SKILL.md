@@ -16,12 +16,20 @@ Keep arguments in argv arrays; serialize user content into one `--json` argument
 
 1. Run `cosmos --describe` and `cosmos <tool> --help`. Discover only the tools needed
    for the user's task; inspect `cosmos plugin schema --tool <tool>` when needed.
+   Use `cosmos <tool> guide` for a compact index of optional guidance, prompt
+   templates and assets; select content with `--id ID`, narrow with `--action ACTION`,
+   or export a selected bundle with `--output-dir NEW_DIRECTORY`. An empty index
+   means the tool has no extra resources; help and schemas remain authoritative.
+   For generation, use `guide --action ACTION --deployment` to match optional
+   model/backend profiles against saved bindings, then retrieve a returned ID.
+   Matching is offline; profiles are recommendations, not applied defaults.
    Missing capabilities require a plugin; a recipe is not automatically a CLI tool.
 2. Run `cosmos <tool> --check`. Read its blockers and next actions. It also reports
    each configured function's endpoint, model, backend and server, and the model's
-   limits and capabilities. Run `cosmos <tool> --probe` only when the user has
-   authorized a small inference call.
-   A successful configuration check alone does not prove inference works.
+   reported limits and capabilities, not validation of generation inputs.
+   Use `cosmos <tool> probe` for a tool that supports probes when the user has
+   authorized a small inference call. If it reports `probe_unavailable`, the tool
+   has no probe. A successful configuration check alone does not prove inference works.
 3. For local model deployment, follow the selected recipe in
    https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cookbooks/cosmos3/README.md
    and read that repository's AGENTS.md and relevant setup/inference skill first.
@@ -39,8 +47,11 @@ Keep arguments in argv arrays; serialize user content into one `--json` argument
    Credentials use `--api-key-env <VARIABLE>`, never literal values in arguments.
    Setup's endpoint metadata check does not send inference. The endpoint profile is
    connection metadata; install a model plugin and use its actual settings schema
-   to bind that profile or set its URL/model. Never claim inference before a probe.
-5. Run the first task with the selected plugin. Use `--async` for video generation
+   to bind that profile or set its URL/model. Confirm inference with a successful
+   probe or an authorized task that runs inference.
+5. Run single-operation tools directly, for example `cosmos vlm --prompt ...`.
+   Select a named action for tools such as `cosmos generate text2image`.
+   Use the selected command's `--help` for its inputs. Use `--async` for video generation
    and other long calls, and a stable `--idempotency-key` for each intended call.
    Save `job.job_id` from the JSON response and reattach using `cosmos jobs wait ID`
    or `cosmos jobs get ID`. `result` retains PR #409's ordinary tool output for sync

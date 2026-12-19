@@ -14,6 +14,34 @@ The core includes single-turn VLM chat for the CLI and for registered tools.
 It includes durable SQLite jobs, retained call traces and CLI harness onboarding.
 See [agent integration](docs/agent-integration.md) for setup, recovery and NeMo Relay.
 
+## Command syntax
+
+Registered tools use `cosmos <tool> [command] [flags] [arguments]`.
+Use `cosmos <tool> --help` to list commands, then
+`cosmos <tool> <command> --help` to inspect a named command. A tool with a default
+execution action accepts its name or lets you omit it. An unnamed action is available
+directly and through the `execute` alias when that name is free. Set
+`Tool.default_command` to customize the alias or select one of the tool's named actions.
+
+```bash
+cosmos vlm guide
+cosmos vlm --help
+cosmos vlm --prompt "Describe a Newton's cradle."
+cosmos vlm execute --prompt "Describe a Newton's cradle."
+cosmos vlm --check
+cosmos generate --check
+cosmos generate image2video --help
+```
+
+The short forms `cosmos vlm --prompt ...` and `cosmos guide --topic ...` invoke
+the default command. The framework reserves the `guide` and `probe` subcommands.
+Use `--check` for tool readiness. Action-specific `--check` and `--probe` accept
+setting overrides, for example `cosmos vlm execute --check --endpoint URL`.
+Help, discovery, and checks do not submit inference. A probe may send a minimal
+request when the tool implements one. A tool without a probe reports
+`probe_unavailable` after its readiness check passes.
+Framework commands (`configure`, `jobs`, `setup`) are listed separately from tools.
+
 ## Start from this monorepo
 
 From the repository root:
@@ -211,15 +239,18 @@ cosmos plugin schema --tool guide
 cosmos guide --json '{"topic":"harness"}'
 ```
 
-Invoke each tool directly. For a multi-action tool, include the action name:
+Use a tool directly or select a named action:
 
 ```bash
 cosmos guide --json '{"topic":"harness"}'
 cosmos plugin list --json '{}'
 ```
 
-For a tool with one command, omit the action from the CLI. In JSON schema
-descriptions, its action key is the empty string. Input fields become CLI options;
+JSON schema descriptions use an empty action key for unnamed actions and use the
+action name for named commands. An alias for an unnamed action shares its schema,
+saved job type, and idempotency keys.
+Multi-action tools such as `generate` and `plugin` have no default execution
+action and require an explicit command. Input fields become CLI options;
 objects, arrays and numbers can be passed as JSON option values. `--json` replaces
 input flags. Field names
 in JSON and schema descriptions are Python model field names, not aliases.
@@ -260,6 +291,122 @@ configuration/contract/conflict/invalid catalog, 4 unreachable service or execut
 plugin/action, 6 backend error, 7 capacity, 9 execution timeout, and 130 cancellation. `jobs wait --timeout`
 exits 4 without cancelling work. An uncertain backend outcome is recorded as `unknown`. Errors include a stable
 string `code` for finer distinctions.
+
+## Progressive tool discovery
+
+Use `cosmos <tool> guide` to list resource metadata. The framework provides this
+subcommand separately from the tool's execution actions. Listing, reading, and
+exporting guidance work without execution configuration or an external plugin import.
+Use `--id` to select one resource. Its related resources appear as summaries unless
+you select them individually or export the bundle. Guidance creates no jobs and sends
+no inference requests.
+
+```bash
+cosmos generate guide
+cosmos generate guide --action image2video
+cosmos generate guide --action image2video --deployment
+cosmos generate guide --id prompt-authoring
+cosmos generate guide --id profile.vllm-omni.edge.image2video
+cosmos generate guide --action predict --deployment
+cosmos generate guide --id profile.vllm-omni.edge.text2video
+cosmos generate guide --id image2video.car-driving --output-dir ./driving-example
+cosmos vlm guide                       # succeeds with available: false and resources: []
+```
+
+Generate bundles optional scene/video templates, worked prompts, negative prompts
+and paired reference images from the comprehensive generate-media skill. Files are
+packaged in the wheel. Use `--id ID --output-dir NEW_DIRECTORY` to export the selected
+resource and all files linked through `related`, including binary media. The response
+lists `{id, path}` objects in `result.resource.files`. Export checks filename collisions
+and validates files declared as JSON or text before creating the directory. Invalid
+content or collisions return `plugin_contract` with the affected resource IDs. Export
+preserves the original bytes of valid packaged files.
+
+Prompt JSON is scene content, not a CLI request: serialize it into the `prompt`
+string inside the action's input object. Discover `prompt-authoring` for the pattern.
+Examples are not mandatory schemas or sampling presets. The compact
+[`cosmos3-interface-generate-media`](../skills/cosmos3-interface-generate-media/SKILL.md)
+skill demonstrates the progressive workflow; full deployment recipes remain separate.
+
+### Model/backend profiles
+
+The compact `model_backend.profiles` index lists recipe IDs and their applicability
+to actions, models, engines, and adapters. Retrieve recommended inputs with `--id`.
+`--deployment` reads saved configuration and identity environment overrides to report
+matching profiles. It resolves no credentials, sends no requests, and never applies
+profile settings to inference. An `openai.video.sync` binding alone does not identify
+the serving engine.
+
+When the endpoint includes a query string, matching leaves the engine and version
+unknown because the saved server record cannot identify that route. The response omits
+the query. For vLLM-Omni, a saved `/version` value may describe vLLM core, so it can
+appear in the report without satisfying an Omni version constraint. Generate with the
+NIM adapter uses the sole saved server model when available and ignores configured
+model overrides. If there is no sole saved model, the model remains unknown.
+
+`model_backend.deployments[].profile_match.status` is `matched` for one exact match,
+`ambiguous` for multiple exact matches, and `partial` when a candidate lacks required
+facts or a configured identity is invalid. `none` means no profile qualifies. Known
+mismatches exclude profiles. Model aliases use explicit IDs. Saved server metadata can be stale.
+Use `--check` for readiness. It leaves generation input validation to the action.
+Retrieve `deployment-profiles` for exact packaged coverage, omissions and provenance.
+Edge T2V has its own pinned upstream example profile, separate from I2V. Its
+49-frame demo conflicts with the FP8 card's 50-150-frame guidance; that caveat
+is visible in the index. The example is not locally validated or auto-applied.
+
+Profiles declare `kind = "profile"` and `applicability` metadata. Its `models`,
+`engines`, and `backends` fields list explicit identifiers. The optional `versions`
+field is a PEP 440 engine-version constraint. Resource `actions` restrict applicability.
+The selected profile's JSON content remains tool-owned; distinguish recommended
+inputs, documented limits, and observed runtime capabilities. No adapter or model
+is guessed from a route shape or arbitrary checkpoint path.
+
+External plugins declare guidance in `cosmos-plugin.toml`, under
+`[guidance.<tool>.resources.<id>]` for a tool registered in `[tools]`.
+
+```toml
+[tools]
+my-tool = "my_plugin:MyTool"
+
+[guidance.my-tool]
+actions = ["read"]
+identity_fields = ["endpoint", "model", "backend"]
+
+[guidance.my-tool.resources.prompt-guide]
+summary = "How to describe the task"
+content = "Describe the subject, desired change and constraints."
+
+[guidance.my-tool.resources.sample]
+summary = "A packaged prompt example"
+kind = "example"
+actions = ["read"]
+path = "assets/sample.json"
+media_type = "application/json"
+related = ["prompt-guide"]
+```
+
+The optional tool-level `actions` list declares valid `--action` names. A resource's
+`actions` list limits where that resource appears. Omit it for guidance that applies
+to the whole tool. Resource IDs use lowercase letters, digits, dots, underscores and
+hyphens. In TOML, quote IDs containing dots. Include the manifest and its referenced
+files in the wheel. Resource `path` values are relative to the manifest directory.
+
+For external `--deployment` matching, `identity_fields` opts into reading string values
+for `endpoint`, `model`, and `backend` from saved bindings and their environment
+overrides. For a configured endpoint, saved server metadata can supply the engine
+and version. For a NIM binding with no model value, a sole saved server model can
+supply the model. Other missing values remain unknown.
+
+If an external plugin currently sets `Tool.resources` in Python, move those declarations
+into the manifest. A plugin without guidance metadata returns an empty index. Guidance
+remains available for an installed plugin even if its execution is disabled or its
+Python code fails to import.
+
+The toolkit rejects a plugin that declares `guide` or `probe` as an execution action
+with `plugin_contract`. To migrate, change an action key such as `probe` to `inspect`,
+then update its CLI callers, per-action settings, and manifest `actions` lists. The
+framework uses `probe` for its optional readiness probe and `--check` for configuration
+readiness. A plugin can declare its own execution action named `check`.
 
 ## Single-turn model chat
 
@@ -506,6 +653,9 @@ For subcommands, define `actions = {"name": Action(Input, Output, async_handler,
 `(ctx, inputs, settings)` arguments. `ctx.runtime` provides the runtime. The
 manager in [`management.py`](src/cosmos_toolkit/management.py) is a working example
 of a multi-action tool. Tool `api_version` currently defaults to 1.
+
+Use `actions = {"": Action(Input, Output, run, resume=resume)}` to give a tool
+that runs directly a resume handler. Call it as `cosmos <tool> [options]`.
 
 For entry-point-only packages without a manifest:
 

@@ -88,10 +88,10 @@ async def check(
     overrides: dict[str, Any] | None = None,
     action: str | None = None,
 ) -> dict[str, Any]:
-    """Check one binding: the action's, or the tool's for every action.
+    """Check an action binding, including the unnamed action under the empty key.
 
-    When the config file gives actions settings of their own, the tool's check covers each
-    configured action instead and reports it under functions.
+    With no action selected, check the tool. When actions have settings of their own,
+    check each configured action and report it under functions.
     """
     result: dict[str, Any] = {
         "tool": tool.name,
@@ -102,12 +102,12 @@ async def check(
     }
     try:
         own = runtime.action_settings(tool) if tool.settings_from_config else {}
-        if action or not own:
+        if action is not None or not own:
             settings = runtime.settings(tool, overrides or {}, action or "")
             with contextlib.redirect_stdout(sys.stderr):
                 details = await tool.check(Context(runtime), settings)
             result.update(details)
-            unable = action and result["capabilities"].get(action) is False
+            unable = action is not None and result["capabilities"].get(action) is False
             if result["blockers"]:  # as for each function: a blocked binding runs no action
                 commands = tool.commands()
                 result["capabilities"] = {
@@ -117,13 +117,14 @@ async def check(
                 result["blockers"].append(
                     {
                         "code": "configuration",
-                        "message": f"The model or backend these settings name cannot run {action}",
+                        "message": "The model or backend these settings name cannot run "
+                        f"{action or 'the default action'}",
                         "next_action": _step(runtime, tool, "configuration"),
                     }
                 )
         else:
             settings = await _functions(runtime, tool, overrides or {}, own, result)
-        if not action and not result["blockers"]:
+        if action is None and not result["blockers"]:
             # Not ready when no action can run, as each action's own check would say.
             names = [name for name in tool.commands() if name]
             capable = result["capabilities"]

@@ -2,7 +2,25 @@
 # SPDX-License-Identifier: OpenMDW-1.1
 """The shared contract for built-in and external Cosmos tools."""
 
-from .contracts import API_VERSION, Action, Context, Empty, Tool, ToolkitError
+from .contracts import (
+    API_VERSION,
+    Action,
+    Applicability,
+    Context,
+    Empty,
+    Resource,
+    Tool,
+    ToolkitError,
+)
 
-__all__ = ["API_VERSION", "Action", "Context", "Empty", "Tool", "ToolkitError"]
+__all__ = [
+    "API_VERSION",
+    "Action",
+    "Applicability",
+    "Context",
+    "Empty",
+    "Resource",
+    "Tool",
+    "ToolkitError",
+]
 __version__ = "0.1.0"

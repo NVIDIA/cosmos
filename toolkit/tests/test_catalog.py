@@ -47,6 +47,19 @@ def test_generated_catalog_matches_committed_file():
     assert expected == catalog.parse((root / "toolkit/catalog.json").read_bytes())
 
 
+def test_packaged_guidance_stays_out_of_the_catalog(index, disk):
+    file, data = index
+    with (disk / MANIFEST).open("a", encoding="utf-8") as manifest:
+        manifest.write("""
+[guidance.echo.resources.example]
+summary = "Packaged guidance"
+content = "Example"
+""")
+    [entry] = catalog.build(file.parent, data.repository).plugins
+    assert "guidance" not in entry.model_dump()
+    assert installer.verify(file.parent, entry) == disk
+
+
 def test_unlisted_plugins_are_omitted(index, disk):
     file, _ = index
     manifest = disk / MANIFEST

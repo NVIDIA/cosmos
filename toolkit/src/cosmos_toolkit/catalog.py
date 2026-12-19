@@ -24,7 +24,7 @@ from pydantic import (
 )
 
 from .contracts import ToolkitError
-from .discovery import MANIFEST, Manifest, read_manifest
+from .discovery import MANIFEST, PluginMetadata, read_manifest
 from .runtime import Runtime, atomic_write
 
 DEFAULT_URL = "https://raw.githubusercontent.com/NVIDIA/cosmos/main/toolkit/catalog.json"
@@ -58,7 +58,7 @@ def relative_path(value: str) -> str:
     return value
 
 
-class CatalogEntry(Manifest):
+class CatalogEntry(PluginMetadata):
     path: str
     manifest: str
     manifest_sha256: SHA256
@@ -227,7 +227,7 @@ def build(root: Path, repository: str, revision: str = "main") -> Catalog:
             raise ToolkitError("catalog", f"No package pyproject.toml for {relative}", 3)
         entries.append(
             CatalogEntry(
-                **manifest.model_dump(),
+                **manifest.model_dump(exclude={"guidance"}),
                 path=package.relative_to(root).as_posix(),
                 manifest=relative.as_posix(),
                 manifest_sha256=hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
