@@ -397,6 +397,44 @@ def test_plugin_probe_runs_its_optional_hook_without_creating_a_job(disk, invoke
     assert not (runtime.home / "jobs.sqlite3").exists()
 
 
+def test_alias_readiness_probe_and_execution_use_the_same_endpoint(disk, runtime, invoke):
+    (disk / "__init__.py").write_text("""from cosmos_toolkit import Action, Empty, Tool
+class Settings(Empty):
+    endpoint: str
+class Output(Empty):
+    endpoint: str
+async def run(ctx, inputs, settings):
+    return Output(endpoint=settings.endpoint)
+class Echo(Tool):
+    name = "echo"
+    summary = "Echo the selected endpoint"
+    Settings = Settings
+    actions = {"": Action(Empty, Output, run), "read": Action(Empty, Output, run)}
+    async def check(self, ctx, settings):
+        return {"endpoint": settings.endpoint}
+    async def probe(self, ctx, settings):
+        return {"endpoint": settings.endpoint}
+""")
+    shared = "https://shared.example"
+    read = "https://read.example"
+    runtime.save(
+        Config(settings={"echo": {"endpoint": shared, "actions": {"read": {"endpoint": read}}}})
+    )
+
+    def result(*args):
+        response = invoke("echo", *args)
+        assert response.exit_code == 0, response.output
+        return json.loads(response.stdout)["result"]
+
+    assert result("--check")["functions"]["read"]["endpoint"] == read
+    assert result("execute", "--check")["endpoint"] == shared
+    probe = result("execute", "--probe")
+    assert probe["endpoint"] == probe["probe"]["endpoint"] == shared
+    assert not (runtime.home / "jobs.sqlite3").exists()
+    assert result("execute")["endpoint"] == shared
+    assert result("read")["endpoint"] == read
+
+
 def test_default_input_help_does_not_execute(invoke, monkeypatch):
     def forbidden(*args, **kwargs):
         raise AssertionError("Help must not resolve settings or create jobs")

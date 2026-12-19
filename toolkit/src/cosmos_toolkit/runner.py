@@ -17,7 +17,7 @@ def main() -> None:
     job = runtime.jobstore.get(sys.argv[1])
     try:
         tool = resolve(runtime, job.input["tool"])
-        action = tool.commands()[tool.action_name(job.input["action"])]
+        action = tool.commands()[job.input["action"]]
         asyncio.run(run_job(runtime, job, tool, action, resume="--resume" in sys.argv[2:]))
     except (Exception, SystemExit) as exc:
         runtime.jobstore.finish(

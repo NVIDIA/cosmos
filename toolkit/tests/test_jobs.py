@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from cosmos_toolkit import ToolkitError, discovery
+from cosmos_toolkit import Action, Tool, ToolkitError, discovery, runner
 from cosmos_toolkit.dispatch import execute
 from cosmos_toolkit.execution import action_signature
 from cosmos_toolkit.jobs import JobStore
@@ -342,6 +342,64 @@ def test_resume_legacy_job_with_explicitly_unnamed_action(resumable_echo, runtim
     assert job.type == "echo" and job.input["action"] == ""
     assert job.result == {"text": "legacy"}
     assert len(store.list()) == 1
+
+
+@pytest.mark.parametrize("detached", [False, True], ids=["resume", "runner"])
+def test_recovery_rejects_removed_action_that_became_an_alias(
+    disk, runtime, invoke, monkeypatch, detached
+):
+    tool = discovery.resolve(runtime, "echo")
+    resumed_actions = []
+
+    async def run_default(ctx, inputs, settings):
+        return tool.Output(text="default")
+
+    async def run_named(ctx, inputs, settings):
+        raise ToolkitError("interrupted", "Try explicit resume")
+
+    async def resume_default(ctx, inputs, settings):
+        resumed_actions.append("default")
+        return tool.Output(text="default")
+
+    async def resume_named(ctx, inputs, settings):
+        resumed_actions.append("execute")
+        return tool.Output(text="execute")
+
+    default = Action(tool.Input, tool.Output, run_default, resume=resume_default)
+    named = Action(tool.Input, tool.Output, run_named, resume=resume_named)
+    monkeypatch.setattr(type(tool), "execute", Tool.execute)
+    monkeypatch.setattr(type(tool), "actions", {"": default, "execute": named})
+    assert action_signature(default) == action_signature(named)
+    response = invoke("echo", "execute", "--text", "x")
+    assert response.exit_code == 1, response.output
+    job_id = json.loads(response.stdout)["job"]["job_id"]
+    store = runtime.jobstore
+    assert store.get(job_id).input["action"] == "execute"
+    if detached:
+        _, claimed = store.resume(job_id)
+        assert claimed
+
+    monkeypatch.setattr(type(tool), "actions", {"": default})
+    assert tool.default_alias() == "execute"
+    if detached:
+        monkeypatch.setattr(runner, "Runtime", lambda: runtime)
+        monkeypatch.setattr(sys, "argv", ["cosmos_toolkit.runner", job_id, "--resume"])
+        with pytest.raises(SystemExit) as exc:
+            runner.main()
+        assert exc.value.code == 1
+        assert store.get(job_id).error["code"] == "runner_start"
+    else:
+
+        def unexpected_launch(*args, **kwargs):
+            pytest.fail("Recovery must reject the removed action before launching a runner")
+
+        monkeypatch.setattr("cosmos_toolkit.execution.launch", unexpected_launch)
+        response = invoke("jobs", "resume", job_id)
+        assert response.exit_code == 2, response.output
+        assert json.loads(response.stdout)["error"]["code"] == "not_resumable"
+        assert store.get(job_id).attempt == 1
+    assert store.get(job_id).status == "failed"
+    assert resumed_actions == []
 
 
 def test_runner_launch_failure_records_failed(disk, runtime, invoke, monkeypatch):

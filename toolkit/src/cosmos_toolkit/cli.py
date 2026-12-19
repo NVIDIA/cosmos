@@ -203,9 +203,7 @@ def command(
             )
         if checking or probing:
             # Per-call setting flags count, so a check matches the call it precedes.
-            result = await check(
-                runtime, tool, probe=probing, overrides=overrides, action=name or None
-            )
+            result = await check(runtime, tool, probe=probing, overrides=overrides, action=name)
             return readiness_response(result)
         result = await execute(
             runtime,
