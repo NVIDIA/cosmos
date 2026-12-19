@@ -70,7 +70,7 @@ Cosmos 3 is built on a unified Mixture-of-Transformers (MoT) architecture combin
     <tr><td align="center">i2v — 1st frame</td><td align="center">Text + image<br>(JPG/PNG/JPEG/WEBP)</td><td align="center">Video<br>(256p, 480p, 720p)</td><td align="center">Video<br>(256p, 480p, 720p)</td><td align="center">Video<br>(256p, 480p)</td></tr>
     <tr><td align="center">i2sv</td><td align="center">Text + image<br>(JPG/PNG/JPEG/WEBP)</td><td align="center">Video with sound<br>(256p, 480p, 720p)</td><td align="center">Video with sound<br>(256p, 480p, 720p)</td><td align="center">Not supported</td></tr>
     <tr><td align="center">v2v — transfer</td><td align="center">Text + MP4 video<br>(edge, blur, depth, segmentation map)</td><td align="center">Video<br>(256p, 480p, 720p)</td><td align="center">Video<br>(256p, 480p, 720p)</td><td align="center">Not supported</td></tr>
-    <tr><td align="center">v2v — predict</td><td align="center">Text + MP4 video<br>(first 5 frames by default)</td><td align="center">Video<br>(256p, 480p, 720p)</td><td align="center">Video<br>(256p, 480p, 720p)</td><td align="center">Video<br>(256p, 480p)</td></tr>
+    <tr><td align="center">v2v — predict</td><td align="center">Text + MP4 video<br>(first 5 frames by default)</td><td align="center">Video<br>(256p, 480p, 720p)</td><td align="center">Video<br>(256p, 480p, 720p)</td><td align="center">Video<br>(256p, 480p)<br>No cookbook example</td></tr>
     <tr><td align="center">t2i</td><td align="center">Text string</td><td align="center">Image<br>(256p, 480p, 720p)</td><td align="center">Image<br>(256p, 480p, 720p)</td><td align="center">Image<br>(256p, 480p)</td></tr>
     <tr><td align="center">Visual reasoning</td><td align="center">Text, MP4 video, image<br>(JPG/PNG/JPEG/WEBP)</td><td align="center">Text</td><td align="center">Text</td><td align="center">Text</td></tr>
     <tr><td align="center">Forward dynamics</td><td align="center">Text, image, video, action</td><td align="center">Video<br>(256p, 480p, 720p)</td><td align="center">Video<br>(256p, 480p, 720p)</td><td align="center">Video<br>(256p, 480p)</td></tr>
@@ -85,7 +85,7 @@ Cosmos 3 is built on a unified Mixture-of-Transformers (MoT) architecture combin
 \* Output format: JPG, MP4, AAC-in-MP4 (stereo 48 kHz), JSON actions, text\
 \* Prompt length: < 300 words recommended for world generation
 
-Every workflow has a runnable notebook — see [cookbooks](https://nvda.ws/4hUq6Tm).
+See the [Cookbook](../../COOKBOOK.md#inference) for runnable examples.
 
 ### Simulation checkpoints
 
