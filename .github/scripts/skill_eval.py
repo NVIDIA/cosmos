@@ -14,9 +14,9 @@ import tempfile
 from urllib.request import urlopen
 
 
-FRAMEWORK_REV = "1949e27b921a230ab9c5d3ad7a130c75e86f1ebf"
+FRAMEWORK_REV = "0417eb586a0c3c62848e7fd8637955308bd8da3d"
 ENGINE_PATH = ".github/scripts/skill_eval/run_matrix.py"
-ENGINE_DIGEST = "8c1e40fe8c18bc84cd2e4272cfb076385290a08ccdaf46fc571c7fef633dfa7f"
+ENGINE_DIGEST = "0acbe6f8aaedbfcff442276e8ce108fadce029aa1b5693964409a14decffb2fd"
 CONFIG = Path(__file__).resolve().parents[1] / "skill-eval.yml"
 
 # Paths are relative to skills/. Include transitive callers (e.g. Action and
@@ -73,7 +73,7 @@ SHARED_INPUTS = {
 
 # Companion tools travel with the same reviewed, immutable Framework driver.
 TOOL_DIGESTS = {
-    "publish": "0b585f26a0f8670a822e8b75115b2929845ee463eefb00bed42896839f40dafe",
+    "publish": "3e3593ae3583bfdaf6a206280e7116e4f3b2082a0f98f98019501a1065e5ab96",
     "review_fork": "05da9ac92980a51249ab83ee6e1e8d1cb3ff1d91acedf628620ad474166c72de",
     "runner_preflight": "c94f0484b738d747ac2eaab01f29cd9cacc07ea2c22cb2e83941ea30dd98bfd4",
 }

@@ -46,15 +46,19 @@ You can also apply a trigger label (`run-skill-eval`, `run-skill-eval-smoke`, `r
 
 The workflow must be merged to the default branch. A GitHub-hosted gate verifies that the requester has write, maintain, or admin access, then pins the current head of the open, same-repository PR. The GPU jobs use the control code from the default branch and the skill content from that pinned commit.
 
-Follow the matrix comment on the PR for per-case status and links to the published reports. The local `check` command reports the number of cases per skill and the matrix size across agent backends before filtering or cache reuse. The Actions run retains the plan and per-cell result files.
+Use the GitHub Actions link in the PR matrix comment to follow progress. The comment shows per-case status, group IDs and report IDs. If you have dashboard access, look up those IDs there to read the reports. The Actions run retains the plan and per-cell result files.
+
+The local `check` command reports the number of cases per skill and the matrix size across agent backends before filtering or cache reuse.
 
 ## Runner setup
 
-Register healthy GPU workers directly with `NVIDIA/cosmos` using `--no-default-labels --labels cosmos-skill-eval`. Add `cosmos-skill-eval-4gpu` to the four-GPU host. Planning, reporting and single-GPU cases use the first label. Multi-GPU cases require both. Check availability in [repository runner settings](https://github.com/NVIDIA/cosmos/settings/actions/runners).
+Only planning and evaluation use self-hosted runners. Register healthy GPU workers directly with `NVIDIA/cosmos` using `--no-default-labels --labels cosmos-skill-eval`. Planning and single-GPU cases use this label. Add `cosmos-skill-eval-4gpu` to the four-GPU host. Multi-GPU cases require both labels. Check availability in [repository runner settings](https://github.com/NVIDIA/cosmos/settings/actions/runners).
+
+The announcement and final report run on GitHub-hosted `ubuntu-latest` runners.
 
 These labels route jobs within this repository. Another Cosmos workflow that explicitly requests the same label can use these machines. Review workflow changes and fork-run approvals with that access in mind.
 
-Set `COSMOS_SKILL_EVAL_IMAGE` as a repository variable. Set `COSMOS_SKILL_EVAL_DASHBOARD` and `COSMOS_SKILL_EVAL_NVIDIA_API_KEY` (or `NVIDIA_API_KEY`) as repository secrets.
+Set `COSMOS_SKILL_EVAL_IMAGE` as a repository variable. If the image changes after planning, start a new run. Retrying a GPU job with a different image will stop before launch. Set `COSMOS_SKILL_EVAL_DASHBOARD` and `COSMOS_SKILL_EVAL_NVIDIA_API_KEY` (or `NVIDIA_API_KEY`) as repository secrets.
 
 Use the same deployed evaluator/launcher pair as Framework, with the Docker launcher installed at `~/cosmos-skill-eval-src/scripts/cosmos-skill-eval`, and a runner able to reach the image registry, model service, dashboard and artifact store. Any publisher credentials and model access tokens belong to the existing runner service. Only one cell should use a given runner's shared task directory at a time.
 
