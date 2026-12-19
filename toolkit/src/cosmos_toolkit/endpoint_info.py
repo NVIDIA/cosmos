@@ -18,10 +18,8 @@ from .runtime import Runtime
 
 # Generate actions each Cosmos3 checkpoint runs, from the workflow table (Super, Nano, Edge) and
 # the single-purpose checkpoints in docs/reference/models.md; the other actions of a listed
-# checkpoint are False. Two Edge actions stay unknown: Edge predicts from text only, which True
-# cannot say, and models.md marks its text-to-image unsupported while the generate-media recipe
-# runs it. No Cosmos3 checkpoint edits images: vLLM-Omni serves the edit route and fails inside
-# it (HTTP 500). Unknown actions are tried as before.
+# checkpoint are False. Edge text-to-image and predict stay unknown, although the table lists both.
+# The Toolkit marks image editing unsupported for Cosmos3. Unknown actions are tried as before.
 _COSMOS3 = {
     "nano": ("text2image", "predict", "image2video", "transfer"),
     "super": ("text2image", "predict", "image2video", "transfer"),
