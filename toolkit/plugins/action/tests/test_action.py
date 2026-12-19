@@ -375,6 +375,22 @@ def test_served_model_id_passes_through_unchanged(server, model):
     assert form_fields(server[1])["model"].decode() == model
 
 
+def test_per_action_check_preserves_unknown_support(tmp_path, server):
+    server.model = "my-cosmos-model"
+    actions = {"forward-dynamics": {"model": server.model}}
+    config = tmp_path / "home" / "config.yaml"
+    config.parent.mkdir(exist_ok=True)
+    config.write_text(json.dumps({"settings": {"action": {"actions": actions}}}))
+
+    direct = run("action", "forward-dynamics", "--check")["result"]
+    combined = run("action", "--check")["result"]
+    assert direct["model"] == combined["functions"]["forward-dynamics"]["model"] == server.model
+    for status in (direct, combined):
+        assert status["ready"] and not status["blockers"]
+        assert status["capabilities"]["forward-dynamics"] is None
+    assert [request.url.path for request in server] == ["/v1/models", "/v1/models"]
+
+
 def test_check_rejects_a_model_missing_from_the_server(server):
     status = run("action", "forward-dynamics", "--check", "--model", "not-served", code=3)["result"]
     assert not status["ready"] and status["server"]["served"] is False
@@ -792,6 +808,7 @@ def test_real_generated_only_frame_order(tmp_path, server, chunks):
     flags = ["--chain"] if chunks > 1 else []
     result = predict(*flags, "--generated-only", domain="agibotworld")["result"]
     assert result["observed"] == {"frames": len(expected), "fps": 10, "resolution": "64x64"}
+    assert not any("Measured frames" in w and "requested" in w for w in result["warnings"])
     subprocess.run(["ffmpeg", "-v", "error", "-i", result["path"], "joined-%d.png"], check=True)
     for i, level in enumerate(expected, start=1):
         with Image.open(f"joined-{i}.png") as frame:

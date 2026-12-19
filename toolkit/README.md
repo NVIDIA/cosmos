@@ -324,16 +324,18 @@ even for a single chunk. With `--chain --generated-only`, the AgiBotWorld
 example yields 64 frames at 10 fps from four 16-step requests. Each
 individual request still returns 17 frames, including its conditioning frame.
 
+The bundled UMI sequence has 32 actions. This command saves all 32 predicted frames.
+
 ```bash
 cosmos action forward-dynamics --domain umi --image "$assets/images/umi.png" \
   --actions "$assets/actions/umi.json" --prompt "mouse arrangement" --seed 0 \
-  --chain --output "$work/long.mp4"
+  --chain --generated-only --output "$work/long.mp4"
 ```
 
-Each call starts from a predicted frame. If the last chunk would be short, the plugin
-moves its start back to use a full window. A 28-step trajectory uses actions 0–15,
-then 12–27 from predicted frame 12. The output keeps frames 0–12 of the first clip
-and 1–16 of the second, giving 29 frames. No padding or later recorded images are used.
+By default, `--chain` keeps the starting frame. For example, 28 actions produce 29 frames.
+The first call uses actions 0–15. To fill the second window, the plugin starts from
+predicted frame 12 and uses actions 12–27. It keeps frames 0–12 of the first clip and
+1–16 of the second. No padding or later recorded images are used.
 
 For multiple calls, `chunks` lists each zero-based action offset, backend request ID,
 model, effective settings and action report. The local MP4 has no single request ID

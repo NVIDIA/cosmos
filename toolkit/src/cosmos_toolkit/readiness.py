@@ -72,9 +72,9 @@ async def _functions(
         blockers = details.pop("blockers", [])
         result["blockers"] += [b for b in blockers if b not in result["blockers"]]
         known = details.pop("capabilities", {})
-        # An action is capable when its binding has no blocker and the check does not rule it out.
+        # Preserve explicit unknowns. Only an omitted capability defaults to enabled.
         result["capabilities"] |= {k: v for k, v in known.items() if k not in commands}
-        result["capabilities"] |= {m: not blockers and known.get(m) is not False for m in members}
+        result["capabilities"] |= {m: not blockers and known.get(m, True) for m in members}
         functions |= dict.fromkeys(members, details)
     result["functions"] = functions
     return groups[0][0] if groups else None
@@ -127,10 +127,13 @@ async def check(
             # Not ready when no action can run, as each action's own check would say.
             names = [name for name in tool.commands() if name]
             capable = result["capabilities"]
-            if own:  # only configured actions are listed, each True or False
-                runs = [name for name in names if capable.get(name)]
-            else:  # every action is checked; one not known to fail may run
-                runs = [name for name in names if capable.get(name) is not False]
+            # Only configured actions are listed when using per-action settings.
+            # Unknown support is allowed, but an unconfigured action cannot run.
+            runs = [
+                name
+                for name in names
+                if (not own or name in capable) and capable.get(name) is not False
+            ]
             if names and not runs:
                 result["blockers"].append(
                     {
