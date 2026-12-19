@@ -92,8 +92,9 @@ minimal end-to-end request after readiness passes. When a tool has no probe,
 the readiness report includes a `probe_unavailable` blocker and the CLI exits 3.
 For example, the built-in `vlm` tool supports `--check` and reports
 `probe_unavailable` on a probe after a successful check.
-Single-operation tools run directly, as in `cosmos vlm --json INPUTS` and
-`cosmos guide --json INPUTS`. Command-level `--check` and `--probe` support
+Single-operation tools accept direct and explicit forms, such as
+`cosmos vlm --json INPUTS` and `cosmos vlm execute --json INPUTS`. Both use the same
+execution action and job identity. Command-level `--check` and `--probe` support
 setting overrides, for example `cosmos vlm --check --endpoint URL`.
 
 Readiness returns `tool`, `ready`, `versions`, `capabilities` and `blockers`.

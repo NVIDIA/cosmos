@@ -175,7 +175,9 @@ def guide_command(runtime: Runtime, tool: Tool | str) -> click.Command:
     )
 
 
-def command(runtime: Runtime, tool: Tool, name: str, action: Action) -> click.Command:
+def command(
+    runtime: Runtime, tool: Tool, name: str, action: Action, *, alias: str | None = None
+) -> click.Command:
     async def run(values: dict[str, Any]) -> Any:
         from .execution import LAST_JOB
         from .readiness import check
@@ -221,8 +223,8 @@ def command(runtime: Runtime, tool: Tool, name: str, action: Action) -> click.Co
         emit(asyncio.run(run(values)))
 
     return click.Command(
-        name or tool.name,
-        hidden=name == "",
+        alias or name or tool.name,
+        hidden=not (alias or name),
         callback=callback,
         help=action.summary or tool.summary,
         epilog=f"Guidance and examples: cosmos {tool.name} guide"
@@ -422,10 +424,17 @@ class Commands(click.Group):
         actions = tool.commands()
         requested_default = tool.action_name("")
         default_command = requested_default if requested_default in actions else None
+        execution_commands = {
+            name: command(runtime, tool, name, action) for name, action in actions.items()
+        }
+        alias = tool.default_alias()
+        if alias:
+            execution_commands[alias] = command(runtime, tool, "", actions[""], alias=alias)
+        explicit_default = alias or default_command
         default_hint = (
-            f"Command may be omitted (defaults to {default_command!r}). "
-            f"Default options: cosmos {tool.name} {default_command} --help. "
-            if default_command
+            f"Command may be omitted (defaults to {explicit_default!r}). "
+            f"Default options: cosmos {tool.name} {explicit_default} --help. "
+            if explicit_default
             else ""
         )
         return ToolCommands(
@@ -440,7 +449,7 @@ class Commands(click.Group):
                 *(readiness_option(runtime, tool, name) for name in READINESS_HELP),
             ],
             commands={
-                **{name: command(runtime, tool, name, action) for name, action in actions.items()},
+                **execution_commands,
                 "guide": guide_command(runtime, tool),
                 "probe": probe_command(runtime, tool),
             },

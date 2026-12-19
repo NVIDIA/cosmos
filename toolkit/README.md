@@ -18,14 +18,16 @@ See [agent integration](docs/agent-integration.md) for setup, recovery and NeMo 
 
 Registered tools use `cosmos <tool> [command] [flags] [arguments]`.
 Use `cosmos <tool> --help` to list commands, then
-`cosmos <tool> <command> --help` to inspect a named command. VLM and other
-single-operation tools run directly. Tools with named actions require a command
-unless the plugin sets `Tool.default_command` to one of its execution action names.
+`cosmos <tool> <command> --help` to inspect a named command. A tool with a default
+execution action accepts its name or lets you omit it. An unnamed action is available
+directly and through the `execute` alias when that name is free. Set
+`Tool.default_command` to customize the alias or select one of the tool's named actions.
 
 ```bash
 cosmos vlm guide
 cosmos vlm --help
 cosmos vlm --prompt "Describe a Newton's cradle."
+cosmos vlm execute --prompt "Describe a Newton's cradle."
 cosmos vlm --check
 cosmos generate --check
 cosmos generate image2video --help
@@ -33,8 +35,8 @@ cosmos generate image2video --help
 
 The short forms `cosmos vlm --prompt ...` and `cosmos guide --topic ...` invoke
 the default command. The framework reserves the `guide` and `probe` subcommands.
-Use `--check` for tool readiness. Action-specific `--check` and `--probe` accept setting
-overrides are needed, for example `cosmos vlm --check --endpoint URL`.
+Use `--check` for tool readiness. Action-specific `--check` and `--probe` accept
+setting overrides, for example `cosmos vlm execute --check --endpoint URL`.
 Help, discovery, and checks do not submit inference. A probe may send a minimal
 request when the tool implements one. A tool without a probe reports
 `probe_unavailable` after its readiness check passes.
@@ -244,8 +246,9 @@ cosmos guide --json '{"topic":"harness"}'
 cosmos plugin list --json '{}'
 ```
 
-JSON schema descriptions use an empty action key for single-operation tools
-that run directly and use the action name for named commands.
+JSON schema descriptions use an empty action key for unnamed actions and use the
+action name for named commands. An alias for an unnamed action shares its schema,
+saved job type, and idempotency keys.
 Multi-action tools such as `generate` and `plugin` have no default execution
 action and require an explicit command. Input fields become CLI options;
 objects, arrays and numbers can be passed as JSON option values. `--json` replaces

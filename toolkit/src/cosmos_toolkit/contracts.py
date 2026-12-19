@@ -122,7 +122,7 @@ class Tool:
     Classes and instances can be registered. Constructors must accept no arguments.
     ``settings_from_config=False`` keeps recovery commands independent of tool settings.
     Single-operation tools run directly, including an action registered under ``""``.
-    A tool with named actions can set ``default_command`` for calls without a command.
+    ``default_command`` selects a named action or provides an alias for an unnamed action.
     """
 
     api_version: ClassVar[int] = API_VERSION
@@ -153,8 +153,17 @@ class Tool:
     def commands(self) -> dict[str, Action]:
         if self.actions:
             return dict(self.actions)
-        return {self.default_command: Action(self.Input, self.Output, self.execute, self.summary)}
+        return {"": Action(self.Input, self.Output, self.execute, self.summary)}
+
+    def default_alias(self) -> str | None:
+        """Expose an unnamed default explicitly without shadowing another execution action."""
+        if self.actions and "" not in self.actions:
+            return None
+        alias = self.default_command or "execute"
+        return alias if alias not in self.actions else None
 
     def action_name(self, name: str) -> str:
-        """Resolve an omitted command, preserving an explicitly unnamed action."""
-        return name or ("" if "" in self.actions else self.default_command)
+        """Resolve omitted commands and aliases to the stored execution action name."""
+        if name:
+            return "" if name == self.default_alias() else name
+        return self.default_command if self.actions and "" not in self.actions else ""

@@ -91,6 +91,20 @@ def backend(monkeypatch, read_timeouts):
     return requests
 
 
+def test_vlm_execute_alias_reuses_the_direct_job(backend, invoke, runtime):
+    args = ("--prompt", "hello", "--idempotency-key", "same-chat")
+    direct = invoke("vlm", *args)
+    explicit = invoke("vlm", "execute", *args)
+    assert direct.exit_code == explicit.exit_code == 0, (direct.output, explicit.output)
+    direct_reply = json.loads(direct.stdout)
+    explicit_reply = json.loads(explicit.stdout)
+    assert explicit_reply["job"]["job_id"] == direct_reply["job"]["job_id"]
+    assert explicit_reply["result"] == direct_reply["result"]
+    assert len(backend) == 1
+    [job] = runtime.jobstore.list()
+    assert job.type == "vlm" and job.input["action"] == ""
+
+
 def test_direct_and_context_chat_share_core_client(backend, read_timeouts, invoke, runtime):
     runtime.save(Config(plugins={"vlm": PluginState(disabled=True)}))
     history = [{"role": "user", "content": "hello"}]

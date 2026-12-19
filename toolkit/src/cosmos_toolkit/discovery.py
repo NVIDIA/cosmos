@@ -255,9 +255,13 @@ def validate(tool: Any, name: str) -> Tool:
     if not isinstance(default, str):
         raise ToolkitError("plugin_contract", "default_command must be a string", 3)
     actions = tool.commands()
-    if default and default not in actions:
+    if default and "" not in actions and default not in actions:
         raise ToolkitError(
             "plugin_contract", f"Default command {default!r} must name a tool execution action", 3
+        )
+    if default and "" in actions and default in actions:
+        raise ToolkitError(
+            "plugin_contract", f"Default command alias {default!r} conflicts with a named action", 3
         )
     reserved = {
         "help",
@@ -271,17 +275,20 @@ def validate(tool: Any, name: str) -> Tool:
     }
     if (reserved - {"timeout"}) & tool.Settings.model_fields.keys():
         raise ToolkitError("plugin_contract", "Settings collide with CLI control fields", 3)
-    for action_name, action in actions.items():
+    alias = tool.default_alias()
+    action_names = (*actions, alias) if alias else actions
+    for action_name in action_names:
         if action_name in {"guide", "probe"}:
             raise ToolkitError(
                 "plugin_contract", f"Action {action_name!r} is reserved by the framework", 3
             )
-        if reserved & action.Input.model_fields.keys():
-            raise ToolkitError("plugin_contract", "Input collides with CLI control fields", 3)
         if not isinstance(action_name, str) or (
             action_name and not re.fullmatch(r"[a-z][a-z0-9-]*", action_name)
         ):
             raise ToolkitError("plugin_contract", f"Invalid action name {action_name!r}", 3)
+    for action in actions.values():
+        if reserved & action.Input.model_fields.keys():
+            raise ToolkitError("plugin_contract", "Input collides with CLI control fields", 3)
         for model in (action.Input, action.Output):
             if not isinstance(model, type) or not issubclass(model, BaseModel):
                 raise ToolkitError(

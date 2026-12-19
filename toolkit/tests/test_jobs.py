@@ -298,9 +298,14 @@ def test_explicit_resume_continues_same_job_and_retains_observations(
 ):
     action = resumable_echo
     command = ("echo", action) if action else ("echo",)
-    response = invoke(*command, "--text", "x")
+    args = ("--text", "x", "--idempotency-key", "interrupted")
+    response = invoke(*command, *args)
     assert response.exit_code == 1
     job_id = json.loads(response.stdout)["job"]["job_id"]
+    if not action:
+        alias = invoke("echo", "execute", *args)
+        assert alias.exit_code == 1, alias.output
+        assert json.loads(alias.stdout)["job"]["job_id"] == job_id
     payload(invoke("jobs", "resume", job_id))
     job = wait_terminal(runtime.jobstore, job_id)
     assert job.status == "completed"
