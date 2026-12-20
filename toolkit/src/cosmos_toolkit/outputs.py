@@ -3,6 +3,8 @@
 """Publish completed media into the caller's workspace or the current job directory."""
 
 import mimetypes
+import socket
+import ssl
 from collections.abc import AsyncIterable
 from pathlib import Path
 from uuid import uuid4
@@ -76,6 +78,33 @@ async def _bounded(chunks, limit, kind):
         yield chunk
 
 
+# The OS and TLS errors under a failed download, and the short cause each names.
+_CONNECTION_CAUSES = (
+    (socket.gaierror, "could not resolve the host"),
+    (ConnectionRefusedError, "connection refused"),
+    (ssl.SSLError, "TLS error"),
+)
+
+
+def _connection_cause(exc: BaseException) -> str | None:
+    """Find the OS or TLS error that httpx, httpcore and anyio wrap a download failure around."""
+    pending, seen = [exc], set()
+    while pending:
+        error = pending.pop()
+        if id(error) in seen:
+            continue
+        seen.add(id(error))
+        for kind, cause in _CONNECTION_CAUSES:
+            if isinstance(error, kind):
+                return cause
+        # anyio raises one OSError from a group of the errors of every address it tried.
+        if isinstance(error, BaseExceptionGroup):
+            pending.extend(error.exceptions)
+        # httpcore's pool re-raises `from None`, which keeps the cause only as the context.
+        pending.extend(link for link in (error.__cause__, error.__context__) if link is not None)
+    return None
+
+
 def _download_error(exc: httpx.RequestError, kind: str) -> ToolkitError:
     """Blame the media URL, not the model endpoint, for a failed input download."""
     try:
@@ -88,7 +117,11 @@ def _download_error(exc: httpx.RequestError, kind: str) -> ToolkitError:
         return ToolkitError("invalid_input", f"The {kind} URL redirects off HTTP(S)", 2)
     if isinstance(exc, httpx.DecodingError):
         return ToolkitError("invalid_input", f"The {kind} from {host} could not be decoded", 2)
-    failure = "timed out" if isinstance(exc, httpx.TimeoutException) else "failed"
+    if isinstance(exc, httpx.TimeoutException):
+        failure = "timed out"
+    else:
+        cause = _connection_cause(exc)
+        failure = f"failed ({cause})" if cause else "failed"
     return ToolkitError("media_unreachable", f"Downloading the {kind} from {host} {failure}", 4)
 
 

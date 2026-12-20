@@ -1,6 +1,8 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: OpenMDW-1.1
 import asyncio
+import socket
+import ssl
 
 import httpx
 import pytest
@@ -133,6 +135,49 @@ def test_failed_download_names_the_media_host(
         asyncio.run(source_file(job_context(runtime)[0], "https://media.example/a.png", "image"))
     assert (exc.value.code, exc.value.exit_code) == (code, exit_code)
     assert message in str(exc.value) and "endpoint" not in str(exc.value)
+
+
+def every_attempt_failed(*errors):
+    """The OSError anyio raises once every address of a host failed."""
+    error = OSError("All connection attempts failed")
+    error.__cause__ = ExceptionGroup("multiple connection attempts failed", list(errors))
+    return error
+
+
+REFUSED = ConnectionRefusedError(61, "Connect call failed ('127.0.0.1', 1)")
+
+
+@pytest.mark.parametrize(
+    "failure,cause,message",
+    [
+        (
+            httpx.ConnectError,
+            socket.gaierror(8, "nodename nor servname provided, or not known"),
+            "failed (could not resolve the host)",
+        ),
+        (httpx.ConnectError, REFUSED, "failed (connection refused)"),
+        (httpx.ConnectError, every_attempt_failed(REFUSED), "failed (connection refused)"),
+        (
+            httpx.ConnectError,
+            ssl.SSLCertVerificationError(1, "certificate verify failed"),
+            "failed (TLS error)",
+        ),
+        (httpx.ConnectError, OSError(65, "No route to host"), "failed"),
+        (httpx.ConnectTimeout, TimeoutError(), "timed out"),
+    ],
+)
+def test_failed_download_names_the_cause(runtime, monkeypatch, failure, cause, message):
+    def serve(request):
+        try:
+            raise cause
+        except OSError:  # as httpcore's connection pool re-raises it
+            raise failure(str(cause), request=request) from None
+
+    mock_media(monkeypatch, serve)
+    with pytest.raises(ToolkitError) as exc:
+        asyncio.run(source_file(job_context(runtime)[0], "https://media.example/a.png", "image"))
+    assert (exc.value.code, exc.value.exit_code) == ("media_unreachable", 4)
+    assert str(exc.value) == f"Downloading the image from media.example {message}"
 
 
 @pytest.mark.parametrize(
