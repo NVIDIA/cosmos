@@ -55,7 +55,7 @@
     },
     "cosmos_auto/wm/cli.py": {
       "source_sha256": "2e13b2dadf4aab01fe256cc850e75abda2dc5addf4efab65258f15fccfb3a870",
-      "sha256": "74b0a54e0d15a5b9bd5df5645e5dd08817b74cf20498e5efaaa5cc6e6e0e3f69"
+      "sha256": "e9c76b49c071698ee21e2bc40bb500e51855ade9f9560000d5e403018d292646"
     },
     "cosmos_auto/wm/color_scheme/config_color_bbox.json": {
       "source_sha256": "6f8047621d3b1789ec253a8c828e5fe929e610e9719c5d53f58b6d1e34a15c55",
@@ -459,7 +459,7 @@
     },
     "tests/wm/chunk_and_lidar_test.py": {
       "source_sha256": "a99881999a4d2488aeb382810dbd18e28904fbd0117819262b99875e81314807",
-      "sha256": "a99881999a4d2488aeb382810dbd18e28904fbd0117819262b99875e81314807"
+      "sha256": "9f852ff7447d91b7cfe4c6ceafc1437c298a92aa6202da9a3965069e5e640ef0"
     },
     "tests/wm/rds_hq_conversion_test.py": {
       "source_sha256": "5d132ddb98c4f538ec4ce864ebdc73a9aa61f94dbe54e7515b688934dfba0d09",

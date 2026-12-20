@@ -1027,7 +1027,8 @@ def render_sample_lidar(clip_id: str, cfg: CosmosAVConfig, accumulate_lidar_fram
             )
             lengths_tensor = torch.tensor([t.shape[0] for t in accumulated_points_corrected], device=device)
             cat_points = torch.cat(accumulated_points_corrected, dim=0)
-            w2cs = torch.inverse(torch.tensor(pose_all_frames[frame_idx])).unsqueeze(0).to(device)
+            # Poses may be float32 while world-space points are float64: project in the points' dtype.
+            w2cs = torch.inverse(torch.as_tensor(pose_all_frames[frame_idx]).to(cat_points)).unsqueeze(0)
             if cfg.camera_type == "ftheta":
                 cx_cy_w_h = camera_model.intrinsics[:4]
                 bw_poly = camera_model._bw_poly.coef
