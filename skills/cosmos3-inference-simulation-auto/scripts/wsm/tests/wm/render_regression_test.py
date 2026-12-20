@@ -4,11 +4,17 @@
 """Render the bundled RDS-HQ scene end to end and compare the F-theta frames with goldens.
 
 Opt-in with RUN_RENDER_TESTS=1. Runs on any OpenGL the renderer supports:
-NVIDIA EGL, Mesa llvmpipe EGL, or macOS CGL. Goldens are frames decoded from
-the MP4s, compared on coarse blocks so rasterizer differences (anti-aliasing,
-one-pixel line edges) pass while missing layers, wrong cameras or misplaced
-geometry fail. UPDATE_RENDER_GOLDENS=1 rewrites the goldens;
-RENDER_TEST_OUTPUT_DIR=<dir> keeps the rendered frames for inspection.
+NVIDIA EGL, Mesa llvmpipe EGL, or macOS CGL. The goldens are the rasterized
+frames, before MP4 encoding. Two checks guard them:
+
+- Coarse blocks, so rasterizer differences (anti-aliasing, one-pixel line
+  edges) pass while a wrong camera or misplaced geometry fails.
+- Per-layer pixel counts: pixels drawn in each layer's palette colors (read
+  from the renderer's color config) must match the goldens within a relative
+  tolerance, so a render missing any single layer fails.
+
+The MP4 is compared with the rendered frames. UPDATE_RENDER_GOLDENS=1 rewrites
+the goldens; RENDER_TEST_OUTPUT_DIR=<dir> keeps the rendered frames for inspection.
 """
 
 import os
@@ -25,8 +31,10 @@ GOLDENS = Path(__file__).resolve().parent / "goldens" / "render"
 CLIP_ID = "0d7766e8-25ed-11ef-8715-00044baf7cbc_1717889548967272_1717889568967272"
 CAMERA = "camera_front_wide_120fov"
 WIDTH, HEIGHT = 320, 180
-RENDER_FPS = 1  # every 30th pose: frames 0 s, 1 s, 2 s
-FRAME_COUNT = 3
+# Every 30th pose, 0 s to 8 s. Crosswalks, wait lines, road-marking arrows and
+# traffic lights with a known state come into view from 4 s on.
+RENDER_FPS = 1
+FRAME_COUNT = 9
 # 100 degree horizontal field of view at the example's native 1920x1080.
 PINHOLE_INTRINSIC = np.array([805.5, 805.5, 960.0, 540.0, 1920.0, 1080.0], dtype=np.float32)
 
@@ -35,6 +43,10 @@ BLOCK_TOLERANCE = 48  # max per-channel difference of a block mean
 MAX_BAD_BLOCK_FRACTION = 0.03
 MAX_MEAN_ABS_DIFFERENCE = 6.0
 COVERAGE_RELATIVE_TOLERANCE = 0.15
+
+LAYER_COLOR_TOLERANCE = 2  # max per-channel difference from a palette color
+LAYER_RELATIVE_TOLERANCE = 0.25  # a missing layer drops to 0 pixels
+MIN_LAYER_PIXELS = 100  # every layer must be in view in the goldens
 
 pytestmark = [
     pytest.mark.L1,
@@ -85,6 +97,63 @@ def _config(scene: Path, output: Path, camera_type: str):
         )
 
 
+def _record_rendered_frames(monkeypatch: pytest.MonkeyPatch) -> list[np.ndarray]:
+    """Keep every frame the rasterizer returns, before resizing and MP4 encoding."""
+    from cosmos_auto.wm import cli
+
+    frames = []
+    render = cli.render_geometries
+
+    def record(*args, **kwargs):
+        frame = render(*args, **kwargs)
+        frames.append(frame.copy())
+        return frame
+
+    monkeypatch.setattr(cli, "render_geometries", record)
+    return frames
+
+
+def _layer_colors() -> dict[str, list[list[int]]]:
+    """Palette colors that only one layer draws, in the color versions the WMv4 renderer uses."""
+    from cosmos_auto.wm.bbox_utils import load_bbox_colors
+    from cosmos_auto.wm.laneline_utils import LANELINE_TYPE_TO_RGB
+    from cosmos_auto.wm.minimap_utils import (
+        load_hdmap_colors,
+        load_road_marking_colors,
+        load_sign_colors,
+        load_traffic_light_colors,
+    )
+    from cosmos_auto.wm.road_boundary_utils import _load_color_config
+
+    hdmap = load_hdmap_colors("v3")
+    road_boundaries, _ = _load_color_config()
+    return {
+        # Gradient end colors of the box faces; the gray box edges are shared with traffic lights.
+        "bounding boxes": [color for gradient in load_bbox_colors("v3").values() for color in gradient],
+        "lane lines": list(LANELINE_TYPE_TO_RGB.values()),
+        "road boundaries": [group["rgb"] for group in road_boundaries.values()],
+        "road markings": [*load_road_marking_colors("v4").values(), hdmap["road_markings"]],
+        # Signal states only: the grays (housing, back, edges, unknown state) are
+        # shared with box edges and with anti-aliased white or gray edges.
+        "traffic lights": [rgb for rgb in load_traffic_light_colors("v4").values() if len(set(rgb)) > 1],
+        "traffic signs": [*load_sign_colors("v4").values(), hdmap["traffic_signs"]],
+        "poles": [hdmap["poles"]],
+        "wait lines": [hdmap["wait_lines"]],
+        "crosswalks": [hdmap["crosswalks"]],
+    }
+
+
+def _layer_pixels(frames: list[np.ndarray]) -> dict[str, int]:
+    pixels = np.stack(frames).astype(np.int16)
+    counts = {}
+    for layer, colors in _layer_colors().items():
+        drawn = np.zeros(pixels.shape[:-1], dtype=bool)
+        for color in colors:
+            drawn |= (np.abs(pixels - np.array(color, dtype=np.int16)) <= LAYER_COLOR_TOLERANCE).all(axis=-1)
+        counts[layer] = int(drawn.sum())
+    return counts
+
+
 def _block_means(frame: np.ndarray) -> np.ndarray:
     return cv2.resize(frame.astype(np.float32), (WIDTH // BLOCK, HEIGHT // BLOCK), interpolation=cv2.INTER_AREA)
 
@@ -109,10 +178,22 @@ def _compare(actual: np.ndarray, golden: np.ndarray, name: str) -> None:
     assert abs(actual_coverage - golden_coverage) <= COVERAGE_RELATIVE_TOLERANCE * golden_coverage, report
 
 
+def _compare_layers(actual_frames: list[np.ndarray], golden_frames: list[np.ndarray]) -> None:
+    actual, golden = _layer_pixels(actual_frames), _layer_pixels(golden_frames)
+    report = "layer pixels (actual vs golden): " + ", ".join(
+        f"{layer} {actual[layer]} vs {golden[layer]}" for layer in golden
+    )
+    print(report)
+    for layer, expected in golden.items():
+        assert expected >= MIN_LAYER_PIXELS, f"goldens barely show {layer}; {report}"
+        assert abs(actual[layer] - expected) <= LAYER_RELATIVE_TOLERANCE * expected, f"{layer}; {report}"
+
+
 @pytest.mark.parametrize("camera_type", ["ftheta", "pinhole"])
-def test_bundled_scene_renders_like_goldens(camera_type: str, tmp_path: Path) -> None:
+def test_bundled_scene_renders_like_goldens(camera_type: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from cosmos_auto.wm.cli import _render_sample_hdmap_v4_impl
 
+    rendered = _record_rendered_frames(monkeypatch)
     output = tmp_path / "output"
     cfg = _config(_scene_with_pinhole(tmp_path), output, camera_type)
     _render_sample_hdmap_v4_impl(CLIP_ID, cfg)
@@ -122,20 +203,30 @@ def test_bundled_scene_renders_like_goldens(camera_type: str, tmp_path: Path) ->
     frames = iio.imread(video, plugin="FFMPEG")
     assert frames.shape == (FRAME_COUNT, HEIGHT, WIDTH, 3)
     assert iio.immeta(video, plugin="FFMPEG")["fps"] == pytest.approx(RENDER_FPS)
+    assert len(rendered) == FRAME_COUNT
+    for index, (frame, raw) in enumerate(zip(frames, rendered)):
+        # The output step resizes the camera-model size (319 px wide for F-theta) like this.
+        expected = cv2.resize(raw, (WIDTH, HEIGHT), interpolation=cv2.INTER_LINEAR)
+        _compare(frame, expected, f"{camera_type}_{index} mp4 vs rendered")
 
     keep = os.environ.get("RENDER_TEST_OUTPUT_DIR")
-    for index, frame in enumerate(frames):
-        name = f"{camera_type}_{index}.png"
-        if keep:
-            Path(keep).mkdir(parents=True, exist_ok=True)
-            iio.imwrite(Path(keep) / name, frame)
-        if camera_type == "pinhole":
-            # No pinhole goldens yet: world-space triangles with only some vertices
-            # behind the camera are projected mirrored (the pinhole shader divides by
-            # depth itself and emits w=1, so GL never clips them), and road markings
-            # crossing the camera plane cover much of the frame.
-            continue
+    if keep:
+        Path(keep).mkdir(parents=True, exist_ok=True)
+        for index, raw in enumerate(rendered):
+            iio.imwrite(Path(keep) / f"{camera_type}_{index}.png", raw)
+    if camera_type == "pinhole":
+        # No pinhole goldens yet: world-space triangles with only some vertices
+        # behind the camera are projected mirrored (the pinhole shader divides by
+        # depth itself and emits w=1, so GL never clips them), and road markings
+        # crossing the camera plane cover much of the frame.
+        return
+
+    goldens = []
+    for index, raw in enumerate(rendered):
+        golden = GOLDENS / f"ftheta_{index}.png"
         if os.environ.get("UPDATE_RENDER_GOLDENS") == "1":
             GOLDENS.mkdir(parents=True, exist_ok=True)
-            iio.imwrite(GOLDENS / name, frame)
-        _compare(frame, iio.imread(GOLDENS / name), name)
+            iio.imwrite(golden, raw)
+        goldens.append(iio.imread(golden))
+        _compare(raw, goldens[-1], golden.name)
+    _compare_layers(rendered, goldens)
