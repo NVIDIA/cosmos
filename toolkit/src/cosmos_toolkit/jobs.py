@@ -20,8 +20,7 @@ from typing import Any, Literal
 from pydantic import Field
 
 from .contracts import Empty, ToolkitError
-from .job_urls import redact_urls, restore_urls
-from .runtime import atomic_write
+from .job_urls import redact_credentials
 
 Status = Literal["running", "completed", "failed", "cancelled", "unknown"]
 TERMINAL = {"completed", "failed", "cancelled", "unknown"}
@@ -75,17 +74,11 @@ class Job(Empty):
     created_at: float = Field(default_factory=time.time)
     updated_at: float = Field(default_factory=time.time)
     deadline: float | None = None
-    # Preserve integer defaults across JSON reloads for the original request fingerprint.
-    timeout: float | int | None = None
+    timeout: float | None = None
     idempotency_key: str | None = None
     fingerprint: str
+    # Older development builds stored a marker even on jobs without signed links.
     private_urls: Literal["execution", "resume"] | None = None
-
-
-def _fingerprint(kind, snapshot, parent_id, timeout) -> str:
-    return hashlib.sha256(
-        json.dumps([kind, snapshot, parent_id, timeout], sort_keys=True).encode()
-    ).hexdigest()
 
 
 class JobStore:
@@ -156,10 +149,12 @@ class JobStore:
         key: str | None = None,
         parent_id: str | None = None,
         timeout: float | None = None,
-        resumable: bool = False,
     ) -> tuple[Job, bool]:
-        # Compare the actual request before assigning any randomized URL references.
-        fingerprint = _fingerprint(kind, snapshot, parent_id, timeout)
+        if redact_credentials(snapshot) != snapshot:
+            raise ToolkitError("invalid_input", "Use secret settings instead of URL credentials", 2)
+        fingerprint = hashlib.sha256(
+            json.dumps([kind, snapshot, parent_id, timeout], sort_keys=True).encode()
+        ).hexdigest()
         with self.connection() as db:
             if key is not None:
                 row = db.execute(
@@ -173,46 +168,30 @@ class JobStore:
                         )
                     return job, False
             parent = self._get(db, parent_id) if parent_id else None
-            private = {}
             job = Job(
                 job_id=uuid.uuid4().hex,
                 trace_id=parent.trace_id if parent else uuid.uuid4().hex,
                 parent_id=parent_id,
                 type=kind,
-                input=redact_urls(snapshot, private),
+                input=snapshot,
                 fingerprint=fingerprint,
                 idempotency_key=key,
                 deadline=time.time() + timeout if timeout else None,
                 timeout=timeout,
             )
-            if private:
-                job.private_urls = "resume" if resumable else "execution"
-                atomic_write(self._url_file(job), json.dumps(private))
-            try:
-                db.execute(
-                    "INSERT INTO jobs VALUES (?, ?, ?)", (job.job_id, key, job.model_dump_json())
-                )
-            except sqlite3.Error:
-                if private:
-                    self._url_file(job).unlink(missing_ok=True)
-                raise
+            db.execute(
+                "INSERT INTO jobs VALUES (?, ?, ?)",
+                (job.job_id, key, job.model_dump_json(exclude_none=True)),
+            )
             return job, True
 
-    def _url_file(self, job: Job) -> Path:
-        return self.path.parent / "job-urls" / f"{uuid.UUID(job.job_id).hex}.json"
-
-    def execution_input(self, job: Job) -> dict[str, Any]:
-        """Return a transient copy for validation and dispatch. Never mutate the job."""
-        if not job.private_urls:
-            return job.input
-        try:
-            private = json.loads(self._url_file(job).read_bytes())
-            snapshot = restore_urls(job.input, private)
-            if _fingerprint(job.type, snapshot, job.parent_id, job.timeout) == job.fingerprint:
-                return snapshot
-        except (OSError, ValueError, TypeError, AttributeError):
-            pass
-        raise ToolkitError("configuration", "Cannot restore protected job URLs", 3)
+    @staticmethod
+    def execution_input(job: Job) -> dict[str, Any]:
+        if job.private_urls:
+            raise ToolkitError(
+                "configuration", "Resubmit this job with its original media links", 3
+            )
+        return job.input
 
     @staticmethod
     def _get(db: sqlite3.Connection, job_id: str) -> Job:
@@ -224,7 +203,10 @@ class JobStore:
     @staticmethod
     def _save(db: sqlite3.Connection, job: Job) -> Job:
         job.updated_at = time.time()
-        db.execute("UPDATE jobs SET document=? WHERE job_id=?", (job.model_dump_json(), job.job_id))
+        db.execute(
+            "UPDATE jobs SET document=? WHERE job_id=?",
+            (job.model_dump_json(exclude_none=True), job.job_id),
+        )
         return job
 
     def get(self, job_id: str) -> Job:
@@ -256,23 +238,14 @@ class JobStore:
             raise ValueError("finish requires a terminal state")
         with self.connection() as db:
             job = self._get(db, job_id)
-            if job.status != "running" or job.attempt != attempt:
-                return job
-            job.status = status
-            job.runner = None
-            for name in ("result", "error"):
-                if name in changes:
-                    setattr(job, name, redact_urls(changes[name]))
-            remove_urls = job.private_urls and (
-                status == "completed" or job.private_urls == "execution"
-            )
-            if remove_urls:
-                job.private_urls = None
-            self._save(db, job)
-        if remove_urls:
-            with contextlib.suppress(OSError):
-                self._url_file(job).unlink(missing_ok=True)
-        return job
+            if job.status == "running" and job.attempt == attempt:
+                job.status = status
+                job.runner = None
+                for name in ("result", "error"):
+                    if name in changes:
+                        setattr(job, name, redact_credentials(changes[name]))
+                self._save(db, job)
+            return job
 
     def resume(self, job_id: str) -> tuple[Job, bool]:
         with self.connection() as db:
@@ -308,7 +281,7 @@ class JobStore:
                     record_id or uuid.uuid4().hex,
                     attempt,
                     kind,
-                    json.dumps(redact_urls(data)),
+                    json.dumps(redact_credentials(data)),
                     time.time(),
                 ),
             )
@@ -365,10 +338,7 @@ class JobStore:
 
     def record(self, job_id: str) -> dict[str, Any]:
         job = self.reconcile(job_id)
-        # Also protect exports of jobs submitted by earlier toolkit versions.
-        return redact_urls(
-            {
-                **job.model_dump(exclude={"fingerprint", "private_urls"}),
-                "observations": self.observations(job_id),
-            }
-        )
+        return {
+            **job.model_dump(exclude={"fingerprint", "private_urls"}),
+            "observations": self.observations(job_id),
+        }

@@ -133,6 +133,8 @@ offset, and keep the request IDs. A completed sequence can still show drift.
 After preparation succeeds, check `request.json` and `provenance.json` in `$run` against the recording.
 Pass `actions.json` unchanged, with its matching `observation.png`. Use the same run directory
 and idempotency key to recover an interrupted submission. Save the job ID before waiting.
+Keep the run directory private. `submit.json` and job reports can include signed media
+links that anyone can use until they expire. Share only the outputs needed for review.
 These commands use `jq` to read the CLI's JSON.
 
 ```bash
