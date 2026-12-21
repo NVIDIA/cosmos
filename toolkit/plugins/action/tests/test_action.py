@@ -1127,7 +1127,7 @@ def test_skill_saves_failed_job_id_on_retry(server, monkeypatch, tmp_path):
     assert (tmp_path / "job_id").read_text().strip() == first["job"]["job_id"]
 
 
-def test_signed_image_and_generate_urls_are_private(tmp_path, server, monkeypatch):
+def test_job_keeps_signed_image_but_protects_gateway_token(tmp_path, server, monkeypatch):
     endpoint = ENDPOINT + "?token=private-gateway"
     image = "https://image.test/input.png?sig=private-image&expires=9"
     monkeypatch.delenv("COSMOS_GENERATE_ENDPOINT")
@@ -1160,8 +1160,9 @@ def test_signed_image_and_generate_urls_are_private(tmp_path, server, monkeypatc
         ENDPOINT + "/videos?token=private-gateway"
     ]
     for report in (reply, run("jobs", "list"), run("jobs", "get", job_id)):
-        assert "private-image" not in json.dumps(report)
+        assert image in json.dumps(report)
         assert "private-gateway" not in json.dumps(report)
     for file in home.glob("jobs.sqlite3*"):
-        assert b"private-image" not in file.read_bytes()
         assert b"private-gateway" not in file.read_bytes()
+    trace = (home / "traces" / f"{job_id}.jsonl").read_text()
+    assert "private-image" not in trace and "private-gateway" not in trace

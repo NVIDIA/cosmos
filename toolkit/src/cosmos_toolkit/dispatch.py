@@ -120,7 +120,6 @@ async def execute(
             "definition": action_signature(action),
         },
         key=idempotency_key,
-        resumable=action.resume is not None,
         parent_id=parent.job_id if parent else None,
         timeout=timeout,
     )
@@ -128,14 +127,18 @@ async def execute(
         from .tracing import Trace
 
         Trace(runtime.home, job).event("job_submitted")
-        job = launch(runtime, job) if asynchronous else await run_job(runtime, job, tool, action)
+        if asynchronous:
+            launch(runtime, job)
+        else:
+            await run_job(runtime, job, tool, action)
+    # An idempotent retry can finish while we read it. Use one snapshot for the whole reply.
     record = runtime.jobstore.record(job.job_id)
-    job = runtime.jobstore.get(job.job_id)
+    status = record["status"]
     LAST_JOB.set(record)
-    if job.status == "running" or (asynchronous and job.status == "completed"):
+    if status == "running" or (asynchronous and status == "completed"):
         return record
-    if job.status != "completed":
-        error = record["error"] or {"code": job.status, "message": "Job stopped", "exit_code": 1}
+    if status != "completed":
+        error = record["error"] or {"code": status, "message": "Job stopped", "exit_code": 1}
         exc = ToolkitError(
             error["code"], error["message"], error.get("exit_code", 1), details=error.get("details")
         )
