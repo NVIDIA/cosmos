@@ -336,8 +336,11 @@ The `--image` and `--video` flags reject `file://` and `s3://` with exit 2.
 
 ## Optional video plugin
 
-Video requires `cosmos-toolkit>=0.1.1,<0.2` to keep signed media URLs out of job reports
-and history. Upgrade the toolkit before installing Video if you have 0.1.0.
+Video requires `cosmos-toolkit>=0.1.1,<0.2`. Upgrade the toolkit before installing Video if you have 0.1.0.
+
+Keep job history private. Cosmos saves signed media links in the local job record so
+plugins can reuse completed steps when resuming a job. Anyone with a copy of the
+record can use those links until they expire.
 
 For local frame sampling, install system FFmpeg 4.4+ (both `ffmpeg` and `ffprobe` on `PATH`), then run
 `cosmos plugin install --name video` and `cosmos video chat --video clip.mp4 --fps 4 --prompt "What moves?"`.
@@ -348,13 +351,15 @@ The plugin replaces one local video in place, preserving the order of the other 
 Each JPEG follows a text block `Frame <index> at <seconds> s`. The source frame index starts at zero.
 Seconds are relative to the first video frame and have six decimal places. The reply records both
 values in `effective.sent_frame_indices` and `effective.sent_timestamps`.
+Sampling and chunking reject videos whose frame timestamps move backward.
 
 `cosmos video --probe` encodes and inspects a one-frame MPEG-4 clip without a model call.
 `cosmos video --check` checks FFmpeg and ffprobe, then queries the configured VLM's
 model list. Local actions remain available if the VLM is missing, unreachable or
 rejects the key. Before using `video chat`, check `capabilities.chat`. For a model
 or configuration failure, `capabilities.chat_reason` gives the error `code`, `message`
-and `next_action`. The offline `--probe` skips the VLM check.
+and `next_action`. The offline `--probe` skips the VLM check. Use `cosmos video chat --check`
+to check chat readiness. The plugin rejects `cosmos video chat --probe`.
 
 The same optional plugin provides local operations without a model endpoint:
 
@@ -383,6 +388,8 @@ publishing any files, the plugin checks the part count and each decoded frame co
 against the source. It runs up to
 eight single-threaded frame-count probes concurrently, limited by the CPU count. A mismatch
 returns `invalid_input` (exit 2). An existing empty directory keeps its permissions and ownership.
+If a chunk cannot be published, the plugin leaves earlier parts in place and lists their
+paths in `error.details.published_paths`. Choose a new directory for a retry.
 
 ### Frame I/O for other plugins
 
@@ -397,7 +404,9 @@ The following async operations run locally and create no toolkit jobs.
   exactly `n` frames, keeps frames in the zero-based interval `[i, j)` and returns
   the last retained PNG path. All frames must have the same dimensions.
 * `sequence.encode(target)` writes the retained frames to a new silent MP4.
-  Keep the temporary directory until encoding finishes.
+  The plugin publishes the file with a hard link after encoding finishes. Cancelling
+  during encoding leaves the destination available for a retry. Keep the temporary
+  directory until encoding finishes.
 
 ## Agent guide
 

@@ -10,6 +10,7 @@ import subprocess
 from contextlib import suppress
 from dataclasses import dataclass
 from fractions import Fraction
+from itertools import pairwise
 from pathlib import Path
 
 from cosmos_toolkit import ToolkitError
@@ -76,6 +77,13 @@ def probe_command(source, fps):
     )
 
 
+def frame_timestamps(frames):
+    timestamps = [frame["best_effort_timestamp"] for frame in frames]
+    if any(b < a for a, b in pairwise(timestamps)):
+        raise ToolkitError("invalid_input", "Video timestamps move backward", 2)
+    return timestamps
+
+
 def frame_commands(source, fps, probe):
     metadata = json.loads(probe)
     frames = metadata["frames"]
@@ -83,10 +91,10 @@ def frame_commands(source, fps, probe):
         raise ToolkitError("invalid_input", "Input contains no video frames", 2)
     tick = Fraction(metadata["streams"][0]["time_base"])
     start = Fraction(metadata["format"].get("start_time", "0"))
-    origin = frames[0]["best_effort_timestamp"] * tick
+    timestamps = frame_timestamps(frames)
+    origin = timestamps[0] * tick
     last_interval = -1
-    for index, frame in enumerate(frames):
-        pts = frame["best_effort_timestamp"]
+    for index, pts in enumerate(timestamps):
         seconds = pts * tick - origin
         interval = int(seconds * fps)
         if interval <= last_interval:

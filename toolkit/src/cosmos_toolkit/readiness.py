@@ -101,7 +101,7 @@ async def check(
         "capabilities": {},
         "blockers": [],
     }
-    ctx = Context(runtime, probing=probe)
+    ctx = Context(runtime, probing=probe, probe_action=action if probe else None)
     try:
         own = runtime.action_settings(tool) if tool.settings_from_config else {}
         if action or not own:

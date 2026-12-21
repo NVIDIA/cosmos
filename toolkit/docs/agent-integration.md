@@ -163,12 +163,19 @@ that recorded no reference reads none from `config.yaml` later. A plugin's `ctx.
 is the exception: it reads the `vlm` settings when the job first calls the model, not at
 submission.
 
-Job records mask HTTP(S) URLs with user information, queries or fragments, including
-URLs inside message blocks. Idempotency checks compare the full request. A runner
-reads the original URLs from a per-job file in `$COSMOS_HOME/job-urls` (directory
-0700, files 0600). Keep this directory private and out of exported artifacts.
-Completion removes the file. Only resumable actions retain it after a failed,
-cancelled or uncertain attempt. A missing or changed file stops recovery.
+Job history is for a single user. The local SQLite database keeps signed media
+links in inputs, observations and results. A plugin resuming a job can read a
+download link recorded by an earlier attempt. Idempotency checks compare the full
+request. Anyone who receives a job report or a copy of the database can use
+unexpired links. Keep both private. Diagnostic traces contain only metadata.
+
+Use secret settings for passwords and API keys. Cosmos rejects media URLs with
+user credentials or explicit password or API key parameters and redacts those URLs
+in observations and results. For a model endpoint with a token in the query, use
+`config.yaml` or `COSMOS_<TOOL>_ENDPOINT`. The job stores the base URL and a
+reference to the original setting. Execution stops if that setting changes or
+disappears. If an older job stored its links separately, submit a new job with
+the original links.
 
 | Event | Durable status |
 |---|---|

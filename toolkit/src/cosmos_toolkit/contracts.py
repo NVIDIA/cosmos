@@ -41,6 +41,7 @@ class Context:
     execution: Execution | None = None
     # True during the readiness check preceding a probe and during the probe itself.
     probing: bool = False
+    probe_action: str | None = None
 
     @property
     def job_id(self) -> str | None:

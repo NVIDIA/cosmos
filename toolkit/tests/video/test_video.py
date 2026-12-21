@@ -19,7 +19,7 @@ from cosmos_toolkit import ToolkitError, discovery
 from cosmos_toolkit.cli import cli
 
 
-def test_video_requires_toolkit_with_signed_url_protection():
+def test_video_requires_compatible_toolkit():
     root = Path(__file__).resolve().parents[2] / "plugins/video"
     project = tomllib.loads((root / "pyproject.toml").read_text())["project"]
     deps = (Requirement(item) for item in project["dependencies"])
@@ -270,7 +270,48 @@ def test_fractional_start_selects_non_keyframe_one_second_later(system_ffmpeg):
     path = Path(__file__).with_name("fractional-start.mp4")
     sampled = asyncio.run(frames(path, 1))
     assert [(i, t) for i, t, _ in sampled] == [(0, 0.0), (24, 1.0)]
-    assert sampled[0][2] != sampled[1][2]
+    # Select by decode order in an independent pass, without a timestamp seek.
+    expected = subprocess.check_output(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-i",
+            path,
+            "-vf",
+            "select=eq(n\\,24)",
+            "-frames:v",
+            "1",
+            "-c:v",
+            "mjpeg",
+            "-f",
+            "image2pipe",
+            "pipe:1",
+        ]
+    )
+    assert sampled[1][2] == expected != sampled[0][2]
+
+
+def test_sampling_rejects_backward_timestamps_before_decoding():
+    from cosmos_video.sampling import frame_commands
+
+    report = {
+        "streams": [{"time_base": "1/1"}],
+        "format": {},
+        "frames": [{"best_effort_timestamp": pts} for pts in (0, 1, 2, 0, 1, 2)],
+    }
+    with pytest.raises(ToolkitError, match="backward") as exc:
+        next(frame_commands("recording.mp4", 1, json.dumps(report)))
+    assert exc.value.exit_code == 2
+
+
+def test_chat_probe_cannot_claim_local_codec_success(invoke, system_ffmpeg, tmp_path):
+    reply = invoke("video", "chat", "--probe")
+    assert reply.exit_code == 3, reply.output
+    status = json.loads(reply.stdout)["result"]
+    assert not status["ready"] and "probe" not in status
+    assert status["blockers"][0]["code"] == "probe_unavailable"
+    assert not (tmp_path / "home/jobs.sqlite3").exists()
 
 
 def test_git_versions_use_libavformat():
@@ -360,7 +401,7 @@ def test_context_without_probe_flag_stays_offline(monkeypatch):
     assert not report["blockers"] and "chat" not in report["capabilities"]
 
 
-def test_chat_forwards_nested_signed_image_but_keeps_it_out_of_jobs(
+def test_chat_preserves_nested_signed_image_in_private_job_history(
     video_chat, system_ffmpeg, tmp_path
 ):
     invoke, post = video_chat
@@ -373,10 +414,10 @@ def test_chat_forwards_nested_signed_image_but_keeps_it_out_of_jobs(
     reply = invoke("--messages", json.dumps([{"role": "user", "content": content}]), "--fps", "4")
     assert reply.exit_code == 0, reply.output
     assert post.await_args.kwargs["json"]["messages"][0]["content"][-1] == content[-1]
-    assert "private-photo" not in reply.output
-    job_id = json.loads(reply.stdout)["job"]["job_id"]
-    for args in (["jobs", "list"], ["jobs", "get", job_id]):
+    job = json.loads(reply.stdout)["job"]
+    assert job["input"]["inputs"]["messages"][0]["content"] == content
+    for args in (["jobs", "list"], ["jobs", "get", job["job_id"]]):
         report = CliRunner().invoke(cli, args)
-        assert report.exit_code == 0 and "private-photo" not in report.output
-    for file in (tmp_path / "home").glob("jobs.sqlite3*"):
-        assert b"private-photo" not in file.read_bytes()
+        assert report.exit_code == 0 and image in report.output
+    trace = (tmp_path / "home/traces" / (job["job_id"] + ".jsonl")).read_text()
+    assert "private-photo" not in trace

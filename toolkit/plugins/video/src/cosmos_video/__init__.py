@@ -99,6 +99,12 @@ class Video(Tool):
     frame_io = frame_io
 
     async def probe(self, ctx, settings):
+        if getattr(ctx, "probe_action", None) == "chat":
+            raise ToolkitError(
+                "probe_unavailable",
+                "Use cosmos video chat --check for the VLM or cosmos video --probe for codecs",
+                3,
+            )
         # Check a real local round trip without a VLM request or a user job.
         return await frame_io.probe()
 

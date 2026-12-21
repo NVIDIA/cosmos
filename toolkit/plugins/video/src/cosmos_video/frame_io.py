@@ -3,6 +3,7 @@
 """Local frame I/O for tools that need to inspect or concatenate predicted clips."""
 
 import base64
+import os
 import struct
 import subprocess
 from pathlib import Path
@@ -146,6 +147,7 @@ class FrameSequence:
             await _decode(video, decoded, expected + 1, self._sync)
             if len(list(decoded.glob("*.png"))) != expected:
                 raise ToolkitError("backend_error", f"Expected {expected} predicted frames", 6)
+            dimensions = self._size
             for i in range(expected):
                 frame = decoded / f"{i}.png"
                 # The PNG encoder writes width and height in the first IHDR chunk.
@@ -154,17 +156,39 @@ class FrameSequence:
                 if len(header) != 24 or header[12:16] != b"IHDR":
                     raise ToolkitError("backend_error", "Invalid decoded frame", 6)
                 size = struct.unpack(">II", header[16:24])
-                if self._size is not None and self._size != size:
+                if dimensions is not None and dimensions != size:
                     raise ToolkitError("backend_error", "Inconsistent predicted frame sizes", 6)
-                self._size = size
-                if start <= i < stop:
-                    frame.rename(self.folder / f"{self._count}.png")
-                    self._count += 1
+                dimensions = size
+
+            # Move frames only after validating the entire clip, including the unused tail.
+            moved = []
+            try:
+                for i in range(start, stop):
+                    dest = self.folder / f"{self._count + len(moved)}.png"
+                    (decoded / f"{i}.png").rename(dest)
+                    moved.append(dest)
+            except OSError:
+                # These files are private to this sequence, not published outputs.
+                for frame in moved:
+                    frame.unlink(missing_ok=True)
+                raise
+            self._size = dimensions
+            self._count += len(moved)
         return self.folder / f"{self._count - 1}.png"
 
     async def encode(self, target: Path):
         """Write the selected frames to a new silent MP4."""
-        await _encode(self.folder, self.fps, target)
+        try:
+            with TemporaryDirectory(dir=target.parent) as tmp:
+                staged = Path(tmp) / "joined.mp4"
+                await _encode(self.folder, self.fps, staged)
+                os.link(staged, target)
+        except FileExistsError as exc:
+            raise ToolkitError("invalid_input", "Choose a new output file", 2) from exc
+        except OSError as exc:
+            raise ToolkitError(
+                "output_write", "Could not publish video. Check hard link support and free space"
+            ) from exc
 
 
 async def prepare(folder: Path, fps: int) -> FrameSequence:

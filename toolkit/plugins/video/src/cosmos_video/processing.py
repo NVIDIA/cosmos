@@ -17,7 +17,7 @@ from pydantic import Field
 
 from cosmos_toolkit import Empty, ToolkitError
 
-from .sampling import capture, communicate, local_command, version_async
+from .sampling import capture, communicate, frame_timestamps, local_command, version_async
 
 
 class VideoInfo(Empty):
@@ -179,7 +179,7 @@ async def _timeline(
             if frames := data.get("frames"):
                 scale = Fraction(data["streams"][0]["time_base"])
                 start = Fraction(data["format"].get("start_time", "0"))
-                return [frame["best_effort_timestamp"] for frame in frames], scale, start
+                return frame_timestamps(frames), scale, start
     raise ToolkitError("invalid_input", "Input has no video frames", 2)
 
 
@@ -377,18 +377,17 @@ async def chunk(source: str | Path, seconds: float, output_dir: str | Path) -> C
                 for file, target in zip(staged, paths, strict=True)
             ]
             result = ChunkOutput(paths=paths, files=files, start_timestamps=starts)
-            published = []
-            try:
-                for file, target in zip(staged, paths, strict=True):
+            # Ownership can change between checking and deleting a published path.
+            # Leave completed parts in place and report which links succeeded.
+            for index, (file, target) in enumerate(zip(staged, paths, strict=True)):
+                try:
                     os.link(file, target)
-                    published.append((file, target))
-            except BaseException:
-                # Keep staged links alive until rollback. Never follow a replacement symlink.
-                for file, target in published:
-                    with suppress(OSError):
-                        if os.path.samestat(file.stat(), target.lstat()):
-                            target.unlink()
-                raise
+                except OSError as exc:
+                    raise ToolkitError(
+                        "output_write",
+                        "Could not publish video chunks",
+                        details={"published_paths": [str(p) for p in paths[:index]]},
+                    ) from exc
         return result
     except BaseException as exc:
         if created:

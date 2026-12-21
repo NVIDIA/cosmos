@@ -267,10 +267,37 @@ def test_clip_uses_first_video_frame_and_accepts_literal_paths(
 
 @pytest.mark.usefixtures("system_ffmpeg")
 def test_batched_cuts_match_single_pass(tmp_path, monkeypatch, processing):
+    # Unlike the constant-color audio fixture, all 36 source frames are distinct.
+    source = Path(__file__).with_name("fractional-start.mp4")
+    single = asyncio.run(processing.chunk(source, 0.25, tmp_path / "single"))
     monkeypatch.setattr(processing, "_CUTS_PER_BATCH", 2)
-    result = asyncio.run(processing.chunk(AUDIO_LEAD, 2 / 3, tmp_path / "parts"))
-    assert [video_only_frame_count(p) for p in result.paths] == [20, 20, 20, 20, 10]
-    assert result.start_timestamps == pytest.approx([i * 2 / 3 for i in range(5)])
+    batched = asyncio.run(processing.chunk(source, 0.25, tmp_path / "batched"))
+    assert single.start_timestamps == batched.start_timestamps == [i / 4 for i in range(6)]
+
+    def decode(path):
+        return subprocess.check_output(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-i",
+                path,
+                "-vf",
+                "scale=4:4",
+                "-pix_fmt",
+                "rgb24",
+                "-c:v",
+                "rawvideo",
+                "-f",
+                "image2pipe",
+                "-",
+            ]
+        )
+
+    reference = [decode(path) for path in single.paths]
+    frames = [part[i : i + 48] for part in reference for i in range(0, len(part), 48)]
+    assert len(frames) == len(set(frames)) == 36
+    assert [decode(path) for path in batched.paths] == reference
 
 
 @pytest.mark.usefixtures("system_ffmpeg")
@@ -292,12 +319,26 @@ def test_failed_publication_preserves_an_existing_directory(
             dest.write_bytes(b"another writer")
         actual_link(source, dest)
 
+    # Interpose at the last possible instant, after any ownership check.
+    unlink = Path.unlink
+
+    def replace_before_unlink(path, *args, **kwargs):
+        if path == first:
+            other = tmp_path / "other.mp4"
+            other.write_bytes(b"late replacement")
+            other.replace(path)
+        unlink(path, *args, **kwargs)
+
     monkeypatch.setattr(os, "link", conflict_on_second_part)
-    with pytest.raises(ToolkitError, match="Could not publish"):
+    monkeypatch.setattr(Path, "unlink", replace_before_unlink)
+    with pytest.raises(ToolkitError, match="Could not publish") as error:
         asyncio.run(processing.chunk(VIDEO, 0.4, folder))
-    assert set(folder.iterdir()) == ({first, second} if replacement else {second})
+    assert set(folder.iterdir()) == {first, second}
+    assert error.value.details == {"published_paths": [str(first)]}
     if replacement:
         assert first.read_bytes() == b"replacement"
+    else:
+        assert video_only_frame_count(first) == 2
     assert second.read_bytes() == b"another writer"
 
 
@@ -542,3 +583,73 @@ def test_clip_never_replaces_last_moment_writer(processing, tmp_path, monkeypatc
     with pytest.raises(ToolkitError, match="new output file"):
         asyncio.run(processing.clip(VIDEO, 0.09, 0.6, dest))
     assert dest.read_bytes() == b"first writer"
+
+
+@pytest.mark.parametrize("failure", ["move", "dimensions"])
+def test_append_failure_is_retryable(tmp_path, monkeypatch, failure):
+    from cosmos_video import frame_io
+
+    folder = tmp_path / "frames"
+    folder.mkdir()
+    seq = frame_io.FrameSequence(folder, 5, ())
+
+    async def decode(video, dest, limit, sync):
+        for i in range(3):
+            width = 16 if video == "bad" and failure == "dimensions" and i == 2 else 8
+            header = bytes(12) + b"IHDR" + width.to_bytes(4, "big") + (8).to_bytes(4, "big")
+            (dest / f"{i}.png").write_bytes(header + bytes([i]))
+
+    monkeypatch.setattr(frame_io, "_decode", decode)
+    rename = Path.rename
+
+    def fail_second(path, dest):
+        if dest == folder / "1.png":
+            raise OSError("second move failed")
+        return rename(path, dest)
+
+    with monkeypatch.context() as patch:
+        if failure == "move":
+            patch.setattr(Path, "rename", fail_second)
+        with pytest.raises(OSError if failure == "move" else ToolkitError):
+            asyncio.run(seq.append("bad", expected=3, start=0, stop=2))
+    assert list(folder.iterdir()) == []
+    assert seq._size is None and seq._count == 0
+    last = asyncio.run(seq.append("good", expected=3, start=0, stop=3))
+    assert last == folder / "2.png"
+    assert [p.read_bytes()[-1] for p in sorted(folder.iterdir())] == [0, 1, 2]
+
+
+def test_frame_encode_cancel_and_retry(tmp_path, monkeypatch):
+    from cosmos_video import frame_io
+
+    folder = tmp_path / "frames"
+    folder.mkdir()
+    seq = frame_io.FrameSequence(folder, 5, ())
+    target = tmp_path / "joined.mp4"
+    started = asyncio.Event()
+
+    async def encode(folder, fps, path):
+        if not started.is_set():
+            path.write_bytes(b"partial")
+            started.set()
+            await asyncio.sleep(60)
+        with path.open("xb") as stream:
+            stream.write(b"complete")
+
+    monkeypatch.setattr(frame_io, "_encode", encode)
+
+    async def cancel_then_retry():
+        task = asyncio.create_task(seq.encode(target))
+        await asyncio.wait_for(started.wait(), timeout=5)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert list(tmp_path.iterdir()) == [folder]
+        await seq.encode(target)
+        assert target.read_bytes() == b"complete"
+        target.write_bytes(b"another writer")
+        with pytest.raises(ToolkitError):
+            await seq.encode(target)
+        assert target.read_bytes() == b"another writer"
+
+    asyncio.run(cancel_then_retry())
