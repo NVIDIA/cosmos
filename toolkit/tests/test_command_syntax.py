@@ -341,6 +341,26 @@ def test_implicit_readiness_checks_do_not_create_jobs(disk, invoke, monkeypatch,
     assert response.exit_code == 0, response.output
 
 
+def test_human_readiness_failure_shows_blocker_and_next_action(invoke, runtime):
+    machine = invoke("generate", "--check")
+    human = invoke("--human", "generate", "--check")
+
+    assert machine.exit_code == human.exit_code == 3
+    report = json.loads(machine.stdout)
+    assert report["ok"] is report["result"]["ready"] is False
+    assert report["error"] == {
+        "code": "configuration",
+        "message": "Tool is not ready; see blockers",
+    }
+    [blocker] = report["result"]["blockers"]
+    assert blocker["code"] == "configuration"
+    assert "endpoint" in blocker["message"]
+    assert "cosmos configure --endpoint" in blocker["next_action"]
+    assert blocker["message"] in human.stdout
+    assert blocker["next_action"] in human.stdout
+    assert not (runtime.home / "jobs.sqlite3").exists()
+
+
 @pytest.mark.parametrize("tool", ["generate", "vlm", "plugin", "echo"])
 def test_framework_check_is_a_flag(disk, invoke, tool):
     response = invoke(tool, "check")
@@ -397,7 +417,10 @@ def test_plugin_probe_runs_its_optional_hook_without_creating_a_job(disk, invoke
     assert not (runtime.home / "jobs.sqlite3").exists()
 
 
-def test_alias_readiness_probe_and_execution_use_the_same_endpoint(disk, runtime, invoke):
+def test_alias_readiness_probe_and_execution_use_the_same_endpoint(
+    disk, runtime, invoke, monkeypatch
+):
+    monkeypatch.delenv("COSMOS_ECHO_ENDPOINT", raising=False)
     (disk / "__init__.py").write_text("""from cosmos_toolkit import Action, Empty, Tool
 class Settings(Empty):
     endpoint: str

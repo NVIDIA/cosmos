@@ -75,6 +75,8 @@ def emit(value: Any) -> None:
     else:
         error = value["error"]
         click.echo(f"Error [{error['code']}]: {error['message']}")
+        if blockers := value.get("result", {}).get("blockers"):
+            click.echo(_human_text({"blockers": blockers}))
 
 
 def _mapping(raw: str | None, label: str) -> dict[str, Any]:
