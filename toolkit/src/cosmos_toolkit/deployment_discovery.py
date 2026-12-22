@@ -119,15 +119,28 @@ def deployment_matches(
     config = runtime.config()
     if isinstance(tool, ExternalGuidance):
         block = dict(config.settings.get(tool.name, {}))
-        own = block.pop("actions", None)
-        if own is None:
-            own = {}
-        if not isinstance(own, dict) or any(
-            value is not None and not isinstance(value, dict) for value in own.values()
+        saved_actions = block.get("actions")
+        own = {}
+        # A mapping of action names to settings can also be a plugin-owned field.
+        if (
+            not tool.metadata.actions_is_setting
+            and isinstance(saved_actions, dict)
+            and all(
+                isinstance(name, str) and name and (value is None or isinstance(value, dict))
+                for name, value in saved_actions.items()
+            )
         ):
-            raise ToolkitError("configuration", f"Invalid settings.{tool.name}.actions", 3)
+            own = saved_actions
         annotations = dict.fromkeys(tool.metadata.identity_fields, str)
-        actions = tool.metadata.actions or ("",)
+        actions = tool.metadata.actions
+        if actions is None:
+            actions = tuple(
+                dict.fromkeys(
+                    [name for resource in tool.resources.values() for name in resource.actions]
+                    + list(own)
+                )
+            )
+        actions = actions or ("",)
     else:
         block = dict(config.settings.get(tool.name, {})) if tool.settings_from_config else {}
         own = runtime.action_settings(tool, config) if tool.settings_from_config else {}

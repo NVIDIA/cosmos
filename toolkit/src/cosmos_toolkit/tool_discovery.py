@@ -5,6 +5,7 @@
 import json
 import re
 from importlib.resources import files
+from math import isfinite
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -89,20 +90,29 @@ def _bytes(tool: Tool | ExternalGuidance, resource_id: str, resource: Resource) 
         ) from exc
 
 
+def _finite_json_float(token: str) -> float:
+    value = float(token)
+    if not isfinite(value):
+        raise ValueError("JSON number is nonfinite")
+    return value
+
+
 def _decode(resource_id: str, media_type: str, data: bytes) -> Any:
     try:
         if media_type == "application/json":
-            return json.loads(data)
+            return json.loads(
+                data, parse_float=_finite_json_float, parse_constant=_finite_json_float
+            )
         if media_type.startswith("text/"):
             return data.decode("utf-8")
-    except json.JSONDecodeError as exc:
-        raise ToolkitError(
-            "plugin_contract", f"Resource {resource_id!r} contains invalid JSON", 3
-        ) from exc
     except UnicodeDecodeError as exc:
         encoding = "text encoding" if media_type == "application/json" else "UTF-8"
         raise ToolkitError(
             "plugin_contract", f"Resource {resource_id!r} has invalid {encoding}", 3
+        ) from exc
+    except ValueError as exc:
+        raise ToolkitError(
+            "plugin_contract", f"Resource {resource_id!r} contains invalid JSON", 3
         ) from exc
     return None
 

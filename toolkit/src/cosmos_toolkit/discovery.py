@@ -41,6 +41,7 @@ REFERENCE = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*:[A-Za-z_]\w*(?:\.[A-Za-
 class GuidanceManifest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     actions: tuple[Name, ...] | None = None
+    actions_is_setting: bool = False
     identity_fields: tuple[Literal["endpoint", "model", "backend"], ...] = ()
     resources: dict[str, Resource] = Field(default_factory=dict)
 

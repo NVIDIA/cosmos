@@ -393,7 +393,11 @@ files in the wheel. Resource `path` values are relative to the manifest director
 
 For external `--deployment` matching, `identity_fields` opts into reading string values
 for `endpoint`, `model`, and `backend` from saved bindings and their environment
-overrides. For a configured endpoint, saved server metadata can supply the engine
+overrides. If the tool-level action list is omitted, discovery uses action names
+from resource scopes and saved bindings. When a plugin's own `actions` setting
+has the same mapping structure as per-action bindings, declare
+`actions_is_setting = true` under `[guidance.<tool>]` to preserve that setting.
+For a configured endpoint, saved server metadata can supply the engine
 and version. For a NIM binding with no model value, a sole saved server model can
 supply the model. Other missing values remain unknown.
 

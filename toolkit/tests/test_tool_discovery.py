@@ -236,10 +236,88 @@ applicability = {backends = ["example"], models = ["model-a"]}
     assert binding["profile_match"]["candidates"][0]["missing"] == ["model"]
 
 
+def test_external_deployment_infers_actions_from_resources_and_saved_bindings(
+    disk, invoke, runtime, monkeypatch
+):
+    monkeypatch.delenv("COSMOS_ECHO_BACKEND", raising=False)
+    add_guidance(
+        disk,
+        """
+[guidance.echo]
+identity_fields = ["backend"]
+
+[guidance.echo.resources.read-profile]
+kind = "profile"
+summary = "Read deployment"
+content = "Read"
+actions = ["read", "inspect"]
+applicability = {backends = ["example"]}
+""",
+    )
+    (disk / "__init__.py").write_text('raise RuntimeError("Plugin import should never run")\n')
+    runtime.save(
+        Config(
+            settings={
+                "echo": {
+                    "backend": "example",
+                    "actions": {"read": {"backend": "example"}, "write": {"backend": "other"}},
+                }
+            }
+        )
+    )
+    unfiltered = result(invoke, "echo", "guide", "--deployment")
+    bindings = {
+        binding["action"]: binding for binding in unfiltered["model_backend"]["deployments"]
+    }
+    filtered = result(invoke, "echo", "guide", "--deployment", "--action", "read")
+    assert filtered["model_backend"]["deployments"] == [bindings["read"]]
+    assert set(bindings) == {"read", "inspect", "write"}
+    assert bindings["read"]["profile_match"]["ids"] == ["read-profile"]
+    assert bindings["inspect"]["profile_match"]["ids"] == ["read-profile"]
+    assert bindings["write"]["backend"] == "other"
+    assert bindings["write"]["profile_match"]["status"] == "none"
+
+
+@pytest.mark.parametrize(
+    ("actions", "manifest_flag"),
+    [(["foo", "bar"], ""), ({"read": {"model": "other"}}, "actions_is_setting = true")],
+    ids=["list", "mapping"],
+)
+def test_external_deployment_preserves_plugin_owned_actions_setting(
+    disk, invoke, runtime, monkeypatch, actions, manifest_flag
+):
+    monkeypatch.delenv("COSMOS_ECHO_MODEL", raising=False)
+    add_guidance(
+        disk,
+        f"""
+[guidance.echo]
+identity_fields = ["model"]
+{manifest_flag}
+
+[guidance.echo.resources.shared-profile]
+kind = "profile"
+summary = "Shared deployment"
+content = "Shared"
+applicability = {{models = ["model-a"]}}
+""",
+    )
+    (disk / "__init__.py").write_text('raise RuntimeError("Plugin import should never run")\n')
+    runtime.save(Config(settings={"echo": {"model": "model-a", "actions": actions}}))
+    guided = result(invoke, "echo", "guide", "--deployment")
+    [binding] = guided["model_backend"]["deployments"]
+    assert binding["action"] == ""
+    assert binding["model"] == "model-a"
+    assert binding["profile_match"]["ids"] == ["shared-profile"]
+
+
 @pytest.mark.parametrize(
     ("media_type", "data", "message"),
     [
         ("application/json", b'{"value":', "contains invalid JSON"),
+        ("application/json", b'{"value": NaN}', "contains invalid JSON"),
+        ("application/json", b'{"value": Infinity}', "contains invalid JSON"),
+        ("application/json", b'{"value": -Infinity}', "contains invalid JSON"),
+        ("application/json", b'{"value": 1e400}', "contains invalid JSON"),
         ("text/markdown", b"hello\xff", "has invalid UTF-8"),
     ],
 )
