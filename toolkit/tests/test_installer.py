@@ -194,7 +194,7 @@ def test_remote_checkout_uses_real_git_before_install(tmp_path, monkeypatch):
     import hashlib
     import subprocess
 
-    from cosmos_toolkit.discovery import MANIFEST, Manifest
+    from cosmos_toolkit.discovery import MANIFEST, PluginMetadata
 
     repo = tmp_path / "repo"
     package = repo / "plugins" / "sample"
@@ -216,7 +216,7 @@ def test_remote_checkout_uses_real_git_before_install(tmp_path, monkeypatch):
     git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "fixture")
     sha = git("rev-parse", "HEAD")
     item = CatalogEntry(
-        **Manifest.model_validate(
+        **PluginMetadata.model_validate(
             {
                 "name": "sample",
                 "summary": "Sample",
