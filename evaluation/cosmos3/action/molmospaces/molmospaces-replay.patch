@@ -1,0 +1,107 @@
+diff --git a/molmo_spaces/evaluation/json_eval_runner.py b/molmo_spaces/evaluation/json_eval_runner.py
+index c90527f..1ec1cb8 100644
+--- a/molmo_spaces/evaluation/json_eval_runner.py
++++ b/molmo_spaces/evaluation/json_eval_runner.py
+@@ -23,6 +23,7 @@ Usage:
+ """
+
+ import logging
++import re
+ from collections import defaultdict
+ from pathlib import Path
+
+@@ -37,6 +38,32 @@ from molmo_spaces.utils.profiler_utils import DatagenProfiler
+ log = logging.getLogger(__name__)
+
+
++JSON_EVAL_BATCH_SUFFIX_RE = re.compile(r"_batch_(\d+)_of_(\d+)$")
++
++
++def _slice_episodes_for_batch(
++    episodes: list[EpisodeSpec], batch_suffix: str
++) -> list[EpisodeSpec]:
++    """Return the subset of a house's JSON episodes assigned to a batch."""
++    match = JSON_EVAL_BATCH_SUFFIX_RE.match(batch_suffix)
++    if match is None:
++        return episodes
++
++    batch_num = int(match.group(1))
++    total_batches = int(match.group(2))
++    if total_batches <= 1:
++        return episodes
++    if batch_num < 1 or batch_num > total_batches:
++        raise ValueError(f"Invalid JSON eval batch suffix: {batch_suffix}")
++
++    total = len(episodes)
++    base = total // total_batches
++    extra = total % total_batches
++    start = (batch_num - 1) * base + min(batch_num - 1, extra)
++    count = base + (1 if batch_num <= extra else 0)
++    return episodes[start : start + count]
++
++
+ class JsonEvalRunner(ParallelRolloutRunner):
+     """
+     Evaluation runner for JSON-based benchmarks.
+@@ -231,6 +258,10 @@ class JsonEvalRunner(ParallelRolloutRunner):
+             )
+             return [], None
+
++        house_episodes = _slice_episodes_for_batch(house_episodes, batch_suffix)
++        if not house_episodes:
++            return [], None
++
+         # Apply custom object replacement if requested
+         add_custom_object = eval_params.add_custom_object
+         custom_object_path = eval_params.custom_object_path
+diff --git a/molmo_spaces/tasks/json_eval_task_sampler.py b/molmo_spaces/tasks/json_eval_task_sampler.py
+index 98e136b..06ded6d 100644
+--- a/molmo_spaces/tasks/json_eval_task_sampler.py
++++ b/molmo_spaces/tasks/json_eval_task_sampler.py
+@@ -362,31 +362,9 @@ class JsonEvalTaskSampler(BaseMujocoTaskSampler):
+
+         om = env.object_managers[env.current_batch_index]
+         pickup_obj = om.get_object_by_name(self.episode_spec.task["pickup_obj_name"])
+-        from molmo_spaces.utils.grasps import get_joint_grasp_path
+
+         if not isinstance(pickup_obj, MlSpacesArticulationObject):
+             return
+-        # only do MlSpacesArticulationObject
+-        # initialize the task target state
+-        joint_names = pickup_obj.joint_names
+-        joint_names_with_grasp_file = []
+-        for joint_name in joint_names:
+-            thor_object_name = (
+-                env.current_scene_metadata.get("objects", {})
+-                .get(pickup_obj.name, {})
+-                .get("asset_id", None)
+-            )
+-            thor_joint_name = (
+-                env.current_scene_metadata.get("objects", {})
+-                .get(pickup_obj.name, {})
+-                .get("name_map", {})
+-                .get("joints", {})
+-                .get(joint_name, None)
+-            )
+-            if get_joint_grasp_path(thor_object_name, thor_joint_name) is not None:
+-                joint_names_with_grasp_file.append(joint_name)
+-        if len(joint_names_with_grasp_file) == 0:
+-            raise ValueError(f"No joints with grasp file found for {pickup_obj.name}")
+
+         target_joint_name = None
+         try:
+@@ -395,9 +373,12 @@ class JsonEvalTaskSampler(BaseMujocoTaskSampler):
+             log.warning(f"Not setting joint of {pickup_obj}")
+             return
+
+-        target_joint_index = list(joint_names).index(target_joint_name)
++        joint_names = list(pickup_obj.joint_names)
++        target_joint_index = joint_names.index(target_joint_name)
+         try:
+-            joint_start_position = self.episode_spec.task["joint_start_position"][0]
++            joint_start_position = self.episode_spec.task["joint_start_position"]
++            if isinstance(joint_start_position, list):
++                joint_start_position = joint_start_position[0]
+         except (AttributeError, KeyError) as e:
+             log.warning("Not setting joint.")
+             raise e
