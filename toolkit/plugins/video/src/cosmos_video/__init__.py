@@ -39,7 +39,6 @@ async def chat(ctx, inputs, settings):
             raise ToolkitError("invalid_input", "Expected a local video file", 2)
     except (OSError, RuntimeError, ValueError) as exc:
         raise ToolkitError("invalid_input", "Could not read the local video", 2) from exc
-    vlm_settings = ctx.vlm.settings
     blocks, indices, timestamps = [], [], []
     async for index, seconds, jpeg in sample_frames_async(path, inputs.fps):
         budget.consume(len(jpeg))
@@ -50,9 +49,7 @@ async def chat(ctx, inputs, settings):
         blocks.append({"type": "image_url", "image_url": {"url": url}})
     content[position : position + 1] = blocks
     controls = inputs.model_dump(include={"seed", "max_tokens"}, exclude_none=True)
-    reply = await ctx.vlm.chat(
-        messages=history, tools=inputs.tools, settings=vlm_settings, **controls
-    )
+    reply = await ctx.vlm.chat(messages=history, tools=inputs.tools, settings=settings, **controls)
     result = reply.model_dump()
     result["effective"].update(sent_frame_indices=indices, sent_timestamps=timestamps)
     return SampleOutput.model_validate({**result, "requested_fps": inputs.fps})
@@ -97,6 +94,17 @@ async def chunk_video(ctx, inputs, settings):
 
 class Video(Tool):
     frame_io = frame_io
+
+    def snapshot_settings(self, runtime, overrides, action):
+        snapshot = super().snapshot_settings(runtime, overrides, action)
+        if action == "chat":
+            snapshot["vlm"] = runtime.snapshot_settings(VLM_TOOL, {})
+        return snapshot
+
+    def restore_settings(self, runtime, snapshot):
+        if "vlm" in snapshot:
+            return runtime.restore_settings(VLM_TOOL, snapshot["vlm"])
+        return super().restore_settings(runtime, snapshot)
 
     async def probe(self, ctx, settings):
         if getattr(ctx, "probe_action", None) == "chat":

@@ -26,17 +26,19 @@ def test_video_requires_compatible_toolkit():
     toolkit = next(dep for dep in deps if dep.name == "cosmos-toolkit")
     manifest = discovery.read_manifest(root / "src/cosmos_video/cosmos-plugin.toml")
     assert "0.1.0" not in toolkit.specifier
-    assert "0.1.1" in toolkit.specifier
+    assert "0.1.1" not in toolkit.specifier
+    assert "0.1.2" in toolkit.specifier
     assert toolkit.specifier == manifest.requires_toolkit
 
 
-def test_video_rejects_old_toolkit_before_chat(monkeypatch, invoke):
-    monkeypatch.setattr(discovery, "__version__", "0.1.0")
+@pytest.mark.parametrize("old", ["0.1.0", "0.1.1"])
+def test_video_rejects_old_toolkit_before_chat(monkeypatch, invoke, old):
+    monkeypatch.setattr(discovery, "__version__", old)
     reply = invoke("video", "chat", "--video", "input.mp4", "--fps", "4", "--prompt", "What moves?")
     assert reply.exit_code == 3, reply.output
     error = json.loads(reply.stdout)["error"]
     assert error["code"] == "incompatible"
-    assert ">=0.1.1" in error["message"]
+    assert ">=0.1.2" in error["message"]
 
 
 async def frames(path, fps):
@@ -421,3 +423,87 @@ def test_chat_preserves_nested_signed_image_in_private_job_history(
         assert report.exit_code == 0 and image in report.output
     trace = (tmp_path / "home/traces" / (job["job_id"] + ".jsonl")).read_text()
     assert "private-photo" not in trace
+
+
+def test_chat_gateway_error_preserves_media_link(video_chat, system_ffmpeg, monkeypatch, runtime):
+    invoke, post = video_chat
+    endpoint = "https://gateway.test/v1?token=private-gateway"
+    monkeypatch.setenv("COSMOS_VLM_ENDPOINT", endpoint)
+    clip = Path(__file__).with_name("rotated-vfr.mp4")
+    image = "https://media.test/still?token=signed-image"
+    content = [
+        {"type": "image_url", "image_url": {"url": image}},
+        {"type": "video_url", "video_url": {"url": str(clip)}},
+    ]
+    post.return_value = httpx.Response(
+        400,
+        request=httpx.Request("POST", endpoint),
+        json={"error": {"message": f"Rejected {endpoint}"}},
+    )
+    reply = invoke("--messages", json.dumps([{"role": "user", "content": content}]), "--fps", "1")
+    assert reply.exit_code == 6, reply.output
+    assert "private-gateway" not in reply.output
+    error = json.loads(reply.stdout)["error"]
+    assert "Rejected" in error["details"]["message"]
+    store = runtime.jobstore
+    job = store.list()[0]
+    assert job.error["details"] == error["details"]
+    assert b"private-gateway" not in store.path.read_bytes()
+    assert image in json.dumps(job.input)
+
+
+@pytest.mark.parametrize("change", ["model", "endpoint", "credential"])
+def test_chat_retry_binds_vlm_settings(video_chat, system_ffmpeg, monkeypatch, runtime, change):
+    from cosmos_toolkit.runtime import Config
+
+    invoke, post = video_chat
+    monkeypatch.delenv("COSMOS_VLM_ENDPOINT")
+    monkeypatch.delenv("COSMOS_VLM_MODEL")
+    settings = {"endpoint": "https://a.test/v1", "model": "model-a", "api_key": {"env": "KEY_A"}}
+    monkeypatch.setenv("KEY_A", "secret-a")
+    monkeypatch.setenv("KEY_B", "secret-b")
+    runtime.save(Config(settings={"vlm": settings}))
+    clip = Path(__file__).with_name("rotated-vfr.mp4")
+    args = ["--video", str(clip), "--fps", "1", "--prompt", "Describe", "--idempotency-key"]
+    first = invoke(*args, "retry")
+    assert first.exit_code == 0, first.output
+    assert "secret-a" not in first.output
+    job = json.loads(first.stdout)["job"]
+    again = invoke(*args, "retry")
+    assert json.loads(again.stdout)["job"]["job_id"] == job["job_id"]
+    updated = {
+        "model": {"model": "model-b"},
+        "endpoint": {"endpoint": "https://b.test/v1"},
+        "credential": {"api_key": {"env": "KEY_B"}},
+    }[change]
+    runtime.save(Config(settings={"vlm": settings | updated}))
+    conflict = invoke(*args, "retry")
+    assert conflict.exit_code == 2 and "different input/settings" in conflict.output
+    post.assert_awaited_once()
+    fresh = invoke(*args, "new")
+    assert fresh.exit_code == 0, fresh.output
+    assert post.await_count == 2
+    assert post.await_args.kwargs["json"]["model"] == updated.get("model", "model-a")
+    assert post.await_args.args[0].startswith(updated.get("endpoint", settings["endpoint"]))
+    assert job["input"]["settings"]["vlm"]["api_key"]["$cosmos_secret"]["reference"] == {
+        "env": "KEY_A"
+    }
+
+
+def test_chat_runner_uses_the_submitted_binding(video_chat, system_ffmpeg, monkeypatch):
+    from cosmos_toolkit import execution
+
+    invoke, post = video_chat
+    run_job = execution.run_job
+
+    async def change_before_launch(*args, **kwargs):
+        monkeypatch.setenv("COSMOS_VLM_ENDPOINT", "https://other.test/v1")
+        monkeypatch.setenv("COSMOS_VLM_MODEL", "other")
+        return await run_job(*args, **kwargs)
+
+    monkeypatch.setattr(execution, "run_job", change_before_launch)
+    clip = Path(__file__).with_name("rotated-vfr.mp4")
+    reply = invoke("--video", str(clip), "--fps", "1", "--prompt", "Describe")
+    assert reply.exit_code == 0, reply.output
+    assert post.await_args.args[0] == "https://example.test/v1/chat/completions"
+    assert post.await_args.kwargs["json"]["model"] == "test"

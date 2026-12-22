@@ -138,6 +138,9 @@ async def open_video(ctx, client, settings, fields, files):
         await cancel_job(ctx, client, url, job_id)
         raise
 
+    if ctx.on_video_completed is not None:
+        ctx.on_video_completed(job)
+
     # A completed artifact is usable even when the provider's optional metadata is malformed.
     def reported(key, *types):
         value = job.get(key)

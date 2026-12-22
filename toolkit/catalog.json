@@ -20,14 +20,14 @@
       "name": "video",
       "summary": "Inspect, clip, chunk and sample local video with system FFmpeg",
       "distribution": "cosmos-video",
-      "requires_toolkit": ">=0.1.1,<0.2",
+      "requires_toolkit": ">=0.1.2,<0.2",
       "listed": true,
       "tools": {
         "video": "cosmos_video:Video"
       },
       "path": "toolkit/plugins/video",
       "manifest": "toolkit/plugins/video/src/cosmos_video/cosmos-plugin.toml",
-      "manifest_sha256": "3b8c2fa511320681aa3a08f8d6f90a26227e5f3cd1e96e1f9f7fc21b7bbae085"
+      "manifest_sha256": "4659c3db11f0606d3dc68a757942d1e69b34f85e0c440453b616173b1ee09d57"
     }
   ]
 }

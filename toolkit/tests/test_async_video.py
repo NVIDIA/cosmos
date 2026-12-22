@@ -295,3 +295,43 @@ def test_jobs_cancel_during_poll(video_cli, runtime, invoke, monkeypatch):
     assert reply.exit_code == 130, reply.output
     assert json.loads(reply.stdout)["job"]["status"] == "cancelled"
     assert calls == [("POST", "/v1/videos"), ("DELETE", "/v1/videos/j")]
+
+
+@pytest.mark.parametrize("mode", ["immediate", "polled", "failed", "sync", "nim"])
+def test_generate_video_completion_callback(mode, runtime, tmp_path, delays, monkeypatch):
+    import base64
+    from unittest.mock import Mock
+
+    from cosmos_toolkit import Context, ToolkitError
+    from cosmos_toolkit.generate import Predict, Settings, generate_video
+
+    backend = {"sync": "openai.video.sync", "nim": "nim"}.get(mode, "openai.video.async")
+    settings = Settings(endpoint="https://model.test/v1", model="fixture", backend=backend)
+    inputs = Predict(prompt="test", output=tmp_path / "out.mp4")
+    completed = {"id": "j1", "status": "completed", "num_frames": 17}
+
+    def serve(request):
+        if mode == "nim":
+            return httpx.Response(200, json={"b64_video": base64.b64encode(MP4).decode()})
+        if mode == "sync" or request.url.path.endswith("/content"):
+            return httpx.Response(200, content=MP4, headers={"content-type": "video/mp4"})
+        if mode == "failed":
+            return httpx.Response(200, json={"id": "j1", "status": "failed", "error": "rejected"})
+        if mode == "polled" and request.method == "POST":
+            return httpx.Response(202, json={"id": "j1", "status": "queued"})
+        return httpx.Response(200, json=completed)
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(serve), **kw)
+    )
+    seen = []
+    ctx = Context(runtime, Mock(), on_video_completed=seen.append)
+    call = generate_video(ctx, inputs, settings)
+    if mode == "failed":
+        with pytest.raises(ToolkitError):
+            asyncio.run(call)
+    else:
+        assert Path(asyncio.run(call).path).read_bytes() == MP4
+    assert seen == ([completed] if mode in ("immediate", "polled") else [])
+    assert bool(delays) == (mode == "polled")

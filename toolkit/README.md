@@ -336,7 +336,10 @@ The `--image` and `--video` flags reject `file://` and `s3://` with exit 2.
 
 ## Optional video plugin
 
-Video requires `cosmos-toolkit>=0.1.1,<0.2`. Upgrade the toolkit before installing Video if you have 0.1.0.
+Video requires `cosmos-toolkit>=0.1.2,<0.2`. Upgrade the toolkit before installing Video.
+At submission, `video chat` saves the VLM settings and credential reference. Use a new
+idempotency key after changing the model, endpoint or credential reference. The local
+actions `inspect`, `clip` and `chunk` work without a configured VLM.
 
 Keep job history private. Cosmos saves signed media links in the local job record so
 plugins can reuse completed steps when resuming a job. Anyone with a copy of the
