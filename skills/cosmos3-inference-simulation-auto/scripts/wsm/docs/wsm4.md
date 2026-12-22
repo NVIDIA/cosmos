@@ -58,9 +58,13 @@ environment:
 pip install .
 ```
 
-Rendering requires an NVIDIA GPU, OpenGL/EGL libraries (`libGL.so.1`,
+Production rendering requires an NVIDIA GPU, OpenGL/EGL libraries (`libGL.so.1`,
 `libEGL.so.1`), and FFmpeg with H.264 encoding. For containers, enable graphics
 support with `NVIDIA_DRIVER_CAPABILITIES=compute,utility,graphics`.
+For CI and previews, `gl_backend=auto` (the default) also renders without an
+NVIDIA GPU: on Linux through Mesa's software EGL (llvmpipe) and on macOS through
+CGL. These paths are much slower and can differ from NVIDIA output by a pixel at
+anti-aliased edges; use NVIDIA EGL for production controls.
 See the [installation instructions](../README.md#install) for system packages,
 including the headers needed when installing on Linux ARM.
 

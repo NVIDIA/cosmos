@@ -31,7 +31,7 @@ from cosmos_auto.wm.camera.ftheta import FThetaCamera
 from cosmos_auto.wm.camera.pinhole import PinholeCamera
 from cosmos_auto.wm.chunk_utils import get_output_chunk_starts, get_render_frame_ids
 from cosmos_auto.wm.config import CosmosAVConfig
-from cosmos_auto.wm.graphics_utils import render_geometries
+from cosmos_auto.wm.graphics_utils import render_geometries, resolve_gl_backend
 from cosmos_auto.wm.laneline_utils import (
     build_worldspace_laneline_geometry,
     create_laneline_geometry_objects_from_data,
@@ -583,6 +583,7 @@ def render_sample_hdmap_v3(
                 camera_model.width,
                 depth_max=200,
                 depth_gradient=cfg.depth_gradient,
+                gl_backend=cfg.gl_backend,
             )
             combined_frames.append(combined_frame)
 
@@ -939,6 +940,7 @@ def _render_sample_hdmap_v4_impl(
                 camera_model.width,
                 depth_max=200,
                 depth_gradient=cfg.depth_gradient,
+                gl_backend=cfg.gl_backend,
             )
             combined_frames.append(combined_frame)
 
@@ -969,6 +971,9 @@ def render_sample_lidar(clip_id: str, cfg: CosmosAVConfig, accumulate_lidar_fram
         # load lidar data
         lidar_tar = os.path.join(cfg.input_root, "lidar_raw", f"{clip_id}.tar")
         lidar_data = get_sample(lidar_tar)  # 'xxxxxx.xyz' & 'xxxxxx.lidar_to_world'
+
+        # Accumulate on the GPU when PyTorch has CUDA; CPU otherwise.
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
         # Generate lidar depth. LiDAR keys and render_frame_ids are absolute pose-
         # frame IDs, so accumulation must clamp to the pose timeline rather than
@@ -1008,7 +1013,7 @@ def render_sample_lidar(clip_id: str, cfg: CosmosAVConfig, accumulate_lidar_fram
                 lidar_points_world = (
                     lidar_to_world @ np.concatenate([lidar_points, np.ones([lidar_points.shape[0], 1])], axis=1).T
                 ).T[:, :3]
-                accumulated_points.append(torch.tensor(lidar_points_world, device="cuda"))
+                accumulated_points.append(torch.tensor(lidar_points_world, device=device))
                 original_bbox_dicts.append(all_object_info[f"{low_fps_frame_indices[i]:06d}.all_object_info.json"])
                 moved_bbox_dicts.append(all_object_info[f"{frame_idx:06d}.all_object_info.json"])
 
@@ -1020,9 +1025,10 @@ def render_sample_lidar(clip_id: str, cfg: CosmosAVConfig, accumulate_lidar_fram
                 dynamic_only=True,
                 bbox_scale=1.2,  # enlarge bbox to include all points
             )
-            lengths_tensor = torch.tensor([t.shape[0] for t in accumulated_points_corrected], device="cuda")
+            lengths_tensor = torch.tensor([t.shape[0] for t in accumulated_points_corrected], device=device)
             cat_points = torch.cat(accumulated_points_corrected, dim=0)
-            w2cs = torch.inverse(torch.tensor(pose_all_frames[frame_idx])).unsqueeze(0).cuda()
+            # Poses may be float32 while world-space points are float64: project in the points' dtype.
+            w2cs = torch.inverse(torch.as_tensor(pose_all_frames[frame_idx]).to(cat_points)).unsqueeze(0)
             if cfg.camera_type == "ftheta":
                 cx_cy_w_h = camera_model.intrinsics[:4]
                 bw_poly = camera_model._bw_poly.coef
@@ -1033,8 +1039,8 @@ def render_sample_lidar(clip_id: str, cfg: CosmosAVConfig, accumulate_lidar_fram
             depth, mask = forward_warp_multiframes_sparse_depth_only(
                 w2cs,
                 intrinsics,
-                buffer_points=cat_points.cuda(),
-                buffer_length=lengths_tensor.cuda(),
+                buffer_points=cat_points.to(device),
+                buffer_length=lengths_tensor.to(device),
                 target_h=camera_model_h,
                 target_w=camera_model_w,
                 center_only=False,
@@ -1105,6 +1111,7 @@ def render_sample_rgb(
 def main(cfg: CosmosAVConfig):
     if len(cfg.skip) > 0:
         assert all(s in ["hdmap", "lidar"] for s in cfg.skip), "skip must be in ['hdmap', 'lidar']"
+    print(f"OpenGL backend: {colored(resolve_gl_backend(cfg.gl_backend), 'green', attrs=['bold'])}")
 
     if get_resolution_mode(cfg) == "source":
         print(
@@ -1228,11 +1235,18 @@ def main(cfg: CosmosAVConfig):
             ray.init(_temp_dir=ray_temp_dir)
         else:
             ray.init()
+        render_sample_lidar_func = render_sample_lidar
+        if not ray.cluster_resources().get("GPU"):
+            # GPU-requesting tasks would never be scheduled; render on the CPU
+            # (Mesa llvmpipe EGL, macOS CGL, PyTorch CPU) instead.
+            cprint("Ray sees no GPU: rendering without GPU resources.", "yellow", attrs=["bold"])
+            render_sample_hdmap_func = render_sample_hdmap_func.options(num_gpus=0)
+            render_sample_lidar_func = render_sample_lidar.options(num_gpus=0)
         futures = []
         hdmap_futures = [render_sample_hdmap_func.remote(clip_id, cfg) for clip_id in hdmap_remaining_clip_list]
         futures.extend(hdmap_futures)
 
-        lidar_futures = [render_sample_lidar.remote(clip_id, cfg) for clip_id in lidar_remaining_clip_list]
+        lidar_futures = [render_sample_lidar_func.remote(clip_id, cfg) for clip_id in lidar_remaining_clip_list]
         futures.extend(lidar_futures)
 
         rgb_futures = [render_sample_rgb.remote(clip_id, cfg) for clip_id in videos_remaining_clip_list]

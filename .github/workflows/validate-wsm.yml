@@ -36,3 +36,19 @@ jobs:
       - run: python -m pip install artifacts/*.whl
       - run: python -m pytest -q -c "$WSM_DIR/pyproject.toml" --confcutdir="$WSM_DIR" "$WSM_DIR/tests" "$WSM_DIR/skills/scenario-to-rds-hq/evals"
       - run: ruff check --select F821 "$WSM_DIR"
+      - name: Render the bundled scene with Mesa llvmpipe EGL
+        env:
+          RUN_RENDER_TESTS: "1"
+          RENDER_TEST_OUTPUT_DIR: ${{ runner.temp }}/render-frames
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libegl-mesa0 libgl1 libgl1-mesa-dri
+          python -c 'import moderngl; ctx = moderngl.create_context(standalone=True, backend="egl", libgl="libGL.so.1", libegl="libEGL.so.1"); print(ctx.info["GL_VENDOR"], ctx.info["GL_RENDERER"])'
+          python -m pytest -q -s -c "$WSM_DIR/pyproject.toml" --confcutdir="$WSM_DIR" "$WSM_DIR/tests/wm/render_regression_test.py" "$WSM_DIR/tests/wm/wmv4_below_level_filter_test.py"
+      - name: Upload rendered frames
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wsm-render-frames
+          path: ${{ runner.temp }}/render-frames
+          if-no-files-found: ignore
