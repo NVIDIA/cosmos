@@ -3,6 +3,7 @@
 """Action-conditioned video through the configured Generate client."""
 
 import asyncio
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -134,7 +135,7 @@ async def predict(ctx: Context, inputs: ForwardInput, server: Settings) -> Predi
                     # Preserve the completed video if the optional report is malformed.
                     return
 
-        video = await generate_video(ctx, request, server, on_completed=completed)
+        video = await generate_video(replace(ctx, on_video_completed=completed), request, server)
         return video, reported, await verify(io, video, expected)
 
     chunks = []

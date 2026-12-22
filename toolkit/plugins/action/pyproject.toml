@@ -10,7 +10,7 @@ version = "0.1.0"
 description = "Predict video from a starting image and a prepared action sequence"
 requires-python = ">=3.11"
 license = "LicenseRef-OpenMDW-1.1"
-dependencies = ["cosmos-toolkit>=0.1.1,<0.2", "pillow>=10"]
+dependencies = ["cosmos-toolkit>=0.1.2,<0.2", "pillow>=10"]
 
 [project.entry-points."cosmos.plugins"]
 action = "cosmos_action"

@@ -326,7 +326,8 @@ def test_generate_video_completion_callback(mode, runtime, tmp_path, delays, mon
         httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(serve), **kw)
     )
     seen = []
-    call = generate_video(Context(runtime, Mock()), inputs, settings, on_completed=seen.append)
+    ctx = Context(runtime, Mock(), on_video_completed=seen.append)
+    call = generate_video(ctx, inputs, settings)
     if mode == "failed":
         with pytest.raises(ToolkitError):
             asyncio.run(call)

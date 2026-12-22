@@ -189,8 +189,8 @@ the deployment allows URL inputs. Unreported settings remain null in `effective`
 ## Predict video from actions
 
 The optional `action` plugin predicts video from a starting image and a prepared action sequence.
-It requires toolkit 0.1.1 or later in the 0.1 series to read actions from the
-completed job. It uses the `generate image2video` server and credentials. The plugin
+It requires toolkit 0.1.2 or later in the 0.1 series to save the model settings
+at submission and read reported actions from the completed job. It uses the `generate image2video` server and credentials. The plugin
 selects the asynchronous `/v1/videos` route even if `configure` chose the synchronous
 route for Generate. It leaves the saved configuration unchanged.
 

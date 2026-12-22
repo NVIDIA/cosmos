@@ -77,13 +77,14 @@ def predict(*args, domain="umi", code=0):
     )
 
 
-def test_plugin_requires_generate_callback(monkeypatch):
+@pytest.mark.parametrize("old", ["0.1.0", "0.1.1"])
+def test_plugin_requires_generate_callback(monkeypatch, old):
     dependencies = [Requirement(text) for text in requires("cosmos-action")]
     toolkit = next(req for req in dependencies if req.name == "cosmos-toolkit")
     assert version("cosmos-toolkit") in toolkit.specifier
-    assert "0.1.0" not in toolkit.specifier
+    assert old not in toolkit.specifier
     # Old toolkit installations must reject Action before checking the model endpoint.
-    monkeypatch.setattr(discovery, "__version__", "0.1.0")
+    monkeypatch.setattr(discovery, "__version__", old)
     assert run("action", "--check", code=3)["error"]["code"] == "incompatible"
 
 
@@ -909,3 +910,22 @@ def test_job_keeps_signed_image_but_protects_gateway_token(tmp_path, server, mon
         assert b"private-gateway" not in file.read_bytes()
     trace = (home / "traces" / f"{job_id}.jsonl").read_text()
     assert "private-image" not in trace and "private-gateway" not in trace
+
+
+def test_gateway_error_does_not_expose_token(monkeypatch):
+    monkeypatch.setenv("COSMOS_GENERATE_ENDPOINT", ENDPOINT + "?token=private%2Fgateway&v=2")
+
+    async def reject(client, request, **kwargs):
+        assert request.url.params["token"] == "private/gateway"
+        return httpx.Response(
+            400, request=request, json={"detail": f"Rejected {request.url} for private/gateway"}
+        )
+
+    monkeypatch.setattr(httpx.AsyncClient, "send", reject)
+    report = predict(code=6)
+    assert "Rejected" in report["error"]["details"]["message"]
+    store = Runtime().jobstore
+    assert store.list()[0].error["details"] == report["error"]["details"]
+    for value in ("private%2Fgateway", "private/gateway"):
+        assert value not in json.dumps(report)
+        assert value.encode() not in store.path.read_bytes()

@@ -4,29 +4,44 @@
 
 import re
 from typing import Any
-from urllib.parse import parse_qsl
+from urllib.parse import parse_qsl, unquote, unquote_plus
 
 _URL = re.compile(r'https?://[^\s<>"]+', re.IGNORECASE)
 
 
+_GATEWAY_KEYS = {
+    "token",
+    "access_token",
+    "key",
+    "api_key",
+    "api-key",
+    "apikey",
+    "password",
+    "sig",
+    "signature",
+    "x-amz-signature",
+    "x-goog-signature",
+}
+
+
+def gateway_credentials(endpoint: str) -> set[str]:
+    """Collect both wire and decoded forms since gateways may echo either one."""
+    values = set()
+    query = endpoint.partition("?")[2].partition("#")[0]
+    for part in query.split("&"):
+        key, _, value = part.partition("=")
+        if value and unquote_plus(key).lower() in _GATEWAY_KEYS:
+            values.update((value, unquote(value), unquote_plus(value)))
+    return values
+
+
 def signed_endpoint(value: Any) -> bool:
     """Distinguish a gateway credential from ordinary options such as api-version."""
-    if not isinstance(value, str) or not value.lower().startswith(("https://", "http://")):
-        return False
-    credentials = {
-        "token",
-        "access_token",
-        "key",
-        "api_key",
-        "api-key",
-        "apikey",
-        "password",
-        "sig",
-        "signature",
-        "x-amz-signature",
-        "x-goog-signature",
-    }
-    return any(name.lower() in credentials for name, _ in parse_qsl(value.partition("?")[2]))
+    return (
+        isinstance(value, str)
+        and value.lower().startswith(("https://", "http://"))
+        and bool(gateway_credentials(value))
+    )
 
 
 def _protect(match: re.Match[str]) -> str:
