@@ -20,14 +20,14 @@
       "name": "action",
       "summary": "Predict video from a starting image and a prepared action sequence",
       "distribution": "cosmos-action",
-      "requires_toolkit": ">=0.1.1,<0.2",
+      "requires_toolkit": ">=0.1.2,<0.2",
       "listed": true,
       "tools": {
         "action": "cosmos_action:ActionTool"
       },
       "path": "toolkit/plugins/action",
       "manifest": "toolkit/plugins/action/src/cosmos_action/cosmos-plugin.toml",
-      "manifest_sha256": "72bf7ba6e0bc275fc39000cd68242d13a3033ca6f23f6f5d0decc42a34910931"
+      "manifest_sha256": "dabf046372457dbfbe6e0baa2a91c4b794cc278b892c9260eca09ec080f276fa"
     }
   ]
 }

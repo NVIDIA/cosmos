@@ -189,8 +189,8 @@ the deployment allows URL inputs. Unreported settings remain null in `effective`
 ## Predict video from actions
 
 The optional `action` plugin predicts video from a starting image and a prepared action sequence.
-It requires toolkit 0.1.1 or later in the 0.1 series to read actions from the
-completed job. It uses the `generate image2video` server and credentials. The plugin
+It requires toolkit 0.1.2 or later in the 0.1 series to save the model settings
+at submission and read reported actions from the completed job. It uses the `generate image2video` server and credentials. The plugin
 selects the asynchronous `/v1/videos` route even if `configure` chose the synchronous
 route for Generate. It leaves the saved configuration unchanged.
 
@@ -299,13 +299,13 @@ without the video plugin or FFmpeg when keeping the starting frame.
 #### Install Video for this checkout
 
 The catalog on this branch does not yet include Video. From the repository root with
-Toolkit 0.1.1 and Action installed in `toolkit/.venv`, install the tested Video revision
+Toolkit 0.1.2 and Action installed in `toolkit/.venv`, install the tested Video revision
 from [PR #418](https://github.com/NVIDIA/cosmos/pull/418) in the same environment.
 These commands leave the current branch unchanged.
 
 ```bash
 source toolkit/.venv/bin/activate
-video_rev=604e87c17fcfc9ebd9987bae1c2de3b3d8d8fff2
+video_rev=df6c9738d447acbd8b1666b9fa9f81c60b29ea28
 video_src=$(mktemp -d)
 git fetch --no-tags https://github.com/NVIDIA/cosmos.git "$video_rev"
 git archive "$video_rev" toolkit/plugins/video | tar -x -C "$video_src"
