@@ -1,0 +1,59 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: OpenMDW-1.1
+
+# Runs the development checks from toolkit/README.md.
+name: Check cosmos toolkit
+on:
+  push:
+    branches: [main]
+    paths: ['toolkit/**', '.github/workflows/check-toolkit.yml']
+  pull_request:
+    paths: ['toolkit/**', '.github/workflows/check-toolkit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  pull-requests: read
+jobs:
+  lint-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Authorize PR CI
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 5
+        uses: NVIDIA/cosmos-framework/.github/actions/authorize-ci@ad054f0e71c57532610bccfc334d7977c204da76
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: '3.13'
+      # --locked also fails when uv.lock no longer matches pyproject.toml.
+      - run: uv sync --project toolkit --extra dev --locked
+      - run: uv run --project toolkit ruff check toolkit
+      - run: uv run --project toolkit ruff format --check toolkit
+      - run: uv build
+        working-directory: toolkit
+  test:
+    # README: Python 3.11+ on Linux or macOS (POSIX file locks, detached runners).
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python: ['3.11', '3.13']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - name: Authorize PR CI
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 5
+        uses: NVIDIA/cosmos-framework/.github/actions/authorize-ci@ad054f0e71c57532610bccfc334d7977c204da76
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ matrix.python }}
+      - run: uv sync --project toolkit --extra dev --locked
+      # The catalog drift test compares toolkit/catalog.json with the manifests in this checkout.
+      - run: uv run --project toolkit pytest -q toolkit/tests
