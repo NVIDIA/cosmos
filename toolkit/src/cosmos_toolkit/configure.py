@@ -20,6 +20,7 @@ import httpx
 from .builtins import builtin_tools
 from .contracts import ToolkitError
 from .endpoint_info import base_url, body, capabilities, listed, urls
+from .http_client import async_client
 from .onboarding import endpoint_url
 from .runtime import Runtime
 
@@ -76,7 +77,7 @@ async def discover(root: httpx.URL, base: httpx.URL, key: str | None) -> dict[st
     """What the server says about itself, from its metadata routes."""
     top = str(root).rstrip("/")
     headers = {"Authorization": f"Bearer {key}"} if key else {}
-    async with httpx.AsyncClient(timeout=10, headers=headers) as client:
+    async with async_client(timeout=10, headers=headers) as client:
 
         async def get(url: str) -> Any:
             try:
