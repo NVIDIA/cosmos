@@ -310,12 +310,17 @@ async def resume(ctx, inputs, settings):
 class Echo(Tool):
     name = "echo"
     summary = "Resumable example"
+    def restore_settings(self, *args):
+        print("resume-debug")
+        return super().restore_settings(*args)
     actions = {"run": Action(Input, Output, run, resume=resume)}
 """)
     response = invoke("echo", "run", "--text", "x")
     assert response.exit_code == 1
     job_id = json.loads(response.stdout)["job"]["job_id"]
-    payload(invoke("jobs", "resume", job_id))
+    resumed = invoke("jobs", "resume", job_id)
+    payload(resumed)
+    assert "resume-debug" in resumed.stderr
     job = wait_terminal(runtime.jobstore, job_id)
     assert job.status == "completed"
     assert job.attempt == 2
@@ -361,6 +366,10 @@ def test_signed_media_stays_in_job_and_distinguishes_retries(runtime):
     url = "https://media.test/clip 1.mp4?sig=private-image&expires=9"
     block = {"image_url": {"url": url}}
     snapshot = {"inputs": {"messages": [{"content": [block]}]}}
+    unsafe = json.loads(json.dumps(snapshot).replace("sig=private-image", "api_key=private-key"))
+    with pytest.raises(ToolkitError, match="credentials"):
+        store.create("chat", unsafe)
+    assert not store.list()
     job, created = store.create("chat", snapshot, key="same")
     assert created and store.get(job.job_id).input == snapshot
     assert not store.create("chat", snapshot, key="same")[1]
@@ -454,8 +463,16 @@ def test_endpoint_token_is_bound_without_storing_it(runtime, monkeypatch, source
     restored = runtime.restore_settings(GENERATE_TOOL, snapshot)
     assert str(restored.endpoint) == endpoint
     configure(endpoint + "-changed")
-    with pytest.raises(ToolkitError, match="endpoint has changed"):
+    store = runtime.jobstore
+    store.create("image2video", {"settings": snapshot}, key="old")
+    changed = runtime.snapshot_settings(GENERATE_TOOL, {"model": "test"}, "image2video")
+    with pytest.raises(ToolkitError, match="endpoint has changed") as restore:
         runtime.restore_settings(GENERATE_TOOL, snapshot)
+    with pytest.raises(ToolkitError, match="different input/settings") as retry:
+        store.create("image2video", {"settings": changed}, key="old")
+    for exc in (restore.value, retry.value):
+        assert "restore" in str(exc).lower() and "--idempotency-key" in str(exc)
+    assert store.create("image2video", {"settings": changed}, key="fresh")[1]
     with pytest.raises(ToolkitError, match="COSMOS_GENERATE_ENDPOINT"):
         runtime.snapshot_settings(GENERATE_TOOL, {"model": "test", "endpoint": endpoint})
 
@@ -478,6 +495,32 @@ def test_signed_links_remain_distinct_mapping_keys(runtime):
     assert (
         record["input"]["files"] == record["observations"][0]["data"] == record["result"] == links
     )
+
+
+@pytest.mark.parametrize("field", ["result", "error"])
+def test_private_url_keys_are_rejected_on_input_and_remain_distinct_in_reports(runtime, field):
+    links = {
+        "https://media.test/frame 1?api_key=private-one": 1,
+        "https://media.test/frame?password=private-two": 2,
+        "https://user:private-three@media.test/frame": 3,
+        "[REDACTED]": 4,
+        "[REDACTED 1]": 5,
+        "https://media.test/frame?sig=ok": 6,
+    }
+    store = runtime.jobstore
+    for link in list(links)[:3]:
+        with pytest.raises(ToolkitError, match="credentials"):
+            store.create("workflow", {"files": {link: 1}})
+    job, _ = store.create("workflow", {})
+    store.observe(job.job_id, 1, "files", links)
+    status = "completed" if field == "result" else "failed"
+    store.finish(job.job_id, 1, status, **{field: {"files": links}})
+    report = store.record(job.job_id)
+    assert b"private-" not in store.path.read_bytes()
+    for data in (report["observations"][0]["data"], report[field]["files"]):
+        assert "private-" not in json.dumps(data)
+        assert sorted(data.values()) == list(range(1, 7))
+        assert all(data[key] == value for key, value in list(links.items())[3:])
 
 
 def test_integer_error_keys_do_not_break_failure_recording(disk, runtime, invoke):

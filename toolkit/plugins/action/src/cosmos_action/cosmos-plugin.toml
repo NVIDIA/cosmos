@@ -3,7 +3,7 @@
 name = "action"
 summary = "Predict video from a starting image and a prepared action sequence"
 distribution = "cosmos-action"
-requires_toolkit = ">=0.1.2,<0.2"
+requires_toolkit = ">=0.1.3,<0.2"
 
 [tools]
 action = "cosmos_action:ActionTool"

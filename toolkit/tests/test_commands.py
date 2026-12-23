@@ -167,10 +167,22 @@ def test_plugin_output_does_not_pollute_json(disk, invoke):
     text = path.read_text().replace(
         "return Output(text=", 'print("debug")\n        return Output(text='
     )
-    path.write_text('print("import-debug")\n' + text)
+    path.write_text(
+        'print("import-debug")\n'
+        + text
+        + """
+    def snapshot_settings(self, *args):
+        print("snapshot-debug")
+        return super().snapshot_settings(*args)
+    def restore_settings(self, *args):
+        print("restore-debug")
+        return super().restore_settings(*args)
+"""
+    )
     result = invoke("echo", "--text", "x")
     assert body(result) == {"text": "x"}
-    assert "import-debug" in result.stderr and "debug" in result.stderr
+    for diagnostic in ("import-debug", "snapshot-debug", "restore-debug", "debug"):
+        assert diagnostic in result.stderr
 
 
 def test_wrong_output_and_invalid_contract_fail(disk, invoke):

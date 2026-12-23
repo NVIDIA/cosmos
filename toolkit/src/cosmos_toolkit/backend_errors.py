@@ -7,7 +7,7 @@ import json
 import httpx
 
 from .contracts import ToolkitError
-from .job_urls import gateway_credentials
+from .job_urls import gateway_credentials, redact_gateway_echoes
 
 
 def backend_error(
@@ -46,6 +46,8 @@ def backend_error(
             secrets = set()
         if key:
             secrets.add(key)
+        if secrets:
+            message = redact_gateway_echoes(message, secrets)
         for secret in sorted(secrets, key=len, reverse=True):
             message = message.replace(secret, "[REDACTED]")
         details["message"] = message[:512]
