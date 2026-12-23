@@ -310,10 +310,11 @@ async def resume(ctx, inputs, settings):
 class Echo(Tool):
     name = "echo"
     summary = "Resumable example"
+    actions = {"run": Action(Input, Output, run, resume=resume)}
+
     def restore_settings(self, *args):
         print("resume-debug")
         return super().restore_settings(*args)
-    actions = {"run": Action(Input, Output, run, resume=resume)}
 """)
     response = invoke("echo", "run", "--text", "x")
     assert response.exit_code == 1
