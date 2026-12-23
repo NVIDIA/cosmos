@@ -121,6 +121,7 @@ async def predict(ctx: Context, inputs: ForwardInput, server: Settings) -> Predi
                 "domain_name": inputs.domain,
                 "action_chunk_size": layout.steps,
                 "image_size": config.image_size,
+                **({"action_view_point": inputs.view} if inputs.view == "concat_view" else {}),
             },
         )
 
@@ -141,14 +142,14 @@ async def predict(ctx: Context, inputs: ForwardInput, server: Settings) -> Predi
         return video, reported, await verify(io, video, expected)
 
     chunks = []
-    if len(inputs.actions) > layout.steps:
+    if len(inputs.actions) > layout.steps or inputs.generated_only:
         media, chunks, reported = await chain_video(
             ctx, inputs, image, layout.steps, fps, generate, io
         )
         # The aggregate is a local file. Only its constituent videos have backend reports.
         video = Generated(**media.model_dump(), effective=Effective())
         full = Observed(
-            frames=len(inputs.actions) + 1,
+            frames=len(inputs.actions) + (0 if inputs.generated_only else 1),
             fps=fps,
             resolution=f"{original_size[0]}x{original_size[1]}",
         )
@@ -190,8 +191,8 @@ class ActionTool(Tool):
 
     async def check(self, ctx, settings):
         capabilities = {
-            "domains": list(DOMAINS),
-            "layouts": layouts(),
+            "local_layouts": layouts(),
+            "server_domains": None,
             "backends": [BACKEND],
             "forward-dynamics": False,
             **await video_capabilities(frame_io(ctx), DOMAINS["umi"].default_fps),
@@ -210,7 +211,12 @@ class ActionTool(Tool):
                 ],
             }
         status = await GENERATE_TOOL.check(ctx, server)
-        capabilities["forward-dynamics"] = status["capabilities"].get("image2video") is not False
+        # /models reports model IDs. Image-to-video alone cannot establish
+        # action conditioning or which domains a deployment accepts.
+        if status["capabilities"].get("image2video") is False:
+            capabilities["server_domains"] = []
+        else:
+            capabilities["forward-dynamics"] = None
         status["capabilities"] = capabilities
         return status
 
