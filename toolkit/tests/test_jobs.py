@@ -7,6 +7,7 @@ import json
 import os
 import signal
 import socket
+import sqlite3
 import subprocess
 import sys
 import time
@@ -44,6 +45,35 @@ def test_idempotency_and_snapshot(disk, runtime, invoke, monkeypatch):
     monkeypatch.setenv("COSMOS_ECHO_PREFIX", "new:")
     assert invoke("echo", "--text", "x", "--idempotency-key", "same").exit_code == 2
     assert runtime.jobstore.list()[0].input["settings"] == {"prefix": ""}
+
+
+@pytest.mark.parametrize("status", ["completed", "failed"])
+def test_idempotent_retry_reads_one_snapshot(disk, runtime, monkeypatch, status):
+    store = runtime.jobstore
+    # Leave the original job running until the retry has read its snapshot.
+    monkeypatch.setattr("cosmos_toolkit.execution.launch", lambda runtime, job: job)
+    args = {"inputs": {"text": "x"}, "idempotency_key": "retry"}
+    running = asyncio.run(execute(runtime, "echo", asynchronous=True, **args))
+    record = store.record
+    failure = {"code": "backend_error", "message": "rejected", "exit_code": 6}
+
+    def finish_after_read(job_id):
+        snapshot = record(job_id)
+        if status == "completed":
+            store.finish(job_id, 1, status, result={"text": "done"})
+        else:
+            store.finish(job_id, 1, status, error=failure)
+        return snapshot
+
+    monkeypatch.setattr(store, "record", finish_after_read)
+    assert asyncio.run(execute(runtime, "echo", **args)) == running
+    monkeypatch.setattr(store, "record", record)
+    if status == "completed":
+        assert asyncio.run(execute(runtime, "echo", **args)) == {"text": "done"}
+    else:
+        with pytest.raises(ToolkitError, match="rejected") as error:
+            asyncio.run(execute(runtime, "echo", **args))
+        assert error.value.exit_code == 6 and error.value.job["error"] == failure
 
 
 def test_rejected_calls_and_readiness_create_no_jobs(disk, runtime, invoke):
@@ -265,19 +295,28 @@ def resumable_echo(disk):
     ).write_text("""from cosmos_toolkit import Action, Empty, Tool, ToolkitError
 class Input(Empty):
     text: str
+    image: str = "https://media.test/image?token=resume-test"
 class Output(Empty):
     text: str
 async def run(ctx, inputs, settings):
-    ctx.observe("progress", {"step": "downloaded"})
+    assert inputs.image == "https://media.test/image?token=resume-test"
+    ctx.observe("progress", {"download": "https://media.test/result?sig=first-step"})
     raise ToolkitError("interrupted", "Try explicit resume")
 async def resume(ctx, inputs, settings):
-    assert any(o["data"].get("step") == "downloaded" for o in ctx.jobstore.observations(ctx.job_id))
-    return Output(text=inputs.text)
+    link = next(o["data"]["download"] for o in ctx.jobstore.observations(ctx.job_id)
+                if o["record_type"] == "progress")
+    assert link == "https://media.test/result?sig=first-step"
+    assert inputs.image == "https://media.test/image?token=resume-test"
+    return Output(text=link)
 class Echo(Tool):
     name = "echo"
     summary = "Resumable example"
     help_epilog = "Resume interrupted jobs with cosmos jobs resume."
     actions = {"run": Action(Input, Output, run, resume=resume)}
+
+    def restore_settings(self, *args):
+        print("resume-debug")
+        return super().restore_settings(*args)
 """)
 
 
@@ -295,11 +334,19 @@ def test_explicit_resume_continues_same_job_and_retains_observations(
     response = invoke("echo", "run", "--text", "x")
     assert response.exit_code == 1
     job_id = json.loads(response.stdout)["job"]["job_id"]
-    payload(invoke("jobs", "resume", job_id))
+    resumed = invoke("jobs", "resume", job_id)
+    payload(resumed)
+    assert "resume-debug" in resumed.stderr
     job = wait_terminal(runtime.jobstore, job_id)
     assert job.status == "completed"
     assert job.attempt == 2
-    assert job.result == {"text": "x"}
+    link = "https://media.test/result?sig=first-step"
+    report = runtime.jobstore.record(job_id)
+    assert report["input"]["inputs"]["image"] == "https://media.test/image?token=resume-test"
+    assert report["result"] == {"text": link}
+    assert any(o["data"].get("download") == link for o in report["observations"])
+    trace = (runtime.home / "traces" / f"{job_id}.jsonl").read_text()
+    assert "first-step" not in trace and "resume-test" not in trace
     assert len(runtime.jobstore.list()) == 1
     assert any(o["attempt"] == 1 for o in runtime.jobstore.observations(job_id))
 
@@ -328,3 +375,180 @@ def test_secret_settings_are_references_not_values(disk, runtime, invoke, monkey
     assert snapshot["token"] == {"$cosmos_secret": {"field": "token", "source": "env"}}
     assert "do-not-store-credential" not in json.dumps(response)
     assert b"do-not-store-credential" not in runtime.jobstore.path.read_bytes()
+
+
+def test_signed_media_stays_in_job_and_distinguishes_retries(runtime):
+    store = runtime.jobstore
+    url = "https://media.test/clip 1.mp4?sig=private-image&expires=9"
+    block = {"image_url": {"url": url}}
+    snapshot = {"inputs": {"messages": [{"content": [block]}]}}
+    unsafe = json.loads(json.dumps(snapshot).replace("sig=private-image", "api_key=private-key"))
+    with pytest.raises(ToolkitError, match="credentials"):
+        store.create("chat", unsafe)
+    assert not store.list()
+    job, created = store.create("chat", snapshot, key="same")
+    assert created and store.get(job.job_id).input == snapshot
+    assert not store.create("chat", snapshot, key="same")[1]
+    with pytest.raises(ToolkitError, match="different input"):
+        store.create(
+            "chat", json.loads(json.dumps(snapshot).replace("private-image", "other")), key="same"
+        )
+    store.observe(job.job_id, 1, "source", block)
+    store.finish(job.job_id, 1, "completed", result={"nested": [block]})
+    report = store.record(job.job_id)
+    assert report["input"] == snapshot and report["result"] == {"nested": [block]}
+    assert report["observations"][0]["data"] == block
+    assert not (runtime.home / "job-urls").exists()
+
+
+def test_old_job_history_is_readable_without_external_links(runtime):
+    store = runtime.jobstore
+    job, _ = store.create("chat", {"text": "test"})
+    store.finish(job.job_id, 1, "failed")
+    with store.connection() as db:
+        document = json.loads(db.execute("SELECT document FROM jobs").fetchone()[0])
+        assert "private_urls" not in document
+        db.execute("UPDATE jobs SET document=?", (json.dumps(dict(document, private_urls=None)),))
+    assert store.execution_input(store.list()[0]) == job.input
+    with store.connection() as db:
+        db.execute(
+            "UPDATE jobs SET document=?", (json.dumps(dict(document, private_urls="resume")),)
+        )
+    assert "private_urls" not in store.record(job.job_id)
+    with pytest.raises(ToolkitError, match="Resubmit"):
+        store.execution_input(store.get(job.job_id))
+
+
+def test_failed_commit_leaves_no_job_or_url_file(runtime, monkeypatch):
+    store = runtime.jobstore
+    connect = sqlite3.connect
+
+    class BrokenCommit(sqlite3.Connection):
+        def commit(self):
+            raise sqlite3.OperationalError("commit failed")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(sqlite3, "connect", lambda *a, **kw: connect(*a, **kw, factory=BrokenCommit))
+        with pytest.raises(sqlite3.OperationalError, match="commit failed"):
+            store.create("chat", {"image": "https://media.test/frame?sig=sample"})
+    assert store.list() == []
+    assert not (runtime.home / "job-urls").exists()
+
+
+def test_answer_starting_with_url_preserves_following_question(disk, invoke):
+    text = "https://example.test/guide explains the process. What should we try next?"
+    response = payload(invoke("echo", "--text", text))
+    assert response["result"] == response["job"]["result"] == {"text": text}
+
+
+@pytest.mark.parametrize(
+    "url", ["https://user:private-pass@model.test/v1", "https://model.test/v1?api_key=private-key"]
+)
+def test_url_password_and_api_key_stay_out_of_jobs(runtime, url):
+    store = runtime.jobstore
+    with pytest.raises(ToolkitError, match="credentials"):
+        store.create("chat", {"settings": {"endpoint": url}})
+    assert not store.list()
+    job, _ = store.create("chat", {})
+    store.observe(job.job_id, 1, "endpoint", {"url": url})
+    store.finish(job.job_id, 1, "completed", result={"text": f"See {url} for details"})
+    assert "private-" not in json.dumps(store.record(job.job_id))
+    assert b"private-" not in store.path.read_bytes()
+
+
+@pytest.mark.parametrize("source", ["config", "env"])
+def test_endpoint_token_is_bound_without_storing_it(runtime, monkeypatch, source):
+    from cosmos_toolkit.generate import GENERATE_TOOL
+
+    variable = "COSMOS_GENERATE_ENDPOINT"
+    monkeypatch.delenv(variable, raising=False)
+    endpoint = "https://service.test/v1?token=private-gateway"
+    runtime.home.mkdir(parents=True, exist_ok=True)
+
+    def configure(url):
+        if source == "env":
+            monkeypatch.setenv(variable, url)
+        else:
+            settings = {"generate": {"actions": {"image2video": {"endpoint": url}}}}
+            runtime.config_path.write_text(json.dumps({"settings": settings}))
+
+    configure(endpoint)
+    snapshot = runtime.snapshot_settings(GENERATE_TOOL, {"model": "test"}, "image2video")
+    assert snapshot["endpoint"] == "https://service.test/v1"
+    assert "private-gateway" not in json.dumps(snapshot)
+    restored = runtime.restore_settings(GENERATE_TOOL, snapshot)
+    assert str(restored.endpoint) == endpoint
+    configure(endpoint + "-changed")
+    store = runtime.jobstore
+    store.create("image2video", {"settings": snapshot}, key="old")
+    changed = runtime.snapshot_settings(GENERATE_TOOL, {"model": "test"}, "image2video")
+    with pytest.raises(ToolkitError, match="endpoint has changed") as restore:
+        runtime.restore_settings(GENERATE_TOOL, snapshot)
+    with pytest.raises(ToolkitError, match="different input/settings") as retry:
+        store.create("image2video", {"settings": changed}, key="old")
+    for exc in (restore.value, retry.value):
+        assert "restore" in str(exc).lower() and "--idempotency-key" in str(exc)
+    assert store.create("image2video", {"settings": changed}, key="fresh")[1]
+    with pytest.raises(ToolkitError, match="COSMOS_GENERATE_ENDPOINT"):
+        runtime.snapshot_settings(GENERATE_TOOL, {"model": "test", "endpoint": endpoint})
+
+
+def test_endpoint_version_override_is_not_a_credential(runtime):
+    from cosmos_toolkit.generate import GENERATE_TOOL
+
+    endpoint = "https://service.test/v1?api-version=1"
+    snapshot = runtime.snapshot_settings(GENERATE_TOOL, {"model": "test", "endpoint": endpoint})
+    assert snapshot["endpoint"] == endpoint
+
+
+def test_signed_links_remain_distinct_mapping_keys(runtime):
+    links = {f"https://media.test/clip?sig={i}": i for i in (1, 2)}
+    store = runtime.jobstore
+    job, _ = store.create("workflow", {"files": links})
+    store.observe(job.job_id, 1, "files", links)
+    store.finish(job.job_id, 1, "completed", result=links)
+    record = store.record(job.job_id)
+    assert (
+        record["input"]["files"] == record["observations"][0]["data"] == record["result"] == links
+    )
+
+
+@pytest.mark.parametrize("field", ["result", "error"])
+def test_private_url_keys_are_rejected_on_input_and_remain_distinct_in_reports(runtime, field):
+    links = {
+        "https://media.test/frame 1?api_key=private-one": 1,
+        "https://media.test/frame?password=private-two": 2,
+        "https://user:private-three@media.test/frame": 3,
+        "[REDACTED]": 4,
+        "[REDACTED 1]": 5,
+        "https://media.test/frame?sig=ok": 6,
+    }
+    store = runtime.jobstore
+    for link in list(links)[:3]:
+        with pytest.raises(ToolkitError, match="credentials"):
+            store.create("workflow", {"files": {link: 1}})
+    job, _ = store.create("workflow", {})
+    store.observe(job.job_id, 1, "files", links)
+    status = "completed" if field == "result" else "failed"
+    store.finish(job.job_id, 1, status, **{field: {"files": links}})
+    report = store.record(job.job_id)
+    assert b"private-" not in store.path.read_bytes()
+    for data in (report["observations"][0]["data"], report[field]["files"]):
+        assert "private-" not in json.dumps(data)
+        assert sorted(data.values()) == list(range(1, 7))
+        assert all(data[key] == value for key, value in list(links.items())[3:])
+
+
+def test_integer_error_keys_do_not_break_failure_recording(disk, runtime, invoke):
+    (disk / "__init__.py").write_text("""from cosmos_toolkit import Tool, ToolkitError
+class Echo(Tool):
+    name = "echo"
+    summary = "Failed frame"
+    async def execute(self, ctx, inputs, settings):
+        raise ToolkitError("bad_frame", "Missing frame", 2, details={"frames": {2: "unreadable"}})
+""")
+    reply = invoke("echo")
+    assert reply.exit_code == 2, reply.output
+    job = runtime.jobstore.list()[0]
+    assert job.status == "failed"
+    assert job.error["details"] == {"frames": {"2": "unreadable"}}

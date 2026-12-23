@@ -159,9 +159,29 @@ the database; they are global to this Cosmos home. Non-secret settings are froze
 at submission. Typed secrets are stored as references, never values: the environment
 variable, or the reference `config.yaml` held for the call at submission, from the same read
 of the file as the call's other settings. They are resolved when the runner starts; a job
-that recorded no reference reads none from `config.yaml` later. A plugin's `ctx.vlm` client
-is the exception: it reads the `vlm` settings when the job first calls the model, not at
-submission.
+that recorded no reference reads none from `config.yaml` later.
+
+Plugins that inherit a model binding can implement `snapshot_settings` and
+`restore_settings`. Video chat records the VLM binding and Action records the
+Generate image2video binding when the job is submitted. A retry with a different
+model, endpoint or credential reference requires a new idempotency key.
+Local Video actions run without VLM settings. Other plugins that call `ctx.vlm`
+without passing settings read the VLM configuration on first use.
+
+Job history is for a single user. The local SQLite database keeps signed media
+links in inputs, observations and results. A plugin resuming a job can read a
+download link recorded by an earlier attempt. Idempotency checks compare the full
+request. Anyone who receives a job report or a copy of the database can use
+unexpired links. Keep both private. Diagnostic traces contain only metadata.
+
+Use secret settings for passwords and API keys. Cosmos rejects media URLs with
+user credentials or explicit password or API key parameters and redacts those URLs
+in observations and results. For a model endpoint with a token in the query, use
+`config.yaml` or `COSMOS_<TOOL>_ENDPOINT`. The job stores the base URL and a
+reference to the original setting. Execution stops if that setting changes or
+disappears. Backend errors omit the API key and gateway tokens from the request URL.
+If an older job stored its links separately, submit a new job with
+the original links.
 
 | Event | Durable status |
 |---|---|
