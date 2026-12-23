@@ -308,7 +308,7 @@ def test_generate_video_completion_callback(mode, runtime, tmp_path, delays, mon
     backend = {"sync": "openai.video.sync", "nim": "nim"}.get(mode, "openai.video.async")
     settings = Settings(endpoint="https://model.test/v1", model="fixture", backend=backend)
     inputs = Predict(prompt="test", output=tmp_path / "out.mp4")
-    completed = {"id": "j1", "status": "completed", "num_frames": 17}
+    completed = {"id": "j1", "status": "completed", "num_frames": 17, "model": "fixture"}
 
     def serve(request):
         if mode == "nim":
@@ -326,12 +326,22 @@ def test_generate_video_completion_callback(mode, runtime, tmp_path, delays, mon
         httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(serve), **kw)
     )
     seen = []
-    ctx = Context(runtime, Mock(), on_video_completed=seen.append)
+
+    def completed_report(job):
+        seen.append(job.copy())
+        job.pop("num_frames")
+        job.pop("model")
+
+    assert not hasattr(Context(runtime), "on_video_completed")
+    ctx = async_video.VideoContext(runtime, Mock(), on_completed=completed_report)
     call = generate_video(ctx, inputs, settings)
     if mode == "failed":
         with pytest.raises(ToolkitError):
             asyncio.run(call)
     else:
-        assert Path(asyncio.run(call).path).read_bytes() == MP4
+        video = asyncio.run(call)
+        assert Path(video.path).read_bytes() == MP4
+        if mode in ("immediate", "polled"):
+            assert video.effective.frames == 17 and video.model == "fixture"
     assert seen == ([completed] if mode in ("immediate", "polled") else [])
     assert bool(delays) == (mode == "polled")

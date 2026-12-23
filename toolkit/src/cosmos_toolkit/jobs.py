@@ -164,7 +164,10 @@ class JobStore:
                     job = Job.model_validate_json(row[0])
                     if job.fingerprint != fingerprint:
                         raise ToolkitError(
-                            "invalid_input", "Idempotency key has different input/settings", 2
+                            "invalid_input",
+                            "Idempotency key has different input/settings. Restore the original "
+                            "inputs and settings or use a fresh --idempotency-key for a new job.",
+                            2,
                         )
                     return job, False
             parent = self._get(db, parent_id) if parent_id else None

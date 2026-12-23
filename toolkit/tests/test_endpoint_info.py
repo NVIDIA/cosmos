@@ -170,34 +170,65 @@ def test_vlm_check_reports_the_binding(invoke, monkeypatch, runtime):
     assert "max model len: 262144" in human and "version: 0.21.0" in human
 
 
-def test_check_drops_credentials(invoke, monkeypatch):
-    mock(monkeypatch, vllm())
-    endpoint = "http://u:s3cr3t@h:8000/v1?key=t0ken"
-    reply = invoke("vlm", "--check", "--endpoint", endpoint, "--model", MODEL)
-    assert reply.exit_code == 0, reply.output
+@pytest.mark.parametrize("tool", ["vlm", "generate"])
+@pytest.mark.parametrize(
+    "endpoint",
+    ["http://u:s3cr3t@h:8000/v1?key=t0ken", "http://h/v1?token=t0ken", "https://u:s3cr3t@h/v1"],
+)
+def test_check_refuses_credential_flags_before_contact(
+    invoke, monkeypatch, runtime, tool, endpoint
+):
+    seen = []
+    mock(monkeypatch, lambda request: seen.append(request))
+    if tool == "generate":
+        runtime.save(Config(settings={tool: {"actions": {"predict": {"model": MODEL}}}}))
+    command = ("generate", "predict") if tool == "generate" else ("vlm",)
+    reply = invoke(*command, "--check", "--endpoint", endpoint, "--model", MODEL)
+    assert not seen
+    assert reply.exit_code == 3, reply.output
+    result = json.loads(reply.stdout)["result"]
+    assert not result["ready"] and result["blockers"][0]["code"] == "invalid_input"
     assert "s3cr3t" not in reply.output and "t0ken" not in reply.output
-    assert json.loads(reply.output)["result"]["endpoint"] == "http://h:8000/v1"
+    assert "config.yaml" in reply.stdout and f"COSMOS_{tool.upper()}_ENDPOINT" in reply.stdout
 
 
-def test_check_sends_the_endpoint_query_as_calls_do(invoke, monkeypatch):
+def test_check_configured_actions_refuses_credential_override(runtime, monkeypatch):
+    from cosmos_toolkit.generate import GENERATE_TOOL
+
+    runtime.save(Config(settings={"generate": {"actions": {"predict": {"model": MODEL}}}}))
+    seen = []
+    mock(monkeypatch, lambda request: seen.append(request))
+    result = asyncio.run(
+        readiness.check(
+            runtime, GENERATE_TOOL, overrides={"endpoint": "http://h/v1?token=private-gateway"}
+        )
+    )
+    assert not result["ready"] and not seen
+    assert result["capabilities"]["predict"] is False
+    assert "private-gateway" not in json.dumps(result)
+    assert "COSMOS_GENERATE_ENDPOINT" in json.dumps(result["blockers"])
+
+
+@pytest.mark.parametrize("query", ["tenant=a", "api-version=1"])
+def test_check_sends_the_endpoint_query_as_calls_do(invoke, monkeypatch, query):
     # A gateway that routes by a query parameter; the check still reports no query.
     seen = []
 
     def gateway(request):
         seen.append(str(request.url))
-        if request.url.params.get("tenant") != "a":
+        if request.url.query.decode() != query:
             return httpx.Response(404)
         return vllm(routes={"/v1/chat/completions": chat})(request)
 
     mock(monkeypatch, gateway)
-    args = ["--endpoint", "http://h:8000/v1?tenant=a", "--model", MODEL]
+    args = ["--endpoint", f"http://h:8000/v1?{query}", "--model", MODEL]
     code, result = check(invoke, "vlm", "--check", *args)
     assert (code, result["blockers"], result["endpoint"]) == (0, [], "http://h:8000/v1")
     reply = invoke("vlm", "--prompt", "What moves?", *args)
     assert reply.exit_code == 0, reply.output
     assert seen == [
-        "http://h:8000/v1/models?tenant=a",
-        "http://h:8000/v1/chat/completions?tenant=a",
+        f"http://h:8000/v1/models?{query}",
+        f"http://h:8000/v1/chat/completions?{query}",
     ]
 
 

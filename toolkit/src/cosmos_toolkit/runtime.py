@@ -28,7 +28,7 @@ from pydantic import (
 )
 
 from .contracts import Tool, ToolkitError
-from .job_urls import signed_endpoint
+from .job_urls import redact_credentials, signed_endpoint
 
 
 class PluginState(BaseModel):
@@ -241,7 +241,7 @@ class Runtime:
             variable = f"COSMOS_{tool.name}_ENDPOINT".upper().replace("-", "_")
             source = "env" if variable in os.environ else "config"
             original = os.environ.get(variable, configured.get("endpoint"))
-            if "endpoint" in overrides or not isinstance(original, str):
+            if not isinstance(original, str):
                 raise ToolkitError(
                     "invalid_input",
                     f"Set an endpoint with credentials in {variable} or config.yaml",
@@ -276,7 +276,10 @@ class Runtime:
                 or hashlib.sha256(endpoint.encode()).hexdigest() != marker["digest"]
             ):
                 raise ToolkitError(
-                    "configuration", "The submitted endpoint has changed or is unavailable", 3
+                    "configuration",
+                    "The submitted endpoint has changed or is unavailable. Restore the original "
+                    "setting or submit a new job with a fresh --idempotency-key.",
+                    3,
                 )
             values["endpoint"] = endpoint
         # Resolve secret fields only from the source selected at submission.
@@ -416,6 +419,17 @@ class Runtime:
             # ValidationError strings may contain raw credentials.
             fields = ", ".join(".".join(map(str, e["loc"])) for e in exc.errors())
             raise ToolkitError("configuration", f"Invalid settings fields: {fields}", 3) from exc
+        # Both readiness and submission resolve settings here, before any request.
+        if "endpoint" in overrides:
+            endpoint = str(getattr(settings, "endpoint", ""))
+            if signed_endpoint(endpoint) or redact_credentials(endpoint) != endpoint:
+                variable = f"COSMOS_{tool.name}_ENDPOINT".upper().replace("-", "_")
+                raise ToolkitError(
+                    "invalid_input",
+                    f"Remove credentials from --endpoint. Use config.yaml or use {variable} "
+                    "for a signed gateway URL.",
+                    2,
+                )
         # Checked on the validated endpoint, the URL the call connects to.
         _check_secret_origin(tool, configured, overrides, settings)
         return settings

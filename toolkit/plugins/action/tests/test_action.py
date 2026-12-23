@@ -77,7 +77,7 @@ def predict(*args, domain="umi", code=0):
     )
 
 
-@pytest.mark.parametrize("old", ["0.1.0", "0.1.1"])
+@pytest.mark.parametrize("old", ["0.1.0", "0.1.1", "0.1.2"])
 def test_plugin_requires_generate_callback(monkeypatch, old):
     dependencies = [Requirement(text) for text in requires("cosmos-action")]
     toolkit = next(req for req in dependencies if req.name == "cosmos-toolkit")
@@ -918,7 +918,11 @@ def test_gateway_error_does_not_expose_token(monkeypatch):
     async def reject(client, request, **kwargs):
         assert request.url.params["token"] == "private/gateway"
         return httpx.Response(
-            400, request=request, json={"detail": f"Rejected {request.url} for private/gateway"}
+            400,
+            request=request,
+            json={
+                "detail": f"Rejected {request.url} for private/gateway at https://model.test/v1?token=private%2fgateway"
+            },
         )
 
     monkeypatch.setattr(httpx.AsyncClient, "send", reject)
@@ -926,6 +930,6 @@ def test_gateway_error_does_not_expose_token(monkeypatch):
     assert "Rejected" in report["error"]["details"]["message"]
     store = Runtime().jobstore
     assert store.list()[0].error["details"] == report["error"]["details"]
-    for value in ("private%2Fgateway", "private/gateway"):
+    for value in ("private%2Fgateway", "private/gateway", "private%2fgateway"):
         assert value not in json.dumps(report)
         assert value.encode() not in store.path.read_bytes()

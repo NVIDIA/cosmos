@@ -12,6 +12,7 @@ from PIL import Image
 from pydantic import Field
 
 from cosmos_toolkit import Action, Context, Empty, Tool, ToolkitError, endpoint_info
+from cosmos_toolkit.async_video import VideoContext
 from cosmos_toolkit.generate import (
     GENERATE_TOOL,
     Effective,
@@ -57,7 +58,7 @@ def binding_snapshot(runtime, overrides: Overrides) -> dict:
     return snapshot
 
 
-class ProbeContext(Context):
+class ProbeContext(VideoContext):
     """The explicit setup probe has no execution or persistent observations."""
 
     def backend_request(self, request_id=None):
@@ -98,6 +99,7 @@ async def predict(ctx: Context, inputs: ForwardInput, server: Settings) -> Predi
     if inputs.output and inputs.output.expanduser().resolve() == image.resolve():
         raise ToolkitError("invalid_input", "Input and output must be different files", 2)
     io = frame_io(ctx)
+    video_ctx = ctx if isinstance(ctx, VideoContext) else VideoContext(ctx.runtime, ctx.execution)
     original_size = dimensions(image)
 
     async def generate(source: Path, rows: Trajectory, output: Path | None):
@@ -135,7 +137,7 @@ async def predict(ctx: Context, inputs: ForwardInput, server: Settings) -> Predi
                     # Preserve the completed video if the optional report is malformed.
                     return
 
-        video = await generate_video(replace(ctx, on_video_completed=completed), request, server)
+        video = await generate_video(replace(video_ctx, on_completed=completed), request, server)
         return video, reported, await verify(io, video, expected)
 
     chunks = []
