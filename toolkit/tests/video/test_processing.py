@@ -653,3 +653,21 @@ def test_frame_encode_cancel_and_retry(tmp_path, monkeypatch):
         assert target.read_bytes() == b"another writer"
 
     asyncio.run(cancel_then_retry())
+
+
+def test_clip_only_needs_first_timestamp_before_a_reset(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from cosmos_video import processing
+
+    metadata = {
+        "frames": [{"best_effort_timestamp": t} for t in (0, 1, 2, 0, 1, 2)],
+        "streams": [{"time_base": "1/30"}],
+        "format": {},
+    }
+    monkeypatch.setattr(processing, "version_async", AsyncMock())
+    monkeypatch.setattr(processing, "capture", AsyncMock(return_value=json.dumps(metadata)))
+    pts, _, _ = asyncio.run(processing._timeline(VIDEO, first_only=True))
+    assert pts == [0]
+    with pytest.raises(ToolkitError, match="backward"):
+        asyncio.run(processing._timeline(VIDEO))

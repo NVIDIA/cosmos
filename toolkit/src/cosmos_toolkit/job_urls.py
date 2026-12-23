@@ -3,6 +3,7 @@
 """Keep signed media links usable in single-user jobs while protecting URL credentials."""
 
 import re
+from itertools import count
 from typing import Any
 from urllib.parse import parse_qsl, unquote, unquote_plus
 
@@ -44,8 +45,21 @@ def signed_endpoint(value: Any) -> bool:
     )
 
 
-def _protect(match: re.Match[str]) -> str:
-    url = match[0]
+def redact_gateway_echoes(message: str, secrets: set[str]) -> str:
+    """Match query values even when a gateway re-encodes the rejected URL."""
+
+    def protect(match: re.Match[str]) -> str:
+        url = match[0]
+        values = gateway_credentials(url)
+        # An echoed URL at the end of a sentence can include trailing punctuation.
+        if any(v in secrets or v.rstrip(".,;:!?)']") in secrets for v in values):
+            return "[REDACTED]"
+        return url
+
+    return _URL.sub(protect, message)
+
+
+def _protect(url: str) -> str:
     address, _, query = url.partition("?")
     authority = re.split(r"[/#]", address.split("://", 1)[1], maxsplit=1)[0]
     if "@" in authority or any(
@@ -57,9 +71,21 @@ def _protect(match: re.Match[str]) -> str:
 
 def redact_credentials(value: Any) -> Any:
     if isinstance(value, str):
-        return _URL.sub(_protect, value)
+        # A structured URL may have unescaped spaces in its path. Check it whole
+        # before scanning individual URLs embedded in a longer message.
+        if value.lstrip().lower().startswith(("http://", "https://")) and _protect(value) != value:
+            return "[REDACTED]"
+        return _URL.sub(lambda match: _protect(match[0]), value)
     if isinstance(value, (list, tuple)):
         return type(value)(redact_credentials(item) for item in value)
     if isinstance(value, dict):
-        return {k: redact_credentials(v) for k, v in value.items()}
+        # A plugin may index records by URL. Keep each entry, including literal
+        # placeholder keys supplied by the plugin. Never stringify integer keys.
+        result = {}
+        placeholders = (f"[REDACTED {i}]" for i in count(1))
+        for key, item in value.items():
+            if isinstance(key, str) and redact_credentials(key) != key:
+                key = next(name for name in placeholders if name not in value)
+            result[key] = redact_credentials(item)
+        return result
     return value

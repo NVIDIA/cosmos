@@ -27,18 +27,19 @@ def test_video_requires_compatible_toolkit():
     manifest = discovery.read_manifest(root / "src/cosmos_video/cosmos-plugin.toml")
     assert "0.1.0" not in toolkit.specifier
     assert "0.1.1" not in toolkit.specifier
-    assert "0.1.2" in toolkit.specifier
+    assert "0.1.2" not in toolkit.specifier
+    assert "0.1.3" in toolkit.specifier
     assert toolkit.specifier == manifest.requires_toolkit
 
 
-@pytest.mark.parametrize("old", ["0.1.0", "0.1.1"])
+@pytest.mark.parametrize("old", ["0.1.0", "0.1.1", "0.1.2"])
 def test_video_rejects_old_toolkit_before_chat(monkeypatch, invoke, old):
     monkeypatch.setattr(discovery, "__version__", old)
     reply = invoke("video", "chat", "--video", "input.mp4", "--fps", "4", "--prompt", "What moves?")
     assert reply.exit_code == 3, reply.output
     error = json.loads(reply.stdout)["error"]
     assert error["code"] == "incompatible"
-    assert ">=0.1.2" in error["message"]
+    assert ">=0.1.3" in error["message"]
 
 
 async def frames(path, fps):
@@ -425,9 +426,14 @@ def test_chat_preserves_nested_signed_image_in_private_job_history(
     assert "private-photo" not in trace
 
 
-def test_chat_gateway_error_preserves_media_link(video_chat, system_ffmpeg, monkeypatch, runtime):
+@pytest.mark.parametrize(
+    "echo", ["private/key=", "private%2Fkey%3D", "private%2fkey%3d", "private%2Fkey%3D."]
+)
+def test_chat_gateway_error_preserves_media_link(
+    video_chat, system_ffmpeg, monkeypatch, runtime, echo
+):
     invoke, post = video_chat
-    endpoint = "https://gateway.test/v1?token=private-gateway"
+    endpoint = "https://gateway.test/v1?token=private/key="
     monkeypatch.setenv("COSMOS_VLM_ENDPOINT", endpoint)
     clip = Path(__file__).with_name("rotated-vfr.mp4")
     image = "https://media.test/still?token=signed-image"
@@ -438,17 +444,18 @@ def test_chat_gateway_error_preserves_media_link(video_chat, system_ffmpeg, monk
     post.return_value = httpx.Response(
         400,
         request=httpx.Request("POST", endpoint),
-        json={"error": {"message": f"Rejected {endpoint}"}},
+        json={"error": {"message": f"Rejected https://gateway.test/v1?token={echo} for {image}"}},
     )
     reply = invoke("--messages", json.dumps([{"role": "user", "content": content}]), "--fps", "1")
     assert reply.exit_code == 6, reply.output
-    assert "private-gateway" not in reply.output
+    assert echo.rstrip(".") not in reply.output
     error = json.loads(reply.stdout)["error"]
     assert "Rejected" in error["details"]["message"]
     store = runtime.jobstore
     job = store.list()[0]
     assert job.error["details"] == error["details"]
-    assert b"private-gateway" not in store.path.read_bytes()
+    assert echo.rstrip(".").encode() not in store.path.read_bytes()
+    assert image in error["details"]["message"]
     assert image in json.dumps(job.input)
 
 

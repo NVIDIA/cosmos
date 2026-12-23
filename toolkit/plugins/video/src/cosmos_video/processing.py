@@ -179,7 +179,9 @@ async def _timeline(
             if frames := data.get("frames"):
                 scale = Fraction(data["streams"][0]["time_base"])
                 start = Fraction(data["format"].get("start_time", "0"))
-                return frame_timestamps(frames), scale, start
+                # Clip uses only the time origin. Later discontinuities matter
+                # when sampling or splitting the whole recording.
+                return frame_timestamps(frames[:1] if first_only else frames), scale, start
     raise ToolkitError("invalid_input", "Input has no video frames", 2)
 
 
