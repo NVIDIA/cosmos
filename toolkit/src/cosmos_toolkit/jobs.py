@@ -20,6 +20,7 @@ from typing import Any, Literal
 from pydantic import Field
 
 from .contracts import Empty, ToolkitError
+from .job_urls import redact_credentials
 
 Status = Literal["running", "completed", "failed", "cancelled", "unknown"]
 TERMINAL = {"completed", "failed", "cancelled", "unknown"}
@@ -76,6 +77,8 @@ class Job(Empty):
     timeout: float | None = None
     idempotency_key: str | None = None
     fingerprint: str
+    # Older development builds stored a marker even on jobs without signed links.
+    private_urls: Literal["execution", "resume"] | None = None
 
 
 class JobStore:
@@ -147,6 +150,8 @@ class JobStore:
         parent_id: str | None = None,
         timeout: float | None = None,
     ) -> tuple[Job, bool]:
+        if redact_credentials(snapshot) != snapshot:
+            raise ToolkitError("invalid_input", "Use secret settings instead of URL credentials", 2)
         fingerprint = hashlib.sha256(
             json.dumps([kind, snapshot, parent_id, timeout], sort_keys=True).encode()
         ).hexdigest()
@@ -159,7 +164,10 @@ class JobStore:
                     job = Job.model_validate_json(row[0])
                     if job.fingerprint != fingerprint:
                         raise ToolkitError(
-                            "invalid_input", "Idempotency key has different input/settings", 2
+                            "invalid_input",
+                            "Idempotency key has different input/settings. Restore the original "
+                            "inputs and settings or use a fresh --idempotency-key for a new job.",
+                            2,
                         )
                     return job, False
             parent = self._get(db, parent_id) if parent_id else None
@@ -175,9 +183,18 @@ class JobStore:
                 timeout=timeout,
             )
             db.execute(
-                "INSERT INTO jobs VALUES (?, ?, ?)", (job.job_id, key, job.model_dump_json())
+                "INSERT INTO jobs VALUES (?, ?, ?)",
+                (job.job_id, key, job.model_dump_json(exclude_none=True)),
             )
             return job, True
+
+    @staticmethod
+    def execution_input(job: Job) -> dict[str, Any]:
+        if job.private_urls:
+            raise ToolkitError(
+                "configuration", "Resubmit this job with its original media links", 3
+            )
+        return job.input
 
     @staticmethod
     def _get(db: sqlite3.Connection, job_id: str) -> Job:
@@ -189,7 +206,10 @@ class JobStore:
     @staticmethod
     def _save(db: sqlite3.Connection, job: Job) -> Job:
         job.updated_at = time.time()
-        db.execute("UPDATE jobs SET document=? WHERE job_id=?", (job.model_dump_json(), job.job_id))
+        db.execute(
+            "UPDATE jobs SET document=? WHERE job_id=?",
+            (job.model_dump_json(exclude_none=True), job.job_id),
+        )
         return job
 
     def get(self, job_id: str) -> Job:
@@ -226,7 +246,7 @@ class JobStore:
                 job.runner = None
                 for name in ("result", "error"):
                     if name in changes:
-                        setattr(job, name, changes[name])
+                        setattr(job, name, redact_credentials(changes[name]))
                 self._save(db, job)
             return job
 
@@ -264,7 +284,7 @@ class JobStore:
                     record_id or uuid.uuid4().hex,
                     attempt,
                     kind,
-                    json.dumps(data),
+                    json.dumps(redact_credentials(data)),
                     time.time(),
                 ),
             )
@@ -322,6 +342,6 @@ class JobStore:
     def record(self, job_id: str) -> dict[str, Any]:
         job = self.reconcile(job_id)
         return {
-            **job.model_dump(exclude={"fingerprint"}),
+            **job.model_dump(exclude={"fingerprint", "private_urls"}),
             "observations": self.observations(job_id),
         }

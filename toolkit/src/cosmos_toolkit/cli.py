@@ -318,6 +318,8 @@ class Commands(click.Group):
             if hasattr(exc, "job"):
                 error.update({k: exc.job[k] for k in ("job_id", "trace_id")})
                 for observation in reversed(exc.job.get("observations", [])):
+                    if observation["record_type"] == "dispatch":
+                        break
                     if observation["record_type"] == "backend_request":
                         error["backend_request_id"] = observation["data"].get("backend_request_id")
                         break

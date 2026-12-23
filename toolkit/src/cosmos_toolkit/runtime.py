@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import contextlib
 import fcntl
+import hashlib
 import json
 import os
 import tempfile
@@ -27,6 +28,7 @@ from pydantic import (
 )
 
 from .contracts import Tool, ToolkitError
+from .job_urls import redact_credentials, signed_endpoint
 
 
 class PluginState(BaseModel):
@@ -232,6 +234,25 @@ class Runtime:
 
         configured = self.configured(tool, action) if tool.settings_from_config else {}
         snapshot = public(self.settings(tool, overrides, action, configured=configured))
+        # A model endpoint can carry a gateway token. Keep its base URL visible to
+        # plugins, and bind the full URL to the same config entry or environment variable.
+        endpoint = snapshot.get("endpoint")
+        if signed_endpoint(endpoint):
+            variable = f"COSMOS_{tool.name}_ENDPOINT".upper().replace("-", "_")
+            source = "env" if variable in os.environ else "config"
+            original = os.environ.get(variable, configured.get("endpoint"))
+            if not isinstance(original, str):
+                raise ToolkitError(
+                    "invalid_input",
+                    f"Set an endpoint with credentials in {variable} or config.yaml",
+                    2,
+                )
+            snapshot["endpoint"] = endpoint.partition("?")[0]
+            snapshot["$cosmos_endpoint"] = {
+                "source": source,
+                "action": action,
+                "digest": hashlib.sha256(original.encode()).hexdigest(),
+            }
         for name, field in tool.Settings.model_fields.items():
             if secret_type(field.annotation):
                 variable = f"COSMOS_{tool.name}_{name}".upper().replace("-", "_")
@@ -245,7 +266,23 @@ class Runtime:
 
     def restore_settings(self, tool: Tool, snapshot: dict[str, Any]) -> BaseModel:
         values = dict(snapshot)
-        # Resolve only secret fields from their original source; all other values are frozen.
+        if marker := values.pop("$cosmos_endpoint", None):
+            if marker["source"] == "env":
+                endpoint = os.environ.get(f"COSMOS_{tool.name}_ENDPOINT".upper().replace("-", "_"))
+            else:
+                endpoint = self.configured(tool, marker["action"]).get("endpoint")
+            if (
+                not isinstance(endpoint, str)
+                or hashlib.sha256(endpoint.encode()).hexdigest() != marker["digest"]
+            ):
+                raise ToolkitError(
+                    "configuration",
+                    "The submitted endpoint has changed or is unavailable. Restore the original "
+                    "setting or submit a new job with a fresh --idempotency-key.",
+                    3,
+                )
+            values["endpoint"] = endpoint
+        # Resolve secret fields only from the source selected at submission.
         for name, field in tool.Settings.model_fields.items():
             if not secret_type(field.annotation):
                 continue
@@ -382,6 +419,17 @@ class Runtime:
             # ValidationError strings may contain raw credentials.
             fields = ", ".join(".".join(map(str, e["loc"])) for e in exc.errors())
             raise ToolkitError("configuration", f"Invalid settings fields: {fields}", 3) from exc
+        # Both readiness and submission resolve settings here, before any request.
+        if "endpoint" in overrides:
+            endpoint = str(getattr(settings, "endpoint", ""))
+            if signed_endpoint(endpoint) or redact_credentials(endpoint) != endpoint:
+                variable = f"COSMOS_{tool.name}_ENDPOINT".upper().replace("-", "_")
+                raise ToolkitError(
+                    "invalid_input",
+                    f"Remove credentials from --endpoint. Use config.yaml or use {variable} "
+                    "for a signed gateway URL.",
+                    2,
+                )
         # Checked on the validated endpoint, the URL the call connects to.
         _check_secret_origin(tool, configured, overrides, settings)
         return settings
