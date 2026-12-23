@@ -84,8 +84,11 @@ vLLM-Omni 0.31.0, TensorRT-LLM 1.4.0rc4 and the Cosmos3 NIM 2.2.0, except the
 server was checked with two vLLM-Omni servers.
 
 Calls use the configuration with no discovery. `--backend`, `--endpoint` and `--model`
-override it for one call, as `COSMOS_<TOOL>_<FIELD>` does for every call; configure's result
-names any of those set in the environment. No check compares a backend with the routes the
+override it for one call. Environment variables such as `COSMOS_<TOOL>_ENDPOINT` apply
+to every call. For a URL containing a gateway credential, use `config.yaml` or
+`COSMOS_<TOOL>_ENDPOINT`. Both `--check` and job submission reject credentials in
+`--endpoint` before contacting the server. Routing options such as `tenant` and
+`api-version` are allowed. No check compares a backend with the routes the
 server serves. An API key in `config.yaml` goes only to the origin (scheme, host and port) of
 the endpoint `config.yaml` gives the same function, an action's settings over the tool's. A
 call whose `--endpoint` or `COSMOS_<TOOL>_ENDPOINT` names another origin is refused before

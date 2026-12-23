@@ -42,8 +42,6 @@ class Context:
     # True during the readiness check preceding a probe and during the probe itself.
     probing: bool = False
     probe_action: str | None = None
-    # An async video caller may need extra fields from this call's completed job.
-    on_video_completed: Callable[[dict[str, Any]], None] | None = None
 
     @property
     def job_id(self) -> str | None:

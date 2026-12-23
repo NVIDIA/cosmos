@@ -5,4 +5,4 @@
 from .contracts import API_VERSION, Action, Context, Empty, Tool, ToolkitError
 
 __all__ = ["API_VERSION", "Action", "Context", "Empty", "Tool", "ToolkitError"]
-__version__ = "0.1.2"
+__version__ = "0.1.3"

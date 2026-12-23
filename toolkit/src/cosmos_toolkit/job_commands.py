@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import sys
 import time
 from typing import Any
 
@@ -89,7 +91,8 @@ def commands() -> click.Group:
             raise ToolkitError("invalid_input", "Action definition changed since submission", 2)
         # Definition changes cannot accidentally run against an old input/settings schema.
         action.Input.model_validate(snapshot["inputs"], by_name=True, by_alias=False)
-        tool.restore_settings(runtime, snapshot["settings"])
+        with contextlib.redirect_stdout(sys.stderr):
+            tool.restore_settings(runtime, snapshot["settings"])
         job, resumed = runtime.jobstore.resume(job_id)
         if not resumed:
             raise ToolkitError("conflict", "Job is not in a resumable state", 3)
