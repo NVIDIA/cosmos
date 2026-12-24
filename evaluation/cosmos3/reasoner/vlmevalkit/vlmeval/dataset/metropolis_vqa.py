@@ -27,6 +27,8 @@ def extract_answer(text):
     if pd.isna(text):
         return None
     text = str(text).strip()
+    if text.startswith(FAIL_MSG) or text == 'VIDEO_LOAD_FAILED':
+        return None
 
     # Try to find a single letter answer (A, B, C, D)
     pattern = r'\b[A-D]\b|\([A-D]\)'
