@@ -79,9 +79,9 @@ def infer_data_api(model, work_dir, model_name, dataset, samples_dict={}, api_np
         print(f"[RESUME] Found {len(res)} previous results: {len(succeeded)} succeeded, {len(failed)} failed")
         print(f"[RESUME] Will skip {len(succeeded)} successful samples and retry {len(failed)} failed samples")
 
-    structs = [s for i, s in zip(indices, structs) if i not in res or res[i] == FAIL_MSG]
+    structs = [s for i, s in zip(indices, structs) if i not in succeeded]
     structs = [struct for struct in structs if struct is not None]
-    indices = [i for i in indices if i not in res or res[i] == FAIL_MSG]
+    indices = [i for i in indices if i not in succeeded]
 
     if len(succeeded) > 0:
         total = len(list(samples_dict.keys()))
