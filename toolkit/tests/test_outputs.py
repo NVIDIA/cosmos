@@ -181,8 +181,37 @@ def test_failed_download_names_the_cause(runtime, monkeypatch, failure, cause, m
 
 
 @pytest.mark.parametrize(
+    "variable,no_proxy,route",
+    [
+        ("HTTPS_PROXY", "", " through the configured proxy"),
+        ("ALL_PROXY", "", " through the configured proxy"),
+        ("HTTPS_PROXY", "media.example", ""),
+        ("HTTP_PROXY", "", ""),
+    ],
+)
+def test_failed_download_mentions_the_proxy_it_used(
+    runtime, monkeypatch, variable, no_proxy, route
+):
+    def serve(request):
+        raise httpx.ConnectError("refused", request=request) from REFUSED
+
+    mock_media(monkeypatch, serve)
+    monkeypatch.setenv(variable, "http://127.0.0.1:1")
+    monkeypatch.setenv("NO_PROXY", no_proxy)
+    with pytest.raises(ToolkitError) as exc:
+        asyncio.run(source_file(job_context(runtime)[0], "https://media.example/a.png", "image"))
+    expected = f"Downloading the image from media.example{route} failed (connection refused)"
+    assert str(exc.value) == expected
+
+
+@pytest.mark.parametrize(
     "location,message",
-    [("/loop", "redirects too many times"), ("ftp://media.example/a.png", r"off HTTP\(S\)")],
+    [
+        ("/loop", "redirects too many times"),
+        ("ftp://media.example/a.png", r"off HTTP\(S\)"),
+        ("https://media.example:abc/a.png", "redirects to an invalid URL"),
+        ("https://media.example:99999/a.png", "invalid port"),
+    ],
 )
 def test_bad_redirect_is_an_input_error(runtime, monkeypatch, location, message):
     def serve(request):

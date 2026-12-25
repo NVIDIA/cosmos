@@ -7,6 +7,7 @@ import socket
 import ssl
 from collections.abc import AsyncIterable
 from pathlib import Path
+from urllib.request import getproxies, proxy_bypass
 from uuid import uuid4
 
 import httpx
@@ -105,16 +106,28 @@ def _connection_cause(exc: BaseException) -> str | None:
     return None
 
 
+def _proxied(url: httpx.URL) -> bool:
+    """Whether the environment, which httpx reads too, sends this URL through a proxy."""
+    proxies = getproxies()
+    return bool(proxies.get(url.scheme) or proxies.get("all")) and not proxy_bypass(url.host)
+
+
 def _download_error(exc: httpx.RequestError, kind: str) -> ToolkitError:
     """Blame the media URL, not the model endpoint, for a failed input download."""
     try:
-        host = exc.request.url.host
+        url = exc.request.url
     except RuntimeError:
-        host = "its host"
+        host, route = "its host", ""
+    else:
+        # The connection that failed may be the one to the proxy, so say that there is one.
+        host, route = url.host, " through the configured proxy" if _proxied(url) else ""
     if isinstance(exc, httpx.TooManyRedirects):
         return ToolkitError("invalid_input", f"The {kind} URL redirects too many times", 2)
     if isinstance(exc, httpx.UnsupportedProtocol):
         return ToolkitError("invalid_input", f"The {kind} URL redirects off HTTP(S)", 2)
+    # httpx re-raises a malformed Location `from None`, which keeps the cause only as the context.
+    if isinstance(exc.__context__, httpx.InvalidURL):
+        return ToolkitError("invalid_input", f"The {kind} URL redirects to an invalid URL", 2)
     if isinstance(exc, httpx.DecodingError):
         return ToolkitError("invalid_input", f"The {kind} from {host} could not be decoded", 2)
     if isinstance(exc, httpx.TimeoutException):
@@ -122,7 +135,9 @@ def _download_error(exc: httpx.RequestError, kind: str) -> ToolkitError:
     else:
         cause = _connection_cause(exc)
         failure = f"failed ({cause})" if cause else "failed"
-    return ToolkitError("media_unreachable", f"Downloading the {kind} from {host} {failure}", 4)
+    return ToolkitError(
+        "media_unreachable", f"Downloading the {kind} from {host}{route} {failure}", 4
+    )
 
 
 async def source_file(ctx: Context, source: str, kind: str, limit: int | None = None) -> Path:
@@ -136,9 +151,19 @@ async def source_file(ctx: Context, source: str, kind: str, limit: int | None = 
         return path
     if protocol not in {"http", "https"}:
         raise ToolkitError("invalid_input", "Expected a local file or HTTP(S) URL", 2)
+
+    async def check_port(request):
+        # httpx accepts any number; the socket then fails with an OverflowError, not an httpx error.
+        if (request.url.port or 0) > 65535:
+            raise ToolkitError(
+                "invalid_input", f"The {kind} URL or its redirect has an invalid port", 2
+            )
+
     # Model endpoint credentials must never be sent to the media host.
     try:
-        async with httpx.AsyncClient(follow_redirects=True) as client:
+        async with httpx.AsyncClient(
+            follow_redirects=True, event_hooks={"request": [check_port]}
+        ) as client:
             async with client.stream("GET", source) as response:
                 mime = response.headers.get("content-type", "").partition(";")[0].strip().lower()
                 chunks = response.aiter_bytes(chunk_size=65536)

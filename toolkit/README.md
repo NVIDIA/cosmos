@@ -130,7 +130,8 @@ The video actions upload a source image or video as `input_reference`.
 An HTTP(S) source is first downloaded into the job's media folder, without the endpoint's API key.
 A download that cannot connect, times out or breaks off fails with code `media_unreachable`
 (exit 4) and names the media host, plus the cause when it is a DNS failure, a refused connection
-or a TLS error, so it is not mistaken for an unreachable endpoint. An HTTP error, a wrong
+or a TLS error, so it is not mistaken for an unreachable endpoint. It also says when the download
+went through a configured proxy, which may be what failed. An HTTP error, a wrong
 content type or a bad redirect is an `invalid_input` (exit 2) that says which.
 TensorRT-LLM 1.4.0rc4 logs that field as deprecated in favor of `image_reference` and `video_reference`, though it still used an uploaded `image2video` image.
 
