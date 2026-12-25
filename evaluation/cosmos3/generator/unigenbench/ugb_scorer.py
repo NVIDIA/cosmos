@@ -75,6 +75,7 @@ Produce the YAML output list using these exact testpoint identifiers, in this ex
 """
 
 NED_MATCH_THRESHOLD = 0.1
+_KNOWN_TESTPOINTS = {name.lower() for name in EXPLANATION_DICT}
 
 
 def sha256_bytes(payload: bytes) -> str:
@@ -800,7 +801,9 @@ def parse_vlm_response(text: str, testpoints: list[str]) -> Optional[tuple[list[
             analysis = str(analysis)
 
         ned = compute_ned(tp, expected)
-        if ned > NED_MATCH_THRESHOLD:
+        # A different rubric label is not a typo, even when its spelling is similar.
+        other_label = ned > 0 and tp.strip().lower() in _KNOWN_TESTPOINTS
+        if other_label or ned > NED_MATCH_THRESHOLD:
             print(f"parse_vlm_response: testpoint mismatch '{expected}' vs '{tp}' (NED={ned:.2f}).")
             return None
 
