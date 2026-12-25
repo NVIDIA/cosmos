@@ -191,7 +191,7 @@ python tools/check_portability.py dist/*.whl dist/*.tar.gz
 Tests cover scene conversion, calibration, palettes, geometry, and frame selection.
 Rendering is opt-in: `RUN_RENDER_TESTS=1 python -m pytest -q --confcutdir=. tests/wm/render_regression_test.py`
 renders nine frames (0 to 8 s) of the included scene for an F-theta and a pinhole
-camera and checks each MP4 against the rendered frames. It compares the F-theta
+camera and checks each MP4 against the rendered frames. It compares the
 frames with the goldens in `tests/wm/goldens/render` on coarse blocks, so NVIDIA
 EGL, Mesa llvmpipe and macOS CGL pass alike, and counts each map and object
 layer's palette-colored pixels, so a render missing any one layer fails.

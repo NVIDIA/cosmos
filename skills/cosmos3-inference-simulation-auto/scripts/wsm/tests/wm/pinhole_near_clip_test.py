@@ -10,7 +10,10 @@ from cosmos_auto.wm.graphics_utils import WorldSpaceTriangles, render_geometries
 
 pytestmark = [
     pytest.mark.L0,
-    pytest.mark.skipif(os.environ.get("RUN_GPU_TESTS") != "1", reason="requires an EGL GPU"),
+    pytest.mark.skipif(
+        "1" not in (os.environ.get("RUN_GPU_TESTS"), os.environ.get("RUN_RENDER_TESTS")),
+        reason="set RUN_GPU_TESTS=1 or RUN_RENDER_TESTS=1 to render",
+    ),
 ]
 
 WIDTH, HEIGHT = 128, 96
