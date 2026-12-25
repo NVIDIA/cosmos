@@ -44,7 +44,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libegl1 libegl-mesa0 libgl1 libgl1-mesa-dri
           python -c 'import moderngl; ctx = moderngl.create_context(standalone=True, backend="egl", libgl="libGL.so.1", libegl="libEGL.so.1"); print(ctx.info["GL_VENDOR"], ctx.info["GL_RENDERER"])'
-          python -m pytest -q -s -c "$WSM_DIR/pyproject.toml" --confcutdir="$WSM_DIR" "$WSM_DIR/tests/wm/render_regression_test.py" "$WSM_DIR/tests/wm/wmv4_below_level_filter_test.py"
+          python -m pytest -q -s -c "$WSM_DIR/pyproject.toml" --confcutdir="$WSM_DIR" "$WSM_DIR/tests/wm/render_regression_test.py" "$WSM_DIR/tests/wm/wmv4_below_level_filter_test.py" "$WSM_DIR/tests/wm/pinhole_near_clip_test.py"
       - name: Upload rendered frames
         if: always()
         uses: actions/upload-artifact@v4

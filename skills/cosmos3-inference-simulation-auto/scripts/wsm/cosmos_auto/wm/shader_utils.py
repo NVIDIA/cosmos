@@ -373,11 +373,9 @@ void main() {
 }
 """
 
-worldspace_triangle_geometry_shader_code = """
-#version 330 core
-layout(triangles) in;
-layout(triangle_strip, max_vertices = 3) out;
-
+# Uniforms, inputs and the below-level test shared by the worldspace triangle
+# geometry shaders.
+_worldspace_triangle_common_code = """
 uniform float u_below_level_filter;
 uniform vec3 u_level_ground_point;
 uniform vec3 u_level_ground_normal;
@@ -411,12 +409,28 @@ bool belowLevel(vec3 position) {
     return height < -margin;
 }
 
-void main() {
-    if (v_behind[0] > 0.5 && v_behind[1] > 0.5 && v_behind[2] > 0.5) return;
-    if (u_below_level_filter > 0.5 &&
+bool triangleBelowLevel() {
+    return u_below_level_filter > 0.5 &&
         belowLevel(v_level_pos[0]) &&
         belowLevel(v_level_pos[1]) &&
-        belowLevel(v_level_pos[2])) return;
+        belowLevel(v_level_pos[2]);
+}
+"""
+
+# F-theta triangles: the F-theta projection maps points behind the camera to
+# large ray angles rather than mirroring them, so only triangles entirely
+# behind the camera are dropped.
+worldspace_triangle_geometry_shader_code = (
+    """
+#version 330 core
+layout(triangles) in;
+layout(triangle_strip, max_vertices = 3) out;
+"""
+    + _worldspace_triangle_common_code
+    + """
+void main() {
+    if (v_behind[0] > 0.5 && v_behind[1] > 0.5 && v_behind[2] > 0.5) return;
+    if (triangleBelowLevel()) return;
 
     for (int i = 0; i < 3; i++) {
         g_color = v_color[i];
@@ -426,6 +440,7 @@ void main() {
     EndPrimitive();
 }
 """
+)
 
 worldspace_ftheta_vertex_shader_code = """
 #version 330
@@ -502,18 +517,13 @@ void main() {
 }
 """
 
-worldspace_pinhole_vertex_shader_code = """
-#version 330
-
-in vec3 in_pos;
-in vec3 in_color;
-in vec3 in_level_pos;
-
-uniform mat4 u_world_to_camera;
+# Pinhole projection to NDC with w = 1, shared by the pinhole vertex shader and
+# the pinhole triangle geometry shader (which projects the vertices it creates
+# when clipping).
+_worldspace_pinhole_projection_code = """
 uniform float image_height;
 uniform float image_width;
 uniform float depth_max;
-uniform float use_depth_gradient;
 uniform float u_camera_depth_bias_m;
 
 uniform float u_fx;
@@ -521,17 +531,8 @@ uniform float u_fy;
 uniform float u_cx;
 uniform float u_cy;
 
-out vec3 v_color;
-out float v_behind;
-out vec3 v_level_pos;
-
-void main() {
-    vec4 cam_pos = u_world_to_camera * vec4(in_pos, 1.0);
+vec4 projectPinhole(vec3 cam_pos) {
     float depth = cam_pos.z;
-
-    v_behind = (depth <= 0.0) ? 1.0 : 0.0;
-    v_level_pos = in_level_pos;
-
     float proj_depth = depth;
     if (abs(proj_depth) < 1e-4) proj_depth = 1e-4;
     float px = u_fx * cam_pos.x / proj_depth + u_cx;
@@ -541,7 +542,37 @@ void main() {
     float y_ndc = 1.0 - 2.0 * py / image_height;
     float z_ndc = ((depth + u_camera_depth_bias_m) / depth_max) * 2.0 - 1.0;
 
-    gl_Position = vec4(x_ndc, y_ndc, z_ndc, 1.0);
+    return vec4(x_ndc, y_ndc, z_ndc, 1.0);
+}
+"""
+
+worldspace_pinhole_vertex_shader_code = (
+    """
+#version 330
+
+in vec3 in_pos;
+in vec3 in_color;
+in vec3 in_level_pos;
+
+uniform mat4 u_world_to_camera;
+uniform float use_depth_gradient;
+"""
+    + _worldspace_pinhole_projection_code
+    + """
+out vec3 v_color;
+out float v_behind;
+out vec3 v_level_pos;
+out vec3 v_cam;
+
+void main() {
+    vec4 cam_pos = u_world_to_camera * vec4(in_pos, 1.0);
+    float depth = cam_pos.z;
+
+    v_behind = (depth <= 0.0) ? 1.0 : 0.0;
+    v_level_pos = in_level_pos;
+    v_cam = cam_pos.xyz;
+
+    gl_Position = projectPinhole(cam_pos.xyz);
 
     float depth_z_ndc = (depth / depth_max) * 2.0 - 1.0;
     float r = use_depth_gradient > 0.5
@@ -550,6 +581,62 @@ void main() {
     v_color = in_color * r;
 }
 """
+)
+
+# Pinhole triangles: the vertex shader divides by depth itself and emits w = 1,
+# so OpenGL cannot clip a triangle that crosses the camera plane, and its
+# vertices behind the camera would project mirrored through the image center.
+# The triangle is clipped against a near plane in camera space instead, and the
+# new vertices are projected here. A clipped triangle is a triangle or a quad.
+# Triangles entirely in front of the near plane are emitted unchanged.
+worldspace_pinhole_triangle_geometry_shader_code = (
+    """
+#version 330 core
+layout(triangles) in;
+layout(triangle_strip, max_vertices = 4) out;
+"""
+    + _worldspace_triangle_common_code
+    + _worldspace_pinhole_projection_code
+    + """
+in vec3 v_cam[];
+
+const float NEAR_PLANE_M = 0.01;
+
+void main() {
+    if (v_cam[0].z < NEAR_PLANE_M && v_cam[1].z < NEAR_PLANE_M && v_cam[2].z < NEAR_PLANE_M) return;
+    if (triangleBelowLevel()) return;
+
+    vec4 positions[4];
+    vec3 colors[4];
+    int count = 0;
+    for (int i = 0; i < 3; i++) {
+        int j = (i + 1) % 3;
+        bool i_in_front = v_cam[i].z >= NEAR_PLANE_M;
+        bool j_in_front = v_cam[j].z >= NEAR_PLANE_M;
+        if (i_in_front) {
+            positions[count] = gl_in[i].gl_Position;
+            colors[count] = v_color[i];
+            count++;
+        }
+        if (i_in_front != j_in_front) {
+            float t = (NEAR_PLANE_M - v_cam[i].z) / (v_cam[j].z - v_cam[i].z);
+            positions[count] = projectPinhole(mix(v_cam[i], v_cam[j], t));
+            colors[count] = mix(v_color[i], v_color[j], t);
+            count++;
+        }
+    }
+
+    // Strip order: 0, 1, 2 for a triangle; 0, 1, 3, 2 for a quad.
+    for (int k = 0; k < count; k++) {
+        int index = (count == 4 && k >= 2) ? 5 - k : k;
+        g_color = colors[index];
+        gl_Position = positions[index];
+        EmitVertex();
+    }
+    EndPrimitive();
+}
+"""
+)
 
 
 # WMv4.1 instanced-voxel shaders (static occupancy). A single unit-cube template
