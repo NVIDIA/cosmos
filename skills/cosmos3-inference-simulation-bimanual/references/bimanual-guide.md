@@ -100,9 +100,10 @@ Path(sys.argv[2]).write_text(json.dumps(matches[0]) + "\n")
 PY
 ```
 
-Choose the input manifest and a new output directory. For custom sidecars,
-use a string or a full per-row list for `domain_names` with the pinned
-Framework checker. Validate the selected manifest before loading weights.
+Choose the input manifest and a new output directory. In a custom sidecar,
+set [`domain_names`](input-contract.md#inference-action-sidecar) to a string
+or a one-element list for a single domain, or supply one name per action row.
+Validate the selected manifest before loading weights.
 
 ```bash
 INPUT_MANIFEST="${INPUT_MANIFEST:-$HF_EXAMPLE_DIR/agibot_example.jsonl}"
@@ -172,13 +173,13 @@ are not fixed model limits.
 ## Adapt the model
 
 To train on another supported data source, follow the
-[Bimanual post-training Skill](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cosmos3-post-train-simulation-bimanual/SKILL.md).
+[Bimanual post-training Skill](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-post-train-simulation-bimanual/SKILL.md).
 Framework expects a completed local training bundle containing its manifest,
 samples, local resources, and tokenizer files.
 
 ## Related
 
-- [Bimanual inference guide](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/docs/inference_bimanual.md)
-- [Bimanual data preflight](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/docs/bimanual_data_preflight.md)
+- [Bimanual inference guide](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/docs/inference_bimanual.md)
+- [Bimanual data preflight](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/docs/bimanual_data_preflight.md)
 - [Hugging Face model and examples](https://huggingface.co/nvidia/Cosmos3-Nano-Sim-Bimanual)
 - [vLLM-Omni](https://github.com/vllm-project/vllm-omni)

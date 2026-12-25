@@ -258,7 +258,8 @@ def test_nested_calls_share_trace_and_parent(disk, runtime):
     assert child.trace_id == parent.trace_id
 
 
-def test_explicit_resume_continues_same_job_and_retains_observations(disk, runtime, invoke):
+@pytest.fixture
+def resumable_echo(disk):
     (
         disk / "__init__.py"
     ).write_text("""from cosmos_toolkit import Action, Empty, Tool, ToolkitError
@@ -275,8 +276,22 @@ async def resume(ctx, inputs, settings):
 class Echo(Tool):
     name = "echo"
     summary = "Resumable example"
+    help_epilog = "Resume interrupted jobs with cosmos jobs resume."
     actions = {"run": Action(Input, Output, run, resume=resume)}
 """)
+
+
+def test_named_action_help_shows_tool_epilog_without_creating_jobs(resumable_echo, runtime, invoke):
+    for args in (("echo", "--help"), ("echo", "run", "--help")):
+        result = invoke(*args)
+        assert result.exit_code == 0, result.output
+        assert "Resume interrupted jobs with cosmos jobs resume." in result.output
+    assert not (runtime.home / "jobs.sqlite3").exists()
+
+
+def test_explicit_resume_continues_same_job_and_retains_observations(
+    resumable_echo, runtime, invoke
+):
     response = invoke("echo", "run", "--text", "x")
     assert response.exit_code == 1
     job_id = json.loads(response.stdout)["job"]["job_id"]

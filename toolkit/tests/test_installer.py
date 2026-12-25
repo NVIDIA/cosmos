@@ -174,6 +174,7 @@ def test_installer_never_uses_shell_and_scrubs_git_overrides(monkeypatch):
     seen = {}
     monkeypatch.setenv("GIT_DIR", "/unrelated/repo")
     monkeypatch.setenv("GIT_OBJECT_DIRECTORY", "/unrelated/objects")
+    monkeypatch.setenv("GIT_LFS_SKIP_SMUDGE", "0")
 
     def subprocess_run(args, **kwargs):
         seen.update(kwargs)
@@ -184,6 +185,7 @@ def test_installer_never_uses_shell_and_scrubs_git_overrides(monkeypatch):
     assert "GIT_DIR" not in seen["env"]
     assert "GIT_OBJECT_DIRECTORY" not in seen["env"]
     assert seen["env"]["GIT_TERMINAL_PROMPT"] == "0"
+    assert seen["env"]["GIT_LFS_SKIP_SMUDGE"] == "1"
     assert seen.get("shell", False) is False
 
 

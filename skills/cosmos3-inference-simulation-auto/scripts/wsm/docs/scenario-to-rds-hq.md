@@ -101,7 +101,7 @@ Initial RGB must match the rendered views and start time. Joint LiDAR generation
 requires separately prepared, aligned HD-map range-map controls. Camera rendering
 does not produce those controls; never borrow them from an unrelated sample.
 For post-training captions, describe the actual recorded RGB targets using the
-[training data guide](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cosmos3-post-train-simulation-auto/references/data-contract.md#training-captions)
+[training data guide](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-post-train-simulation-auto/references/data-contract.md#training-captions)
 instead of assigning hypothetical appearance to a future generated scene.
 
 ### Custom rigs and already-rendered controls

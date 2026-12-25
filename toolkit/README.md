@@ -295,6 +295,13 @@ cosmos vlm --prompt "Describe a Newton’s cradle."
 cosmos vlm --messages '[{"role":"user","content":"Describe a Newton’s cradle."}]' --timeout 300
 ```
 
+For Cosmos Reasoner boxes and points, `cosmos vlm --help` includes coordinate
+conventions and an example prompt. Request normalized 0–1000 coordinates on each
+axis, then convert to pixels using the actual image width and height. See the
+[prompt guide](https://github.com/NVIDIA/cosmos/blob/main/skills/cosmos3-inference-reasoning/references/prompt-guide.md#2d-grounding-and-pointing-coordinate-conventions)
+for output formats and examples. The CLI sends prompts unchanged; check predicted
+locations against the image.
+
 Tools can call `reply = await ctx.vlm.chat(prompt="Describe a Newton’s cradle.")` and
 read `reply.answer`. The CLI calls `ctx.vlm.chat` with the settings resolved for
 that invocation, including any `--model` and `--timeout` overrides. `COSMOS_VLM_TIMEOUT`

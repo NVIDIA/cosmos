@@ -195,6 +195,7 @@ def command(runtime: Runtime, tool: Tool, name: str, action: Action) -> click.Co
         name or tool.name,
         callback=callback,
         help=action.summary or tool.summary,
+        epilog=tool.help_epilog or None,
         params=[
             human_option(),
             click.Option(["--check"], is_flag=True, help="Validate readiness; no inference or job"),
@@ -282,6 +283,7 @@ class Commands(click.Group):
         return click.Group(
             tool.name,
             help=tool.summary,
+            epilog=tool.help_epilog or None,
             params=[
                 human_option(),
                 *[

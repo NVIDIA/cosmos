@@ -1,4 +1,5 @@
 import os
+import sys
 from typing import List, Optional, Tuple, Union
 
 try:
@@ -37,6 +38,41 @@ BELOW_LEVEL_MAX_MARGIN_M = 1.5
 BELOW_LEVEL_LOCAL_RANGE_M = 75.0
 BELOW_LEVEL_FAR_MARGIN_M = 3.0
 BELOW_LEVEL_TRANSITION_M = 15.0
+
+GL_BACKENDS = ("auto", "egl", "cgl")
+
+
+def resolve_gl_backend(gl_backend: str = "auto") -> str:
+    """Return the concrete OpenGL backend, "egl" or "cgl", for a ``gl_backend`` option."""
+    if gl_backend not in GL_BACKENDS:
+        raise ValueError(f"Invalid gl_backend: {gl_backend!r}; expected one of {GL_BACKENDS}")
+    if gl_backend == "auto":
+        return "cgl" if sys.platform == "darwin" else "egl"
+    if gl_backend == "cgl" and sys.platform != "darwin":
+        raise ValueError("gl_backend=cgl requires macOS")
+    return gl_backend
+
+
+def create_standalone_context(gl_backend: str, device_index: int):
+    """Create a headless ModernGL context on a resolved backend.
+
+    EGL is the production path (NVIDIA EGL on the Ray-assigned GPU); with only
+    Mesa's GLVND vendor installed it selects llvmpipe. CGL is macOS's native
+    context, created as a 4.1 core profile so the GLSL 330 shaders compile.
+    """
+    if gl_backend == "egl":
+        return moderngl.create_context(
+            standalone=True,
+            backend="egl",
+            libgl="libGL.so.1",
+            libegl="libEGL.so.1",
+            device_index=device_index,
+        )
+    if gl_backend == "cgl":
+        # glcontext has no named CGL backend; its platform default on macOS is CGL.
+        return moderngl.create_context(standalone=True, require=330)
+    raise ValueError(f"Unresolved gl_backend: {gl_backend!r}")
+
 
 # Cube edge and face indices
 EDGE_INDICES = [(0, 1), (1, 2), (2, 3), (3, 0), (4, 5), (5, 6), (6, 7), (7, 4), (0, 4), (1, 5), (2, 6), (3, 7)]
@@ -1160,6 +1196,7 @@ def render_geometries(
     depth_gradient: bool = True,
     multi_sample: int = 4,
     use_cache: bool = True,
+    gl_backend: str = "auto",
 ) -> np.ndarray:
     """
     A unified function to render geometries.
@@ -1177,23 +1214,26 @@ def render_geometries(
             whether to use variable color according to the depth
         use_cache: bool
             whether to use cache for rendering context and programs
+        gl_backend: str
+            OpenGL context backend: "auto", "egl" or "cgl" (see resolve_gl_backend)
 
     Returns:
         image: np.ndarray, [H, W, 3]
             the rendered image, type: np.uint8
     """
-    # get visible GPU from ray's api
+    gl_backend = resolve_gl_backend(gl_backend)
+    # get visible GPU from ray's api; GPU-less Ray tasks (CPU rendering) get none
     if ray is not None and ray.is_initialized():
         gpu_ids = ray.get_gpu_ids()
-        assert len(gpu_ids) == 1, (
+        assert len(gpu_ids) <= 1, (
             f"Only one GPU is needed, but got {len(gpu_ids)} GPUs. Set num_gpus <= 1 in ray_remote decorator."
         )
-        gpu_index = gpu_ids[0]
+        gpu_index = gpu_ids[0] if gpu_ids else 0
     else:
         gpu_index = 0
 
     pid = os.getpid()
-    cache_key = (pid, gpu_index, depth_gradient, multi_sample, image_width, image_height)
+    cache_key = (pid, gl_backend, gpu_index, depth_gradient, multi_sample, image_width, image_height)
 
     cached_item = _rendering_cache.get(cache_key) if use_cache else None
 
@@ -1212,13 +1252,7 @@ def render_geometries(
             fbo.use()
             fbo.clear(0.0, 0.0, 0.0, 1.0, depth=1.0)
     else:
-        ctx = moderngl.create_context(
-            standalone=True,
-            backend="egl",
-            libgl="libGL.so.1",
-            libegl="libEGL.so.1",
-            device_index=gpu_index,
-        )
+        ctx = create_standalone_context(gl_backend, gpu_index)
         ctx.enable(moderngl.DEPTH_TEST)
 
         cached_item = {"ctx": ctx}

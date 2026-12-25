@@ -1,6 +1,6 @@
 # Input contract
 
-> The geometry and timing sections follow the Sim-Bimanual data contract at Framework commit `45fecab`. The inference sidecar examples cover the native CLI and SGLang. For local training bundles, see the [post-training data contract](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cosmos3-post-train-simulation-bimanual/references/data-contract.md).
+> The geometry and timing sections follow the Sim-Bimanual data contract at Framework commit `45fecab`. The inference sidecar examples cover the native CLI and SGLang. For local training bundles, see the [post-training data contract](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cosmos3-post-train-simulation-bimanual/references/data-contract.md).
 
 ## Geometry and action mapping
 
@@ -128,11 +128,11 @@ For inference, the public action sidecar is:
 ```
 
 Replace the illustrative action row with exactly `T` rows of 59 finite,
-already-normalized values. **For the pinned Framework revision, use a string
-or a full per-row list.** Its preflight checker rejects a one-element list
-when `T > 1`. The native CLI loader and SGLang helper can expand a single
-name. Framework revisions that include [#494](https://github.com/NVIDIA/cosmos-framework/pull/494)
-also support this form in preflight.
+already-normalized values. The pinned Framework includes
+[#494](https://github.com/NVIDIA/cosmos-framework/pull/494). Its preflight
+checker, the native CLI loader and the SGLang helper all accept a string or
+a one-element list for a single domain across all `T` rows. For mixed
+domains, supply a list of `T` names in action order.
 
 These examples show how four AgiBot action rows are routed.
 
@@ -140,7 +140,7 @@ These examples show how four AgiBot action rows are routed.
 | --- | --- | --- |
 | String | `"agibotworld"` | 15, 15, 15, 15 |
 | One name per row | `["agibotworld", "camera_pose", "camera_pose", "agibotworld"]` | 15, 2, 2, 15 |
-| One-element list (requires updated preflight) | `["agibotworld"]` | 15, 15, 15, 15 |
+| One-element list | `["agibotworld"]` | 15, 15, 15, 15 |
 
 An empty list or a list of any length other than 1 or `T` is invalid.
 Include `domain_names` explicitly for the native CLI. The SGLang walkthrough

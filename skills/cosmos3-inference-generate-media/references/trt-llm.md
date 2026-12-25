@@ -486,7 +486,7 @@ Edge image-to-video generation from the coastal-road dashcam frame. This case us
 ### Quickstart
 
 Set up the environment and start the server:
-[TensorRT-LLM setup](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cookbooks/cosmos3/README.md#tensorrt-llm-generator). The notebook targets the
+[TensorRT-LLM setup](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cookbooks/cosmos3/README.md#tensorrt-llm-generator). The notebook targets the
 OpenAI-compatible VisualGen API served by `trtllm-serve`.
 
 Send a text-to-video request with the synchronous video API:
@@ -637,7 +637,7 @@ against an already-running VisualGen server. It also includes a dedicated
 Cosmos3-Edge section with 480p text-to-image, text-to-video, and image-to-video
 examples. Server launch options (Nano, Super, and Edge, FP8 dynamic
 quantization, CFG parallelism, Ulysses, and parallel VAE) live in the
-[shared environment setup guide](https://github.com/NVIDIA/cosmos-framework/blob/301a6246d3fe9399a5caa7671017ef3ee5d3cc94/.agents/skills/cookbooks/cosmos3/README.md#tensorrt-llm-generator).
+[shared environment setup guide](https://github.com/NVIDIA/cosmos-framework/blob/de91a58ba61eaf70d8d6ea5889c4b1ca6cc42a84/.agents/skills/cookbooks/cosmos3/README.md#tensorrt-llm-generator).
 
 ## 7. Skill notes (not in the notebook) — install routes, serve commands and image-route facts (from SKILL.md Variant 5)
 

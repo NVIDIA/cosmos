@@ -107,7 +107,10 @@ class WMV4BelowLevelFilterTest(unittest.TestCase):
         self.assertFalse(np.allclose(geometry._level_ground_point, first_point))
         self.assertAlmostEqual(np.linalg.norm(geometry._level_ground_normal), 1.0, places=6)
 
-    @unittest.skipUnless(os.environ.get("RUN_GPU_TESTS") == "1", "requires an EGL GPU")
+    @unittest.skipUnless(
+        "1" in (os.environ.get("RUN_GPU_TESTS"), os.environ.get("RUN_RENDER_TESTS")),
+        "requires OpenGL: NVIDIA or Mesa EGL, or macOS CGL",
+    )
     def test_gpu_filter_compiles_and_preserves_overpasses(self):
         plane = {"ground_point": np.zeros(3), "normal": np.array([0.0, 0.0, 1.0])}
         segments = np.array(
