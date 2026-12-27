@@ -8,6 +8,8 @@ from typing import Any
 from urllib.parse import parse_qsl, unquote, unquote_plus
 
 _URL = re.compile(r'https?://[^\s<>"]+', re.IGNORECASE)
+# A gateway can echo either an absolute URL or just the HTTP request target.
+_QUERY_VALUE = re.compile(r'([?&][^?&=#\s<>"]+=)([^&#\s<>"]+)')
 
 
 _GATEWAY_KEYS = {
@@ -25,6 +27,10 @@ _GATEWAY_KEYS = {
 }
 
 
+def _credential_forms(value: str) -> set[str]:
+    return {value, unquote(value), unquote_plus(value)}
+
+
 def gateway_credentials(endpoint: str) -> set[str]:
     """Collect both wire and decoded forms since gateways may echo either one."""
     values = set()
@@ -32,7 +38,7 @@ def gateway_credentials(endpoint: str) -> set[str]:
     for part in query.split("&"):
         key, _, value = part.partition("=")
         if value and unquote_plus(key).lower() in _GATEWAY_KEYS:
-            values.update((value, unquote(value), unquote_plus(value)))
+            values.update(_credential_forms(value))
     return values
 
 
@@ -49,19 +55,20 @@ def redact_gateway_echoes(message: str, secrets: set[str]) -> str:
     """Match query values even when a gateway re-encodes the rejected URL."""
 
     def protect(match: re.Match[str]) -> str:
-        url = match[0]
-        values = gateway_credentials(url)
+        field, value = match.groups()
+        values = _credential_forms(value)
         # An echoed URL at the end of a sentence can include trailing punctuation.
         if any(v in secrets or v.rstrip(".,;:!?)']") in secrets for v in values):
-            return "[REDACTED]"
-        return url
+            return field + "[REDACTED]"
+        return match[0]
 
-    return _URL.sub(protect, message)
+    return _QUERY_VALUE.sub(protect, message)
 
 
 def _protect(url: str) -> str:
     address, _, query = url.partition("?")
-    authority = re.split(r"[/#]", address.split("://", 1)[1], maxsplit=1)[0]
+    # A path can contain spaces, but an email in the following prose is not userinfo.
+    authority = re.split(r"[\s/#]", address.split("://", 1)[1], maxsplit=1)[0]
     if "@" in authority or any(
         key.lower() in {"api_key", "api-key", "apikey", "password"} for key, _ in parse_qsl(query)
     ):

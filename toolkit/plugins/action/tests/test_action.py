@@ -1169,8 +1169,10 @@ def test_job_keeps_signed_image_but_protects_gateway_token(tmp_path, server, mon
     assert "private-image" not in trace and "private-gateway" not in trace
 
 
-def test_gateway_error_does_not_expose_token(monkeypatch):
+@pytest.mark.parametrize("target", ["https://model.test/v1", "/v1/videos"])
+def test_gateway_error_does_not_expose_token(monkeypatch, target):
     monkeypatch.setenv("COSMOS_GENERATE_ENDPOINT", ENDPOINT + "?token=private%2Fgateway&v=2")
+    media = "https://media.test/clip?token=signed-media"
 
     async def reject(client, request, **kwargs):
         assert request.url.params["token"] == "private/gateway"
@@ -1178,13 +1180,15 @@ def test_gateway_error_does_not_expose_token(monkeypatch):
             400,
             request=request,
             json={
-                "detail": f"Rejected {request.url} for private/gateway at https://model.test/v1?token=private%2fgateway"
+                "detail": f"Rejected {request.url} for private/gateway "
+                f"at {target}?tenant=a&token=private%2fgateway for {media}"
             },
         )
 
     monkeypatch.setattr(httpx.AsyncClient, "send", reject)
     report = predict(code=6)
-    assert "Rejected" in report["error"]["details"]["message"]
+    message = report["error"]["details"]["message"]
+    assert "Rejected" in message and media in message
     store = Runtime().jobstore
     assert store.list()[0].error["details"] == report["error"]["details"]
     for value in ("private%2Fgateway", "private/gateway", "private%2fgateway"):
