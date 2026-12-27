@@ -420,9 +420,17 @@ def test_failed_commit_leaves_no_job_or_url_file(runtime, monkeypatch):
     assert not (runtime.home / "job-urls").exists()
 
 
-def test_answer_starting_with_url_preserves_following_question(disk, invoke):
-    text = "https://example.test/guide explains the process. What should we try next?"
+@pytest.mark.parametrize(
+    "text",
+    [
+        "https://example.test/guide explains the process. What should we try next?",
+        "https://example.test belongs to support@example.test",
+        "https://example.test\nContact support@example.test for help.",
+    ],
+)
+def test_answer_starting_with_url_preserves_following_question(disk, invoke, text):
     response = payload(invoke("echo", "--text", text))
+    assert response["job"]["input"]["inputs"]["text"] == text
     assert response["result"] == response["job"]["result"] == {"text": text}
 
 
