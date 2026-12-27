@@ -429,8 +429,9 @@ def test_chat_preserves_nested_signed_image_in_private_job_history(
 @pytest.mark.parametrize(
     "echo", ["private/key=", "private%2Fkey%3D", "private%2fkey%3d", "private%2Fkey%3D."]
 )
+@pytest.mark.parametrize("target", ["https://gateway.test/v1", "/v1/chat/completions"])
 def test_chat_gateway_error_preserves_media_link(
-    video_chat, system_ffmpeg, monkeypatch, runtime, echo
+    video_chat, system_ffmpeg, monkeypatch, runtime, echo, target
 ):
     invoke, post = video_chat
     endpoint = "https://gateway.test/v1?token=private/key="
@@ -444,17 +445,18 @@ def test_chat_gateway_error_preserves_media_link(
     post.return_value = httpx.Response(
         400,
         request=httpx.Request("POST", endpoint),
-        json={"error": {"message": f"Rejected https://gateway.test/v1?token={echo} for {image}"}},
+        json={"error": {"message": f"Rejected POST {target}?token={echo} for {image}"}},
     )
     reply = invoke("--messages", json.dumps([{"role": "user", "content": content}]), "--fps", "1")
     assert reply.exit_code == 6, reply.output
-    assert echo.rstrip(".") not in reply.output
+    assert "private/key=" not in reply.output and "private%2fkey%3d" not in reply.output.lower()
     error = json.loads(reply.stdout)["error"]
     assert "Rejected" in error["details"]["message"]
     store = runtime.jobstore
     job = store.list()[0]
     assert job.error["details"] == error["details"]
-    assert echo.rstrip(".").encode() not in store.path.read_bytes()
+    saved = store.path.read_bytes().lower()
+    assert b"private/key=" not in saved and b"private%2fkey%3d" not in saved
     assert image in error["details"]["message"]
     assert image in json.dumps(job.input)
 
