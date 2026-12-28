@@ -22,6 +22,8 @@ from ..smp import LMUDataRoot, dump, load
 from ..smp.file import get_file_extension, get_intermediate_file_path
 from .image_mcq import ImageMCQDataset
 
+FAIL_MSG = 'Failed to obtain answer via API.'
+
 # VANTAGE-bench S3 stage: TSV + images_annotated/. The TSV here has the
 # `answer` and `target_point` columns that the public HF release omits.
 S3_BUCKET = os.environ.get('VLMEVAL_BENCHMARK_S3_BUCKET')  # unset = local data only
@@ -215,6 +217,8 @@ def extract_answer(text):
     if pd.isna(text):
         return None
     text = str(text).strip()
+    if text.startswith(FAIL_MSG) or text == 'VIDEO_LOAD_FAILED':
+        return None
     pattern = r'\b[A-D]\b|\([A-D]\)'
     matches = re.findall(pattern, text, re.IGNORECASE)
     if matches:
