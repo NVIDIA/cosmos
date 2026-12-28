@@ -14,6 +14,7 @@ from . import endpoint_info, media
 from .backend_errors import backend_error
 from .contracts import Context, Empty, Tool, ToolkitError
 from .generate_http import openai_url
+from .http_client import async_client
 
 
 class VlmSettings(Empty):
@@ -172,7 +173,7 @@ class VlmClient:
             body["media_io_kwargs"] = {"video": {"fps": turn.fps}}
         key = settings.api_key.get_secret_value() if settings.api_key else ""
         headers = {"Authorization": f"Bearer {key}"} if key else {}
-        async with httpx.AsyncClient(timeout=settings.timeout) as client:
+        async with async_client(timeout=settings.timeout) as client:
             try:
                 if self._before_request is not None:
                     self._before_request()

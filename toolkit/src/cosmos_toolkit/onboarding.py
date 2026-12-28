@@ -20,6 +20,7 @@ import httpx
 
 from . import __version__
 from .contracts import ToolkitError
+from .http_client import sync_client
 from .runtime import Runtime, atomic_write
 
 FRAMEWORK = "https://github.com/NVIDIA/cosmos-framework"
@@ -63,7 +64,7 @@ def endpoint_check(url: str, model: str | None, api_key_env: str | None = None) 
             }
         headers["Authorization"] = "Bearer " + os.environ[api_key_env]
     try:
-        with httpx.Client(timeout=5, follow_redirects=False) as client:
+        with sync_client(timeout=5, follow_redirects=False) as client:
             response = client.get(url.rstrip("/") + "/models", headers=headers)
             if response.status_code in {401, 403}:
                 raise ToolkitError("auth", "Endpoint rejected authentication", 3)

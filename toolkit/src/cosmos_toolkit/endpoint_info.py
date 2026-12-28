@@ -14,6 +14,7 @@ from pydantic import SecretStr
 
 from .contracts import Context, ToolkitError
 from .generate_http import endpoint_headers
+from .http_client import async_client
 from .runtime import Runtime
 
 # Generate actions each Cosmos3 checkpoint runs, from the workflow table (Super, Nano, Edge) and
@@ -112,7 +113,7 @@ async def describe(
     headers = endpoint_headers("application/json", api_key)
     # The endpoint's query goes with the request, as with calls: a gateway may route by it.
     query = httpx.URL(str(endpoint)).query or None
-    async with httpx.AsyncClient(timeout=timeout, headers=headers) as client:
+    async with async_client(timeout=timeout, headers=headers) as client:
         try:
             response = await client.get(httpx.URL(f"{base}/models").copy_with(query=query))
         except (httpx.ConnectError, httpx.ConnectTimeout):

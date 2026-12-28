@@ -23,6 +23,9 @@ def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     # A developer's own endpoint settings would override every test's.
     for name in [n for n in os.environ if n.startswith(("COSMOS_VLM_", "COSMOS_GENERATE_"))]:
         monkeypatch.delenv(name)
+    # So would a developer's proxy: tests that need one set it themselves.
+    for name in [n for n in os.environ if n.lower().endswith("_proxy")]:
+        monkeypatch.delenv(name)
     monkeypatch.setattr(discovery.metadata, "entry_points", lambda **kwargs: [])
     old_path = list(sys.path)
     yield

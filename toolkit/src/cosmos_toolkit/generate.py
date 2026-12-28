@@ -24,6 +24,7 @@ from . import endpoint_info, nim_generate
 from .async_video import open_video
 from .contracts import Action, Context, Empty, Tool, ToolkitError
 from .generate_http import check_status, endpoint_headers
+from .http_client import async_client
 from .image_edits import (
     FLOW_SHIFT,
     GUIDANCE,
@@ -219,7 +220,7 @@ async def generate_video(
         raise ToolkitError("invalid_input", "Video actions require a video backend", 2)
     headers = endpoint_headers("video/mp4", settings.api_key)
     try:
-        async with httpx.AsyncClient(timeout=None, headers=headers) as client:
+        async with async_client(timeout=None, headers=headers) as client:
             async with video_request(ctx, inputs, settings) as (fields, files):
                 endpoint_info.record(ctx, settings.endpoint, settings.model)
                 async with open_video(ctx, client, settings, fields, files) as video:
@@ -258,7 +259,7 @@ async def image_edit(ctx: Context, inputs: EditImage, settings: Settings) -> Gen
             raise ToolkitError("invalid_input", "Input and output must be different files", 2)
         endpoint_info.record(ctx, settings.endpoint, settings.model)
         headers = endpoint_headers("application/json", settings.api_key)
-        async with httpx.AsyncClient(timeout=None, headers=headers) as client:
+        async with async_client(timeout=None, headers=headers) as client:
             chunks, mime, model, request_id, observed = await edit_response(
                 ctx, client, settings, path, inputs
             )
@@ -312,7 +313,7 @@ async def text_to_image(ctx: Context, inputs: TextToImage, settings: Settings) -
     try:
         endpoint_info.record(ctx, settings.endpoint, served_model(settings))
         headers = endpoint_headers("application/json", settings.api_key)
-        async with httpx.AsyncClient(timeout=None, headers=headers) as client:
+        async with async_client(timeout=None, headers=headers) as client:
             if settings.backend == "nim":
                 result, model, request_id = await nim_generate.request_result(
                     ctx, client, settings, nim_image_payload(inputs)
@@ -391,7 +392,7 @@ async def generate_nim(ctx, inputs, settings):
     try:
         body = await nim_video_payload(ctx, inputs, settings)
         endpoint_info.record(ctx, settings.endpoint, served_model(settings))
-        async with httpx.AsyncClient(timeout=None) as client:
+        async with async_client(timeout=None) as client:
             result, model, request_id = await nim_generate.request_result(
                 ctx, client, settings, body
             )
