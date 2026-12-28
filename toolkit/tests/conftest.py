@@ -6,11 +6,12 @@ import asyncio
 import os
 import sys
 from pathlib import Path
+from urllib.request import getproxies_environment
 
 import pytest
 from click.testing import CliRunner
 
-from cosmos_toolkit import discovery
+from cosmos_toolkit import discovery, outputs
 from cosmos_toolkit.cli import cli
 from cosmos_toolkit.runtime import Runtime
 
@@ -23,6 +24,11 @@ def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     # A developer's own endpoint settings would override every test's.
     for name in [n for n in os.environ if n.startswith(("COSMOS_VLM_", "COSMOS_GENERATE_"))]:
         monkeypatch.delenv(name)
+    # So would a developer's proxy: tests that need one set it themselves.
+    for name in [n for n in os.environ if n.lower().endswith("_proxy")]:
+        monkeypatch.delenv(name)
+    # On macOS and Windows, getproxies() also reads the system's proxy settings.
+    monkeypatch.setattr(outputs, "getproxies", getproxies_environment)
     monkeypatch.setattr(discovery.metadata, "entry_points", lambda **kwargs: [])
     old_path = list(sys.path)
     yield
