@@ -217,6 +217,29 @@ class UniGenBenchScorerManifestTest(unittest.TestCase):
         with mock.patch.object(self.scorer, "GatewayVLM", _FakeGatewayVLM), mock.patch.object(sys, "argv", argv):
             self.scorer.main()
 
+    def test_swapped_testpoints_are_rejected_even_when_the_names_are_similar(self) -> None:
+        for first, second in (
+            ("Entity Layout - Two-Dimensional Space", "Entity Layout - Three-Dimensional Space"),
+            ("Action - Contact Interaction", "Action - Non-contact Interaction"),
+        ):
+            with self.subTest(first=first, second=second):
+                response = (
+                    f'- testpoint: "{second}"\n  verdict: false\n'
+                    f'- testpoint: "{first}"\n  verdict: true\n'
+                )
+                self.assertIsNone(self.scorer.parse_vlm_response(response, [first, second]))
+                self.assertEqual(
+                    self.scorer.parse_vlm_response(response, [second, first]),
+                    (["", ""], [False, True]),
+                )
+
+    def test_unambiguous_testpoint_typo_still_matches(self) -> None:
+        result = self.scorer.parse_vlm_response(
+            '- testpoint: "Action - Contact Interacton"\n  verdict: true\n',
+            ["Action - Contact Interaction"],
+        )
+        self.assertEqual(result, ([""], [True]))
+
     def test_both_prompt_schemas_score_once_and_reuse_when_identical(self) -> None:
         for label, prompt_path in (("wrapped", self.prompt_wrapped), ("list", self.prompt_list)):
             with self.subTest(schema=label):
