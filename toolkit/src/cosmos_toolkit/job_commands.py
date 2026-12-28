@@ -79,8 +79,13 @@ def commands() -> click.Group:
 
         job = runtime.jobstore.get(job_id)
         tool = resolve(runtime, job.input["tool"])
-        action = tool.commands().get(job.input["action"])
-        if action is None or action.resume is None:
+        action_name = job.input["action"]
+        action = tool.commands().get(action_name)
+        if action is None:
+            raise ToolkitError(
+                "not_resumable", f"Saved action {action_name!r} is no longer registered", 2
+            )
+        if action.resume is None:
             raise ToolkitError(
                 "not_resumable", "Atomic calls cannot resume; explicitly submit a new call", 2
             )

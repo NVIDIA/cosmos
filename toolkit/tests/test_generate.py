@@ -6,6 +6,8 @@ from pathlib import Path
 import httpx
 import pytest
 
+from cosmos_toolkit import execution
+
 
 @pytest.mark.parametrize("remote", [False, True])
 def test_image2video(invoke, monkeypatch, runtime, tmp_path, remote):
@@ -58,6 +60,40 @@ def mock_video_endpoint(monkeypatch, serve):
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(transport=transport, **kw))
     monkeypatch.setenv("COSMOS_GENERATE_MODEL", "test")
     monkeypatch.setenv("COSMOS_GENERATE_ENDPOINT", "https://model.example/v1/videos/sync")
+
+
+def test_predict_retry_reuses_job_with_main_action_signature(invoke, monkeypatch, runtime):
+    # Predict's action signature on main before progressive discovery (c452cd9).
+    legacy_signature = "8ee8cd250db46d4b6821e9f92be341c8f7c606a79b91693226512a98b9221c83"
+    requests = []
+
+    def serve(request):
+        requests.append(request)
+        return httpx.Response(
+            200, content=b"\0\0\0\x18ftypisom", headers={"Content-Type": "video/mp4"}
+        )
+
+    mock_video_endpoint(monkeypatch, serve)
+    command = ("generate", "predict", "--idempotency-key", "original")
+    with monkeypatch.context() as legacy:
+        legacy.setattr(execution, "action_signature", lambda action: legacy_signature)
+        first = invoke(*command, "--prompt", "tilt")
+    assert first.exit_code == 0, first.output
+
+    retry = invoke(*command, "--prompt", "tilt")
+    assert retry.exit_code == 0, retry.output
+    original, repeated = (json.loads(response.stdout) for response in (first, retry))
+    assert repeated["job"]["job_id"] == original["job"]["job_id"]
+    assert repeated["result"] == original["result"]
+
+    for changes in (
+        ("--prompt", "pan"),
+        ("--prompt", "tilt", "--endpoint", "https://other.example/v1/videos/sync"),
+    ):
+        rejected = invoke(*command, *changes)
+        assert rejected.exit_code == 2, rejected.output
+        assert "Idempotency key has different input/settings" in rejected.output
+    assert len(requests) == len(runtime.jobstore.list()) == 1
 
 
 @pytest.mark.parametrize("action", ["text", "predict", "edge", "blur", "wsm"])

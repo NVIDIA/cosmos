@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from cosmos_toolkit import discovery, execution
+
 
 @pytest.fixture
 def guide_plugin(monkeypatch):
@@ -32,6 +34,39 @@ def test_guide_startup_and_schema(guide_plugin, invoke):
     schema = result(invoke("plugin", "schema", "--tool", "guide"))
     topics = schema["actions"][""]["input_schema"]["properties"]["topic"]["enum"]
     assert set(topics) == set(guide["topics"])
+
+
+def test_guide_retry_reuses_a_job_created_before_the_upgrade(
+    guide_plugin, runtime, invoke, monkeypatch
+):
+    tool = discovery.resolve(runtime, "guide")
+    job, _ = runtime.jobstore.create(
+        "guide",
+        {
+            "tool": "guide",
+            "action": "",
+            "inputs": {"topic": "overview"},
+            "settings": {},
+            "definition": execution.action_signature(tool.commands()[""]),
+        },
+        key="original",
+        timeout=tool.default_timeout,
+    )
+    saved_result = {"topic": "overview"}
+    runtime.jobstore.finish(job.job_id, job.attempt, "completed", result=saved_result)
+
+    args = ("--idempotency-key", "original")
+    response = invoke("guide", "--topic", "overview", *args)
+    assert result(response) == saved_result
+    assert json.loads(response.stdout)["job"]["job_id"] == job.job_id
+
+    changed_input = invoke("guide", "--topic", "harness", *args)
+    monkeypatch.setattr(execution, "action_signature", lambda action: "different-definition")
+    changed_definition = invoke("guide", "--topic", "overview", *args)
+    for response in (changed_input, changed_definition):
+        assert response.exit_code == 2
+        assert "Idempotency key has different input/settings" in response.output
+    assert len(runtime.jobstore.list()) == 1
 
 
 @pytest.mark.parametrize(

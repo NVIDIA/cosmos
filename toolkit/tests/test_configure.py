@@ -647,6 +647,10 @@ def test_naming_without_a_route_list_and_by_owned_by(invoke, monkeypatch):
 
 def test_endpoint_is_the_only_url_flag(invoke):
     # --endpoint names a server everywhere; there is no --base-url.
-    for args in (("configure",), ("vlm", "--check"), ("generate", "text2image", "--check")):
+    for args in (
+        ("configure",),
+        ("vlm", "--check"),
+        ("generate", "text2image", "--check"),
+    ):
         reply = invoke(*args, "--base-url", "http://h:8000/v1")
         assert reply.exit_code == 2 and "--base-url" in reply.output, (args, reply.output)

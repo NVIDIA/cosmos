@@ -72,7 +72,8 @@ def verify(root: Path, entry: CatalogEntry) -> Path:
             "catalog_changed", "Manifest changed; regenerate or refresh the catalog", 3
         )
     actual = read_manifest(manifest_path)
-    if actual.model_dump() != entry.model_dump(include=set(type(actual).model_fields)):
+    manifest_metadata = actual.model_dump(exclude={"guidance"})
+    if manifest_metadata != entry.model_dump(include=set(manifest_metadata)):
         raise ToolkitError("catalog_changed", "Catalog metadata differs from the manifest", 3)
     if not (package / "pyproject.toml").is_file():
         raise ToolkitError("catalog", "Catalog package has no pyproject.toml", 3)

@@ -7,7 +7,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from functools import cached_property
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict
 
@@ -82,6 +82,32 @@ class Context:
 
 
 @dataclass(frozen=True)
+class Applicability:
+    """Explicit deployment identities; empty fields impose no restriction."""
+
+    models: tuple[str, ...] = ()
+    engines: tuple[str, ...] = ()
+    backends: tuple[str, ...] = ()
+    versions: str | None = None
+
+
+@dataclass(frozen=True)
+class Resource:
+    """Optional tool-owned guidance, inline or stored in an importable package."""
+
+    summary: str
+    kind: Literal["guide", "template", "example", "media", "negative-prompt", "profile"] = "guide"
+    actions: tuple[str, ...] = ()
+    content: str | dict[str, Any] | None = None
+    package: str | None = None
+    path: str | None = None
+    media_type: str = "text/markdown"
+    related: tuple[str, ...] = ()
+    notes: tuple[str, ...] = ()
+    applicability: Applicability | None = None
+
+
+@dataclass(frozen=True)
 class Action:
     Input: type[BaseModel]
     Output: type[BaseModel]
@@ -91,10 +117,12 @@ class Action:
 
 
 class Tool:
-    """Declare one command, or named actions sharing Settings.
+    """Declare default execution, or named actions sharing Settings.
 
     Classes and instances can be registered. Constructors must accept no arguments.
     ``settings_from_config=False`` keeps recovery commands independent of tool settings.
+    Single-operation tools run directly, including an action registered under ``""``.
+    ``default_command`` selects a named action or provides an alias for an unnamed action.
     """
 
     api_version: ClassVar[int] = API_VERSION
@@ -104,7 +132,9 @@ class Tool:
     Settings: ClassVar[type[BaseModel]] = Empty
     Input: ClassVar[type[BaseModel]] = Empty
     Output: ClassVar[type[BaseModel]] = Empty
+    default_command: ClassVar[str] = ""
     actions: ClassVar[Mapping[str, Action]] = {}
+    resources: ClassVar[Mapping[str, Resource]] = {}
     settings_from_config: ClassVar[bool] = True
     local_only: ClassVar[bool] = False
     # Opt in when every remote submission is explicitly recorded through the context.
@@ -124,3 +154,16 @@ class Tool:
         if self.actions:
             return dict(self.actions)
         return {"": Action(self.Input, self.Output, self.execute, self.summary)}
+
+    def default_alias(self) -> str | None:
+        """Expose an unnamed default explicitly without shadowing another execution action."""
+        if self.actions and "" not in self.actions:
+            return None
+        alias = self.default_command or "execute"
+        return alias if alias not in self.actions else None
+
+    def action_name(self, name: str) -> str:
+        """Resolve omitted commands and aliases to the stored execution action name."""
+        if name:
+            return "" if name == self.default_alias() else name
+        return self.default_command if self.actions and "" not in self.actions else ""

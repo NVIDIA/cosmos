@@ -14,8 +14,9 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from cosmos_toolkit import ToolkitError
+from cosmos_toolkit import Action, Tool, ToolkitError, discovery, runner
 from cosmos_toolkit.dispatch import execute
+from cosmos_toolkit.execution import action_signature
 from cosmos_toolkit.jobs import JobStore
 
 
@@ -259,16 +260,17 @@ def test_nested_calls_share_trace_and_parent(disk, runtime):
 
 
 @pytest.fixture
-def resumable_echo(disk):
+def resumable_echo(disk, request):
+    action_name = getattr(request, "param", "run")
     (
         disk / "__init__.py"
-    ).write_text("""from cosmos_toolkit import Action, Empty, Tool, ToolkitError
+    ).write_text(f"""from cosmos_toolkit import Action, Empty, Tool, ToolkitError
 class Input(Empty):
     text: str
 class Output(Empty):
     text: str
 async def run(ctx, inputs, settings):
-    ctx.observe("progress", {"step": "downloaded"})
+    ctx.observe("progress", {{"step": "downloaded"}})
     raise ToolkitError("interrupted", "Try explicit resume")
 async def resume(ctx, inputs, settings):
     assert any(o["data"].get("step") == "downloaded" for o in ctx.jobstore.observations(ctx.job_id))
@@ -277,8 +279,9 @@ class Echo(Tool):
     name = "echo"
     summary = "Resumable example"
     help_epilog = "Resume interrupted jobs with cosmos jobs resume."
-    actions = {"run": Action(Input, Output, run, resume=resume)}
+    actions = {{{action_name!r}: Action(Input, Output, run, resume=resume)}}
 """)
+    return action_name
 
 
 def test_named_action_help_shows_tool_epilog_without_creating_jobs(resumable_echo, runtime, invoke):
@@ -289,19 +292,114 @@ def test_named_action_help_shows_tool_epilog_without_creating_jobs(resumable_ech
     assert not (runtime.home / "jobs.sqlite3").exists()
 
 
+@pytest.mark.parametrize("resumable_echo", ["run", ""], indirect=True)
 def test_explicit_resume_continues_same_job_and_retains_observations(
     resumable_echo, runtime, invoke
 ):
-    response = invoke("echo", "run", "--text", "x")
+    action = resumable_echo
+    command = ("echo", action) if action else ("echo",)
+    args = ("--text", "x", "--idempotency-key", "interrupted")
+    response = invoke(*command, *args)
     assert response.exit_code == 1
     job_id = json.loads(response.stdout)["job"]["job_id"]
+    if not action:
+        alias = invoke("echo", "execute", *args)
+        assert alias.exit_code == 1, alias.output
+        assert json.loads(alias.stdout)["job"]["job_id"] == job_id
     payload(invoke("jobs", "resume", job_id))
     job = wait_terminal(runtime.jobstore, job_id)
     assert job.status == "completed"
     assert job.attempt == 2
     assert job.result == {"text": "x"}
+    assert job.type == ("echo.run" if action else "echo")
+    assert job.input["action"] == action
     assert len(runtime.jobstore.list()) == 1
     assert any(o["attempt"] == 1 for o in runtime.jobstore.observations(job_id))
+
+
+@pytest.mark.parametrize("resumable_echo", [""], indirect=True)
+def test_resume_legacy_job_with_explicitly_unnamed_action(resumable_echo, runtime, invoke):
+    tool = discovery.resolve(runtime, "echo")
+    store = runtime.jobstore
+    original, _ = store.create(
+        "echo",
+        {
+            "tool": "echo",
+            "action": "",
+            "inputs": {"text": "legacy"},
+            "settings": {},
+            "definition": action_signature(tool.commands()[""]),
+        },
+        timeout=tool.default_timeout,
+    )
+    assert store.observe(original.job_id, original.attempt, "progress", {"step": "downloaded"})
+    store.finish(original.job_id, original.attempt, "failed")
+
+    payload(invoke("jobs", "resume", original.job_id))
+    job = wait_terminal(store, original.job_id)
+    assert job.status == "completed"
+    assert job.attempt == 2
+    assert job.type == "echo" and job.input["action"] == ""
+    assert job.result == {"text": "legacy"}
+    assert len(store.list()) == 1
+
+
+@pytest.mark.parametrize("detached", [False, True], ids=["resume", "runner"])
+def test_recovery_rejects_removed_action_that_became_an_alias(
+    disk, runtime, invoke, monkeypatch, detached
+):
+    tool = discovery.resolve(runtime, "echo")
+    resumed_actions = []
+
+    async def run_default(ctx, inputs, settings):
+        return tool.Output(text="default")
+
+    async def run_named(ctx, inputs, settings):
+        raise ToolkitError("interrupted", "Try explicit resume")
+
+    async def resume_default(ctx, inputs, settings):
+        resumed_actions.append("default")
+        return tool.Output(text="default")
+
+    async def resume_named(ctx, inputs, settings):
+        resumed_actions.append("execute")
+        return tool.Output(text="execute")
+
+    default = Action(tool.Input, tool.Output, run_default, resume=resume_default)
+    named = Action(tool.Input, tool.Output, run_named, resume=resume_named)
+    monkeypatch.setattr(type(tool), "execute", Tool.execute)
+    monkeypatch.setattr(type(tool), "actions", {"": default, "execute": named})
+    assert action_signature(default) == action_signature(named)
+    response = invoke("echo", "execute", "--text", "x")
+    assert response.exit_code == 1, response.output
+    job_id = json.loads(response.stdout)["job"]["job_id"]
+    store = runtime.jobstore
+    assert store.get(job_id).input["action"] == "execute"
+    if detached:
+        _, claimed = store.resume(job_id)
+        assert claimed
+
+    monkeypatch.setattr(type(tool), "actions", {"": default})
+    assert tool.default_alias() == "execute"
+    if detached:
+        monkeypatch.setattr(runner, "Runtime", lambda: runtime)
+        monkeypatch.setattr(sys, "argv", ["cosmos_toolkit.runner", job_id, "--resume"])
+        with pytest.raises(SystemExit) as exc:
+            runner.main()
+        assert exc.value.code == 1
+        assert store.get(job_id).error["code"] == "runner_start"
+    else:
+
+        def unexpected_launch(*args, **kwargs):
+            pytest.fail("Recovery must reject the removed action before launching a runner")
+
+        monkeypatch.setattr("cosmos_toolkit.execution.launch", unexpected_launch)
+        response = invoke("jobs", "resume", job_id)
+        assert response.exit_code == 2, response.output
+        assert json.loads(response.stdout)["error"]["code"] == "not_resumable"
+        assert store.get(job_id).attempt == 1
+    assert store.get(job_id).status == "failed"
+    assert resumed_actions == []
 
 
 def test_runner_launch_failure_records_failed(disk, runtime, invoke, monkeypatch):
