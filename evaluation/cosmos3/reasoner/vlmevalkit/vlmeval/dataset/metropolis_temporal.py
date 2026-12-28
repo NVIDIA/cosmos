@@ -869,7 +869,8 @@ class MetropolisTemporal(VideoBaseDataset):
         if strict:
             assert len(matches) >= 2, "Expected at least two timestamps in the text."
         elif len(matches) < 2:
-            return [0, duration]
+            # An unparseable prediction has no overlap, even for full-clip targets.
+            return [0, 0]
         timestamps = []
         for match in matches[:2]:
             timestamp = float(match.group(0)[1:-1])
@@ -916,11 +917,11 @@ class MetropolisTemporal(VideoBaseDataset):
             gt_item = matching.iloc[0]
 
             # Parse predictions and ground truth
+            prediction = str(row['prediction'])
             try:
-                pred_timestamps = self.parse_timestamps_json(row['prediction'], gt_item['duration'])
-            except:
-                # Fallback to angle bracket format
-                pred_timestamps = self.parse_timestamps(row['prediction'], gt_item['duration'])
+                pred_timestamps = self.parse_timestamps_json(prediction, gt_item['duration'], strict=True)
+            except (ValueError, TypeError, AttributeError):
+                pred_timestamps = self.parse_timestamps(prediction, gt_item['duration'])
 
             try:
                 gt_timestamps = self.parse_timestamps_json(gt_item['answer'], gt_item['duration'], strict=True)
