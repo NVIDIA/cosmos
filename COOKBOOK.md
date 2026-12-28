@@ -111,11 +111,11 @@ Maintainer notes (not rendered):
 [try-bimanual]: https://nvda.ws/4BdGpS9
 [sim-transfer]: https://nvda.ws/4j1EsAB
 [try-sim-transfer]: https://nvda.ws/4zQJshL
-[ft-gen]: https://nvda.ws/4idFCsq
-[ft-reason]: https://nvda.ws/4zCYwji
-[ft-policy]: https://nvda.ws/4yAmivs
-[ft-fd]: https://nvda.ws/4jA1AIw
-[distill]: https://nvda.ws/487r6O2
+[ft-gen]: https://nvda.ws/4g1ofLh
+[ft-reason]: https://nvda.ws/4BJOKgt
+[ft-policy]: https://nvda.ws/4u3s1t8
+[ft-fd]: https://nvda.ws/4Beqvr7
+[distill]: https://nvda.ws/4D7dh0B
 [paibench-g]: https://nvda.ws/4jCX8ai
 [paibench-c]: https://nvda.ws/3WaXpcJ
 [physics-iq]: https://nvda.ws/3VOBs31
