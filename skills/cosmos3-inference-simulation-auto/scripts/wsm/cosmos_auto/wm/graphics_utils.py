@@ -27,6 +27,7 @@ from cosmos_auto.wm.shader_utils import (
     vertex_shader_graident_color_code,
     worldspace_ftheta_vertex_shader_code,
     worldspace_geometry_shader_code,
+    worldspace_pinhole_triangle_geometry_shader_code,
     worldspace_pinhole_vertex_shader_code,
     worldspace_triangle_geometry_shader_code,
 )
@@ -1158,8 +1159,10 @@ def _ensure_worldspace_programs(ctx, cached_item, camera_type):
 
     if camera_type == "ftheta":
         vs = worldspace_ftheta_vertex_shader_code
+        triangle_gs = worldspace_triangle_geometry_shader_code
     else:
         vs = worldspace_pinhole_vertex_shader_code
+        triangle_gs = worldspace_pinhole_triangle_geometry_shader_code
 
     fs_line = fragment_shader_code.replace("v_color", "g_color")
 
@@ -1170,7 +1173,7 @@ def _ensure_worldspace_programs(ctx, cached_item, camera_type):
     )
     cached_item[key_prefix + "_polygon"] = ctx.program(
         vertex_shader=vs,
-        geometry_shader=worldspace_triangle_geometry_shader_code,
+        geometry_shader=triangle_gs,
         fragment_shader=fs_line,
     )
 

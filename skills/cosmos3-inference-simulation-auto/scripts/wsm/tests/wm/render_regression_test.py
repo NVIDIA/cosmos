@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: OpenMDW-1.1
 
-"""Render the bundled RDS-HQ scene end to end and compare the F-theta frames with goldens.
+"""Render the bundled RDS-HQ scene end to end and compare the frames with goldens.
 
 Opt-in with RUN_RENDER_TESTS=1. Runs on any OpenGL the renderer supports:
 NVIDIA EGL, Mesa llvmpipe EGL, or macOS CGL. The goldens are the rasterized
@@ -214,16 +214,10 @@ def test_bundled_scene_renders_like_goldens(camera_type: str, tmp_path: Path, mo
         Path(keep).mkdir(parents=True, exist_ok=True)
         for index, raw in enumerate(rendered):
             iio.imwrite(Path(keep) / f"{camera_type}_{index}.png", raw)
-    if camera_type == "pinhole":
-        # No pinhole goldens yet: world-space triangles with only some vertices
-        # behind the camera are projected mirrored (the pinhole shader divides by
-        # depth itself and emits w=1, so GL never clips them), and road markings
-        # crossing the camera plane cover much of the frame.
-        return
 
     goldens = []
     for index, raw in enumerate(rendered):
-        golden = GOLDENS / f"ftheta_{index}.png"
+        golden = GOLDENS / f"{camera_type}_{index}.png"
         if os.environ.get("UPDATE_RENDER_GOLDENS") == "1":
             GOLDENS.mkdir(parents=True, exist_ok=True)
             iio.imwrite(golden, raw)

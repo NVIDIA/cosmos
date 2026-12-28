@@ -7,7 +7,7 @@
     },
     "README.md": {
       "source_sha256": "07ecb0c17f3bb9683e4ad9d4adf436acc9706cbe49ec94c146b2642c4698d2aa",
-      "sha256": "a07052ad6f451c6c84000c28bb02c211bd9710c2588a5298007e798b6d001c16"
+      "sha256": "fcaef7394212bedfce07d9128bce0e7afecc7d119fe218a8e732f5d2fe21b488"
     },
     "cosmos_auto/__init__.py": {
       "source_sha256": "ab8377648e059b2e4de54b9e32de28c869cf3c67730feb83ef6be578b689330e",
@@ -207,7 +207,7 @@
     },
     "cosmos_auto/wm/graphics_utils.py": {
       "source_sha256": "ec4f827f9ac22541b0f91b92b62061f9c5121f0395b69aa6114927f0b80a8074",
-      "sha256": "0d69d3eab59465b4ae7056a8330ecaecd296e3a29c1fa0fe31482657b00ace0e"
+      "sha256": "899da0de6a12bfe06246c8eae69d780bdd519c26591a796601e80dc7d8a0fc8e"
     },
     "cosmos_auto/wm/laneline_utils.py": {
       "source_sha256": "4612270b0c8f44f1f2581826c323e569aee95127af8070c22616d6584d7d5b24",
@@ -243,7 +243,7 @@
     },
     "cosmos_auto/wm/shader_utils.py": {
       "source_sha256": "1ec0639c6c3c4da4ee0b1c636bccb87a7e327d29619fd79756c0ac96b82e703c",
-      "sha256": "1ec0639c6c3c4da4ee0b1c636bccb87a7e327d29619fd79756c0ac96b82e703c"
+      "sha256": "ec2615fe23646c71f2c33f1dc1fe99e89c57415cc1ebc66e9eb19f58babf71c3"
     },
     "cosmos_auto/wm/wds_utils.py": {
       "source_sha256": "5a6c8db9e259cfa67dd9b2364ee1c2b7afaf09705925b3f818e84004c7a43bbc",
@@ -503,7 +503,8 @@
     "Framework backsync documentation uses the full repository checkout and standalone pytest boundary",
     "Markdown table formatting follows the containing repository checks",
     "Pinhole bounding-box edges use native calibration with per-frame GPU buffer cleanup and regression tests",
-    "Selectable OpenGL backend (NVIDIA EGL by default, Mesa llvmpipe EGL or macOS CGL), CPU LiDAR depth fallback and opt-in render regression goldens"
+    "Selectable OpenGL backend (NVIDIA EGL by default, Mesa llvmpipe EGL or macOS CGL), CPU LiDAR depth fallback and opt-in render regression goldens",
+    "Pinhole world-space triangles are clipped at a camera-space near plane instead of projecting mirrored"
   ],
   "incremental_sources": [
     {
