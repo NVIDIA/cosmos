@@ -1,5 +1,6 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: OpenMDW-1.1
+# Always run the control scripts from the default branch. Only hosted jobs can write to GitHub.
 name: skill-eval
 
 on:
@@ -29,7 +30,6 @@ permissions:
 
 env:
   COSMOS_SKILL_EVAL_IMAGE: ${{ vars.COSMOS_SKILL_EVAL_IMAGE }}
-  COSMOS_SKILL_EVAL_DASHBOARD: ${{ vars.COSMOS_SKILL_EVAL_DASHBOARD }}
   GIT_CONFIG_COUNT: "1"
   GIT_CONFIG_KEY_0: core.hooksPath
   GIT_CONFIG_VALUE_0: /dev/null
@@ -51,15 +51,18 @@ jobs:
       pull-requests: read
       issues: write
     outputs:
+      fork: ${{ steps.review.outputs.fork }}
       number: ${{ steps.review.outputs.number }}
       sha: ${{ steps.review.outputs.sha }}
       base: ${{ steps.review.outputs.base }}
       ref: ${{ steps.review.outputs.ref }}
     steps:
-      - name: Authorize the requester and resolve the current same-repository PR head
+      - name: Authorize the requester and resolve the current PR head
         id: review
         env:
           GH_TOKEN: ${{ github.token }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          EVENT_SHA: ${{ github.event.pull_request.head.sha }}
           ACTOR: ${{ github.event.sender.login || github.actor }}
           PR: ${{ github.event.pull_request.number || github.event.issue.number || inputs.pr_number }}
           COMMENT_ID: ${{ github.event.comment.id }}
@@ -76,26 +79,57 @@ jobs:
               fi
               echo "Write permission required"; exit 1 ;;
           esac
+          # A workflow retry must still be initiated by a writer.
+          if [[ "$TRIGGERING_ACTOR" != "$ACTOR" ]]; then
+            role=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$TRIGGERING_ACTOR/permission" --jq '.role_name // .permission')
+            case "$role" in admin|maintain|write) ;; *) exit 1 ;; esac
+          fi
           gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" |
-            jq -er --arg repo "$GITHUB_REPOSITORY" '
-              select(.state == "open" and .head.repo.full_name == $repo)
-              | "number=\(.number)\nsha=\(.head.sha)\nbase=\(.base.sha)\nref=\(.head.ref)"' >> "$GITHUB_OUTPUT"
+            jq -er --arg repo "$GITHUB_REPOSITORY" --arg event_sha "$EVENT_SHA" --arg comment "$COMMENT_ID" '
+              select(.state == "open" and .head.repo.full_name != null)
+              | select(.head.repo.full_name == $repo or $comment != "")
+              | select($event_sha == "" or .head.sha == $event_sha)
+              | select(.head.sha | test("^[0-9a-f]{40}$"))
+              | "fork=\(.head.repo.full_name != $repo)\nnumber=\(.number)\nsha=\(.head.sha)\nbase=\(.base.sha)\nref=\(.head.ref)"' >> "$GITHUB_OUTPUT"
           if [[ -n "$COMMENT_ID" ]]; then
             gh api -X POST "repos/$GITHUB_REPOSITORY/issues/comments/$COMMENT_ID/reactions" -f content=eyes >/dev/null || true
           fi
 
+  fork-review:
+    needs: gate
+    if: needs.gate.outputs.fork == 'true' && github.event_name == 'issue_comment'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          ref: ${{ github.sha }}
+          path: control
+          persist-credentials: false
+      - name: Inspect changed evaluation definitions as data only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ needs.gate.outputs.number }}
+          HEAD_SHA: ${{ needs.gate.outputs.sha }}
+        run: python3 control/.github/scripts/skill_eval.py tool review_fork --skills-dir skills
+
   plan:
     needs: gate
+    if: needs.gate.outputs.fork == 'false'
     runs-on: cosmos-skill-eval
     timeout-minutes: 30
     permissions:
       contents: read
       pull-requests: read
-      issues: write
     concurrency:
       group: skill-eval-plan-${{ needs.gate.outputs.number }}
       cancel-in-progress: false
     outputs:
+      digest: ${{ steps.digest.outputs.digest }}
+      attempt: ${{ steps.digest.outputs.attempt }}
       canary: ${{ steps.matrix.outputs.canary }}
       skills: ${{ steps.matrix.outputs.skills }}
       has_canary: ${{ steps.matrix.outputs.has_canary }}
@@ -112,12 +146,13 @@ jobs:
           path: candidate
           fetch-depth: 0
           persist-credentials: false
-      - name: Plan the matrix and post the PR comment
+      - name: Plan without publishing
         id: matrix
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ needs.gate.outputs.number }}
           HEAD_SHA: ${{ needs.gate.outputs.sha }}
+          COSMOS_SKILL_EVAL_DASHBOARD: ${{ secrets.COSMOS_SKILL_EVAL_DASHBOARD }}
           BASE_SHA: ${{ needs.gate.outputs.base }}
           HEAD_REF: ${{ needs.gate.outputs.ref }}
           LABEL_NAME: ${{ github.event.label.name }}
@@ -148,20 +183,60 @@ jobs:
           PY
           )"
           : "${COSMOS_SKILL_EVAL_IMAGE:?Configure the evaluator image}" "${COSMOS_SKILL_EVAL_DASHBOARD:?Configure the dashboard URL}"
-          python3 control/.github/scripts/skill_eval.py plan --checkout candidate \
+          python3 control/.github/scripts/skill_eval.py plan --defer-publish --checkout candidate \
             --trigger-args "$TRIGGER_ARGS" --plan-out "$RUNNER_TEMP/cosmos-plan.json"
+      - name: Bind the plan to this attempt
+        id: digest
+        run: |
+          echo "digest=$(sha256sum "$RUNNER_TEMP/cosmos-plan.json" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: cosmos-plan
           path: ${{ runner.temp }}/cosmos-plan.json
           overwrite: true
 
+  announce:
+    needs: [gate, plan]
+    # An unavailable comment API must not prevent the evaluations.
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      # Preserve pending reports when several partial runs finish together.
+      group: skill-eval-publish-${{ needs.gate.outputs.number }}
+      queue: max
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          ref: ${{ github.sha }}
+          path: control
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: cosmos-plan
+          path: ${{ runner.temp }}/input
+      - name: Publish the verified plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ needs.gate.outputs.number }}
+          HEAD_SHA: ${{ needs.gate.outputs.sha }}
+          PLAN_SHA256: ${{ needs.plan.outputs.digest }}
+          PLAN_ATTEMPT: ${{ needs.plan.outputs.attempt }}
+        run: >-
+          python3 control/.github/scripts/skill_eval.py tool publish
+          --plan "$RUNNER_TEMP/input/cosmos-plan.json"
+
   canary:
     needs: [gate, plan]
     if: needs.plan.outputs.has_canary == 'true'
     name: "cell: ${{ matrix.skill }}/${{ matrix.backend }}/${{ matrix.case }}"
     runs-on: ${{ fromJSON(matrix.runs_on) }}
-    timeout-minutes: 200
+    timeout-minutes: 240
     strategy:
       fail-fast: false
       matrix:
@@ -169,7 +244,6 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-      issues: write
       actions: read
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
@@ -186,17 +260,30 @@ jobs:
         with:
           name: cosmos-plan
           path: ${{ runner.temp }}/input
+      - name: Verify the artifact selected by the planner
+        env:
+          EXPECTED: ${{ needs.plan.outputs.digest }}
+        run: |
+          test "$(sha256sum "$RUNNER_TEMP/input/cosmos-plan.json" | cut -d' ' -f1)" = "$EXPECTED"
       - name: Run the cell
+        id: run_cell
         env:
           GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ needs.gate.outputs.number }}
+          HEAD_SHA: ${{ needs.gate.outputs.sha }}
+          COSMOS_SKILL_EVAL_DASHBOARD: ${{ secrets.COSMOS_SKILL_EVAL_DASHBOARD }}
           NVIDIA_API_KEY: ${{ secrets.COSMOS_SKILL_EVAL_NVIDIA_API_KEY || secrets.NVIDIA_API_KEY }}
           SKILL: ${{ matrix.skill }}
           BACKEND: ${{ matrix.backend }}
           CASE_ID: ${{ matrix.case }}
         run: |
           : "${NVIDIA_API_KEY:?Configure the inference gateway secret}"
-          python3 control/.github/scripts/skill_eval.py cell --checkout candidate \
-            --plan "$RUNNER_TEMP/input/cosmos-plan.json" --results-dir "$RUNNER_TEMP/results" \
+          result_dir="$(mktemp -d "$RUNNER_TEMP/cell-results.XXXXXXXX")"
+          echo "directory=$result_dir" >> "$GITHUB_OUTPUT"
+          python3 control/.github/scripts/skill_eval.py tool runner_preflight --checkout candidate --skills-dir skills \
+            --skill "$SKILL" --case "$CASE_ID" -- \
+            python3 control/.github/scripts/skill_eval.py cell --defer-publish --checkout candidate \
+            --plan "$RUNNER_TEMP/input/cosmos-plan.json" --results-dir "$result_dir" \
             --skill "$SKILL" --backend "$BACKEND" --case "$CASE_ID"
       - name: Remove Git LFS hooks left by the evaluator
         if: always()
@@ -207,21 +294,20 @@ jobs:
             if [[ -f "$file" ]] && grep -q 'git lfs' "$file"; then rm -f "$file"; fi
           done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: always()
-        continue-on-error: true
+        if: always() && steps.run_cell.outputs.directory != ''
         with:
           name: cell-${{ matrix.skill }}-${{ matrix.backend }}-${{ matrix.case }}
-          path: ${{ runner.temp }}/results/*.json
+          path: ${{ steps.run_cell.outputs.directory }}/*.json
           if-no-files-found: ignore
           overwrite: true
           retention-days: 30
 
   cells:
     needs: [gate, plan, canary]
-    if: "!cancelled() && needs.plan.result == 'success' && needs.plan.outputs.has_skills == 'true'"
+    if: "!cancelled() && needs.plan.result == 'success' && (needs.canary.result == 'success' || needs.canary.result == 'skipped') && needs.plan.outputs.has_skills == 'true'"
     name: "cell: ${{ matrix.skill }}/${{ matrix.backend }}/${{ matrix.case }}"
     runs-on: ${{ fromJSON(matrix.runs_on) }}
-    timeout-minutes: 200
+    timeout-minutes: 240
     strategy:
       fail-fast: false
       matrix:
@@ -229,7 +315,6 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-      issues: write
       actions: read
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
@@ -246,17 +331,30 @@ jobs:
         with:
           name: cosmos-plan
           path: ${{ runner.temp }}/input
+      - name: Verify the artifact selected by the planner
+        env:
+          EXPECTED: ${{ needs.plan.outputs.digest }}
+        run: |
+          test "$(sha256sum "$RUNNER_TEMP/input/cosmos-plan.json" | cut -d' ' -f1)" = "$EXPECTED"
       - name: Run the cell
+        id: run_cell
         env:
           GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ needs.gate.outputs.number }}
+          HEAD_SHA: ${{ needs.gate.outputs.sha }}
+          COSMOS_SKILL_EVAL_DASHBOARD: ${{ secrets.COSMOS_SKILL_EVAL_DASHBOARD }}
           NVIDIA_API_KEY: ${{ secrets.COSMOS_SKILL_EVAL_NVIDIA_API_KEY || secrets.NVIDIA_API_KEY }}
           SKILL: ${{ matrix.skill }}
           BACKEND: ${{ matrix.backend }}
           CASE_ID: ${{ matrix.case }}
         run: |
           : "${NVIDIA_API_KEY:?Configure the inference gateway secret}"
-          python3 control/.github/scripts/skill_eval.py cell --checkout candidate \
-            --plan "$RUNNER_TEMP/input/cosmos-plan.json" --results-dir "$RUNNER_TEMP/results" \
+          result_dir="$(mktemp -d "$RUNNER_TEMP/cell-results.XXXXXXXX")"
+          echo "directory=$result_dir" >> "$GITHUB_OUTPUT"
+          python3 control/.github/scripts/skill_eval.py tool runner_preflight --checkout candidate --skills-dir skills \
+            --skill "$SKILL" --case "$CASE_ID" -- \
+            python3 control/.github/scripts/skill_eval.py cell --defer-publish --checkout candidate \
+            --plan "$RUNNER_TEMP/input/cosmos-plan.json" --results-dir "$result_dir" \
             --skill "$SKILL" --backend "$BACKEND" --case "$CASE_ID"
       - name: Remove Git LFS hooks left by the evaluator
         if: always()
@@ -267,25 +365,27 @@ jobs:
             if [[ -f "$file" ]] && grep -q 'git lfs' "$file"; then rm -f "$file"; fi
           done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: always()
-        continue-on-error: true
+        if: always() && steps.run_cell.outputs.directory != ''
         with:
           name: cell-${{ matrix.skill }}-${{ matrix.backend }}-${{ matrix.case }}
-          path: ${{ runner.temp }}/results/*.json
+          path: ${{ steps.run_cell.outputs.directory }}/*.json
           if-no-files-found: ignore
           overwrite: true
           retention-days: 30
 
   report:
-    needs: [plan, canary, cells]
-    if: always() && needs.plan.result == 'success'
-    runs-on: cosmos-skill-eval
-    timeout-minutes: 20
+    needs: [gate, plan, announce, canary, cells]
+    if: always() && needs.gate.result == 'success' && needs.plan.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      # Preserve pending reports when several partial runs finish together.
+      group: skill-eval-publish-${{ needs.gate.outputs.number }}
+      queue: max
     permissions:
       contents: read
-      pull-requests: read
-      issues: write
       actions: read
+      pull-requests: write
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
         with:
@@ -301,13 +401,16 @@ jobs:
         with:
           pattern: cell-*
           path: ${{ runner.temp }}/results
-          merge-multiple: true
-      - name: Write the final PR comment
+      - name: Publish the verified results
         env:
           GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ needs.gate.outputs.number }}
+          HEAD_SHA: ${{ needs.gate.outputs.sha }}
+          PLAN_SHA256: ${{ needs.plan.outputs.digest }}
+          PLAN_ATTEMPT: ${{ needs.plan.outputs.attempt }}
         run: >-
-          python3 control/.github/scripts/skill_eval.py report --checkout control
-          --plan "$RUNNER_TEMP/input/cosmos-plan.json" --results-dir "$RUNNER_TEMP/results"
+          python3 control/.github/scripts/skill_eval.py tool publish
+          --plan "$RUNNER_TEMP/input/cosmos-plan.json" --results "$RUNNER_TEMP/results"
 
   labels:
     name: remove trigger label

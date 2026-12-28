@@ -122,9 +122,9 @@ Maintainer notes (not rendered):
 [unigenbench]: https://nvda.ws/4ACcEun
 [rbench]: https://nvda.ws/3WmyAup
 [vlmevalkit]: https://nvda.ws/3Xu4uW8
-[failuregen]: https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-failuregen-yam-bimanual/SKILL.md
-[bonsai-vineyard]: https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-post-train-bonsai-vineyard-lora/SKILL.md
-[robovqa-sft]: https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-qwen3-vl-robovqa-sft/SKILL.md
-[automl]: https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos-automl/SKILL.md
-[biotrove]: https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-sim-transfer-biotrove-habitat/SKILL.md
-[worker-safety]: https://github.com/NVIDIA/cosmos-framework/blob/main/.agents/skills/cosmos3-edge-worker-safety/SKILL.md
+[failuregen]: https://nvda.ws/3YtCJxc
+[bonsai-vineyard]: https://nvda.ws/3YtEf2m
+[robovqa-sft]: https://nvda.ws/4jOFCj9
+[automl]: https://nvda.ws/3YtFdf0
+[biotrove]: https://nvda.ws/4jLFjWp
+[worker-safety]: https://nvda.ws/3YtG3IG
