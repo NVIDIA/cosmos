@@ -591,6 +591,9 @@ uv run --project toolkit pytest -q toolkit/tests
 (cd toolkit && uv build)
 ```
 
+[`check-toolkit.yml`](../.github/workflows/check-toolkit.yml) runs these checks on pull requests
+that touch `toolkit/`, with the tests on Linux and macOS under Python 3.11 and 3.13.
+
 Tests exercise the unified dispatcher, generated flags, JSON input and output,
 settings precedence, broken-plugin recovery, duplicate ownership, compatibility,
 locks, catalog generation and drift, HTTPS redirects/cache fallback, and pinned
