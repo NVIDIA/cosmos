@@ -41,8 +41,8 @@ branch of their model repositories.
   <tr><td nowrap><a href="https://huggingface.co/nvidia/Cosmos3-Super-Image2Video-4Step/tree/fp8">Cosmos3-Super-Image2Video-4Step (FP8)</a></td><td>Super</td><td>4-step image-to-video with FP8 weights</td></tr>
 </table>
 
-See the [cookbook](../../COOKBOOK.md#inference) for local FP8 export
-and serving. FP8 weights retain the exported activation policy: the generator can
+See the cookbook for [local FP8 export](../../COOKBOOK.md#quantization)
+and [serving](../../COOKBOOK.md#inference). FP8 weights retain the exported activation policy: the generator can
 use A16 on boundary denoising steps and its reasoner, while standalone reasoner
 inference follows its own backend policy.
 
