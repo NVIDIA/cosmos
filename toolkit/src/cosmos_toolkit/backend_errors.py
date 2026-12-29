@@ -2,14 +2,19 @@
 # SPDX-License-Identifier: OpenMDW-1.1
 """Translate model endpoint rejections into bounded and redacted CLI errors."""
 
+import json
+
 import httpx
 
 from .contracts import ToolkitError
+from .job_urls import gateway_credentials, redact_gateway_echoes
 
 
-def backend_error(response: httpx.Response, key: str, *, service: str = "Model") -> ToolkitError:
+def backend_error(
+    response: httpx.Response, key: str, *, service: str = "Model", content: bytes | None = None
+) -> ToolkitError:
     try:
-        body = response.json()
+        body = response.json() if content is None else json.loads(content)
     except ValueError:
         body = None
     report = body.get("error", body) if isinstance(body, dict) else None
@@ -34,7 +39,18 @@ def backend_error(response: httpx.Response, key: str, *, service: str = "Model")
     )
     details = {"status": response.status_code}
     if message:
-        details["message"] = (message.replace(key, "[REDACTED]") if key else message)[:512]
+        # Only the model request supplies secrets. Media links in job history stay usable.
+        try:
+            secrets = gateway_credentials(str(response.request.url))
+        except RuntimeError:  # A synthetic response may have no associated request.
+            secrets = set()
+        if key:
+            secrets.add(key)
+        if secrets:
+            message = redact_gateway_echoes(message, secrets)
+        for secret in sorted(secrets, key=len, reverse=True):
+            message = message.replace(secret, "[REDACTED]")
+        details["message"] = message[:512]
     return ToolkitError(
         "capacity" if capacity else "backend_error",
         f"{service} returned HTTP {response.status_code}",

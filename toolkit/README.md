@@ -84,8 +84,11 @@ vLLM-Omni 0.31.0, TensorRT-LLM 1.4.0rc4 and the Cosmos3 NIM 2.2.0, except the
 server was checked with two vLLM-Omni servers.
 
 Calls use the configuration with no discovery. `--backend`, `--endpoint` and `--model`
-override it for one call, as `COSMOS_<TOOL>_<FIELD>` does for every call; configure's result
-names any of those set in the environment. No check compares a backend with the routes the
+override it for one call. Environment variables such as `COSMOS_<TOOL>_ENDPOINT` apply
+to every call. For a URL containing a gateway credential, use `config.yaml` or
+`COSMOS_<TOOL>_ENDPOINT`. Both `--check` and job submission reject credentials in
+`--endpoint` before contacting the server. Routing options such as `tenant` and
+`api-version` are allowed. No check compares a backend with the routes the
 server serves. An API key in `config.yaml` goes only to the origin (scheme, host and port) of
 the endpoint `config.yaml` gives the same function, an action's settings over the tool's. A
 call whose `--endpoint` or `COSMOS_<TOOL>_ENDPOINT` names another origin is refused before
@@ -185,6 +188,183 @@ data URLs by default. `--video-url-mode reference` passes an HTTPS source video 
 the deployment allows URL inputs. Unreported settings remain null in `effective`.
 
 [Cosmos3 Generator API](https://docs.nvidia.com/nim/cosmos/latest/api-reference.html)
+
+## Predict video from actions
+
+The optional `action` plugin predicts video from a starting image and a prepared action sequence.
+It requires toolkit 0.1.3 or later in the 0.1 series to save the model settings
+at submission and read reported actions from the completed job. It uses the `generate image2video` server and credentials. The plugin
+selects the asynchronous `/v1/videos` route even if `configure` chose the synchronous
+route for Generate. It leaves the saved configuration unchanged.
+
+The UMI and Bridge examples have been tested with Cosmos3-Nano and Cosmos3-Edge
+on vLLM-Omni. The other examples target Cosmos3-Nano. Use the model ID or alias
+served by your deployment. `cosmos action --check` verifies that the server lists the
+configured model. To verify forward dynamics support, run a prediction and check
+the action report and the video.
+
+From the repository root, activate the toolkit environment and substitute your server
+URL below. When switching servers, use the full `/v1/videos` route. Configuring
+only the base URL can preserve an older image2video binding for a custom model alias.
+
+```bash
+source toolkit/.venv/bin/activate
+cosmos plugin install --name action
+cosmos configure --endpoint http://localhost:8001/v1/videos
+cosmos action --check
+```
+
+Before submitting images or actions, confirm the `endpoint` and `model` in the check
+result. The check makes no inference request. Running `cosmos action --probe` or
+`cosmos setup` submits one small test prediction with a synthetic image, then removes
+the temporary files. The probe creates no local job record. If the server reports
+different actions, the probe fails. If it omits the report or the report is malformed,
+the probe warns that it could not verify the submitted values. In that case,
+`ready: true` only confirms that the endpoint returned a video.
+
+`capabilities.local_layouts` and the input schema's `x-domain-layouts` on `actions` describe
+the formats the plugin accepts. They list column order, units, normalization and default
+frame rate. `capabilities.server_domains` and `capabilities.forward-dynamics` are `null`
+when support is unknown. A model ID or alias in `/v1/models` cannot establish which
+action domains the server accepts. If the model cannot generate video from an image,
+the check reports an empty domain list and `false`.
+
+UMI uses
+the next observation's gripper width. Bridge uses the current action's gripper command.
+Supply a JSON file or pass the array in the `actions` field of `--json`. Each row represents
+one step and must contain only finite numbers. The plugin checks the shape and values
+before submission.
+
+The bundled UMI mouse example has two chunks of 16 steps with 10 values per step.
+This command runs the first chunk with its matching starting image.
+
+```bash
+assets=skills/cosmos3-inference-action/assets
+work=$(mktemp -d)
+python -c 'import json,sys; print(json.dumps(json.load(sys.stdin)[:16]))' \
+  < "$assets/actions/umi.json" > "$work/actions.json"
+cosmos action forward-dynamics --domain umi --image "$assets/images/umi.png" \
+  --actions "$work/actions.json" --prompt "mouse arrangement" --seed 0 \
+  --output "$work/umi.mp4"
+```
+
+| Prepared input | `--domain` | Default frame rate | Default camera | `extra_params.image_size` |
+|---|---|---|---|---|
+| UMI mouse | `umi` | 20 Hz | `ego_view` | 256 |
+| Bridge LeRobot | `bridge_orig_lerobot` | 5 Hz | `ego_view` | 480 |
+| RoboMIND UR | `robomind-ur` | 10 Hz | `third_person_view` | 480 |
+| Fractal | `fractal` | 3 Hz | `ego_view` | 480 |
+| RoboMIND Franka | `robomind-franka` | 10 Hz | `concat_view` | 480 |
+| RoboMIND dual Franka | `robomind-franka-dual` | 10 Hz | `concat_view` | 480 |
+| Camera poses | `camera_pose` | 30 Hz | `ego_view` | 480 |
+| Human hands | `hand_pose` | 15 Hz | `ego_view` | 480 |
+| AgiBotWorld Beta | `agibotworld` | 10 Hz | `concat_view` | 480 |
+
+Camera chunks contain 60 relative poses with 9 values each. All other chunks
+have 16 steps. Dual Franka uses the base model's 20 values per step
+(left arm, then right arm). Single-arm robots use 10. For both Franka domains,
+pass a single composite image with the main camera above the left and right views.
+Human hands use 57 values per step. Start with the camera pose delta, then
+the right wrist and fingertips, then the left wrist and fingertips.
+AgiBotWorld uses 29 values per step. Put the head camera first, followed by
+the right and left wrists with their grippers. Its composite image shows the
+head camera above the left and right wrist views.
+
+Use the [forward dynamics recipe](../skills/cosmos3-inference-action-forward-dynamics/SKILL.md)
+to prepare model inputs. Align the starting image and actions in time, apply the
+dataset's normalization once if needed and set the domain explicitly. For a 60 Hz UMI wrist
+recording prepared at its original rate, add `--fps 60 --view wrist_view`.
+Changing `--fps` does not resample actions. The plugin sets `extra_params.image_size`
+from the domain preset and sends the starting image's actual width and height in `size`.
+
+The plugin sends the domain and numeric array as `extra_params.domain_name`
+and `extra_params.action`. The model receives a separate text description.
+If you omit `--prompt`, camera trajectories default to camera motion and hand trajectories
+to hand movement. Supply the recorded task for a more specific description. An omitted
+`--view` and its explicit default identify the same request when retrying with an idempotency key.
+
+By default expect one predicted frame per action plus the starting image. For example, a
+16-step Bridge clip at 5 fps has 17 frames and plays for 3.40 s. Its final frame
+starts at 3.20 s. Compare `submitted_actions` with
+`reported_actions` in the result. A missing or malformed action report gives
+`null`. A matching report confirms the values reached the server. Check the
+video separately to judge whether the predicted motion completes the task.
+
+### Longer action sequences
+
+By default the command accepts exactly one chunk. Pass `--chain` only when you want
+one model request per chunk, rounded up. Install the optional `video` plugin
+with frame I/O v1 and system FFmpeg 4.4+ with PNG and MPEG-4 support.
+Check `capabilities.chain` before use. The plugin tests the codecs again at the
+requested rate before submitting the first request. Single predictions work
+without the video plugin or FFmpeg when keeping the starting frame.
+
+#### Install Video for this checkout
+
+The catalog on this branch does not yet include Video. From the repository root with
+Toolkit 0.1.3 and Action installed in `toolkit/.venv`, install the tested Video revision
+from [PR #418](https://github.com/NVIDIA/cosmos/pull/418) in the same environment.
+These commands leave the current branch unchanged.
+
+```bash
+source toolkit/.venv/bin/activate
+video_rev=24fcac4070724ef210bd62aff74ae0ebcffd1da0
+video_src=$(mktemp -d)
+git fetch --no-tags https://github.com/NVIDIA/cosmos.git "$video_rev"
+git archive "$video_rev" toolkit/plugins/video | tar -x -C "$video_src"
+uv pip install --python toolkit/.venv/bin/python "$video_src/toolkit/plugins/video"
+cosmos action --check
+```
+
+With FFmpeg and ffprobe on PATH, confirm that `capabilities.chain` and
+`capabilities.video_validation` are both true before running AgiBotWorld.
+
+#### Keep only predicted frames
+
+Pass `--generated-only` to exclude the first conditioning frame as well as
+the reconstructed inputs at each join. This option uses the video plugin
+even for a single chunk. With `--chain --generated-only`, the AgiBotWorld
+example yields 64 frames at 10 fps from four 16-step requests. Each
+individual request still returns 17 frames, including its conditioning frame.
+
+The bundled UMI sequence has 32 actions. This command saves all 32 predicted frames.
+
+```bash
+cosmos action forward-dynamics --domain umi --image "$assets/images/umi.png" \
+  --actions "$assets/actions/umi.json" --prompt "mouse arrangement" --seed 0 \
+  --chain --generated-only --output "$work/long.mp4"
+```
+
+By default, `--chain` keeps the starting frame. For example, 28 actions produce 29 frames.
+The first call uses actions 0–15. To fill the second window, the plugin starts from
+predicted frame 12 and uses actions 12–27. It keeps frames 0–12 of the first clip and
+1–16 of the second. No padding or later recorded images are used.
+
+For multiple calls, `chunks` lists each zero-based action offset, backend request ID,
+model, effective settings and action report. The local MP4 has no single request ID
+or backend settings. A missing report or disagreement in the overlap makes the combined
+`reported_actions` null. The job records each backend ID even if a later call fails.
+Use `--async` and set `--timeout` for the entire sequence. Retrying the whole command
+can repeat completed requests.
+
+### Check the saved video
+
+For automatic checks, install the optional `video` plugin with frame I/O v1 in
+the same environment and put ffprobe 4.4 or later on PATH. Run `cosmos action --check`.
+When `capabilities.video_validation` is true, Action inspects each downloaded clip
+and the final MP4. Without the plugin or ffprobe, predictions still work and
+`observed` stays null.
+
+| Result field | What to check |
+|---|---|
+| `effective` | Settings reported by the server. Missing values stay null. |
+| `observed` | Decoded frame count, average fps and resolution of the saved file. |
+| `warnings` | Differences from the request or server report, or a failed inspection. |
+
+For a chained run, inspect `chunks` for the individual results. The top-level
+`observed` describes the joined file. A warning preserves the video and does
+not trigger another model call. A clip with the wrong frame count cannot seed a
+reliable join, so chaining stops in that case. Inspect the motion separately.
 
 ## Harness skill
 
@@ -405,8 +585,8 @@ even when one claimant is disabled.
 
 [`catalog.json`](catalog.json) is committed alongside the toolkit. It describes
 plugins stored in the monorepo, including their package directory, manifest path,
-tool references, toolkit version range, and manifest SHA-256 digest. The agent guide
-plugin is the initial entry.
+tool references, toolkit version range, and manifest SHA-256 digest. It includes the agent
+guide and the optional Action plugin.
 
 From an editable source checkout, the CLI defaults to this local catalog and
 installs directly from its local package directory. No catalog server is needed.
@@ -588,7 +768,14 @@ uv sync --project toolkit --extra dev
 uv run --project toolkit ruff check toolkit
 uv run --project toolkit ruff format --check toolkit
 uv run --project toolkit pytest -q toolkit/tests
+uv run --project toolkit --with-editable ./toolkit/plugins/action --with-editable ./toolkit \
+  pytest -q toolkit/plugins/action/tests
+# With the video plugin source and FFmpeg installed, require real media checks.
+COSMOS_TEST_VIDEO=1 uv run --project toolkit --with-editable ./toolkit/plugins/action \
+  --with-editable ./toolkit/plugins/video --with-editable ./toolkit \
+  pytest -q toolkit/plugins/action/tests
 (cd toolkit && uv build)
+uv build toolkit/plugins/action --out-dir toolkit/dist
 ```
 
 Tests exercise the unified dispatcher, generated flags, JSON input and output,

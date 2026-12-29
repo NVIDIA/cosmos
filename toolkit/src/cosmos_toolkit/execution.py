@@ -58,7 +58,9 @@ class Execution:
         return written
 
     def dispatch(self, backend_request_id: str | None = None) -> None:
-        self.observe("dispatch", {}, f"dispatch:{self.job.attempt}")
+        # A job may make several calls. An ID belongs only to the latest submission.
+        if not backend_request_id or not self.store.dispatched(self.job):
+            self.observe("dispatch", {})
         if backend_request_id:
             self.observe("backend_request", {"backend_request_id": backend_request_id})
 
@@ -92,11 +94,13 @@ async def run_job(
     try:
         await trace.start()
         cancellation = asyncio.create_task(watch_cancel(execution, task))
+        snapshot = store.execution_input(job)
         if job.input.get("definition") != action_signature(action):
             raise ToolkitError("invalid_input", "Action definition changed since submission", 2)
-        parsed = action.Input.model_validate(job.input["inputs"], by_name=True, by_alias=False)
+        parsed = action.Input.model_validate(snapshot["inputs"], by_name=True, by_alias=False)
         # The settings as submitted; each secret is read now from the reference recorded then.
-        settings = runtime.restore_settings(tool, job.input["settings"])
+        with contextlib.redirect_stdout(sys.stderr):
+            settings = tool.restore_settings(runtime, snapshot["settings"])
         function = action.resume if resume else action.run
         if function is None:
             raise ToolkitError("not_resumable", "This action has no resume implementation", 2)

@@ -31,6 +31,5 @@ async def check_status(response: httpx.Response, api_key: SecretStr | None) -> N
         data.extend(chunk)
         if len(data) >= 65536:
             break
-    report = httpx.Response(response.status_code, content=bytes(data))
     key = api_key.get_secret_value() if api_key else ""
-    raise backend_error(report, key, service="Generator")
+    raise backend_error(response, key, service="Generator", content=bytes(data))

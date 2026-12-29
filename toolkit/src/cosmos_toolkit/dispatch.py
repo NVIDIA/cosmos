@@ -4,7 +4,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import math
+import sys
 from typing import Any
 
 from pydantic import BaseModel, SecretBytes, SecretStr, ValidationError
@@ -108,7 +110,8 @@ async def execute(
         fields = ", ".join(".".join(map(str, e["loc"])) for e in exc.errors())
         raise ToolkitError("invalid_input", f"Invalid input fields: {fields}", 2) from exc
     # The settings and key reference the job runs with, from one read of config.yaml.
-    snapshot = runtime.snapshot_settings(tool, settings, action_name)
+    with contextlib.redirect_stdout(sys.stderr):
+        snapshot = tool.snapshot_settings(runtime, settings, action_name)
     parent = CURRENT_JOB.get()
     job, created = runtime.jobstore.create(
         tool_name + ("." + action_name if action_name else ""),
@@ -127,17 +130,21 @@ async def execute(
         from .tracing import Trace
 
         Trace(runtime.home, job).event("job_submitted")
-        job = launch(runtime, job) if asynchronous else await run_job(runtime, job, tool, action)
+        if asynchronous:
+            launch(runtime, job)
+        else:
+            await run_job(runtime, job, tool, action)
+    # An idempotent retry can finish while we read it. Use one snapshot for the whole reply.
     record = runtime.jobstore.record(job.job_id)
-    job = runtime.jobstore.get(job.job_id)
+    status = record["status"]
     LAST_JOB.set(record)
-    if job.status == "running" or (asynchronous and job.status == "completed"):
+    if status == "running" or (asynchronous and status == "completed"):
         return record
-    if job.status != "completed":
-        error = job.error or {"code": job.status, "message": "Job stopped", "exit_code": 1}
+    if status != "completed":
+        error = record["error"] or {"code": status, "message": "Job stopped", "exit_code": 1}
         exc = ToolkitError(
             error["code"], error["message"], error.get("exit_code", 1), details=error.get("details")
         )
         exc.job = record
         raise exc
-    return job.result
+    return record["result"]
