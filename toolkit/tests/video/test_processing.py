@@ -473,37 +473,22 @@ def test_cancel_chunk_reaps_encoder_and_discards_incomplete_parts(
 
 
 @pytest.mark.parametrize("action", ["inspect", "clip", "chunk"])
-def test_local_video_timeout_has_no_remote_outcome(action, tmp_path, monkeypatch):
-    from click.testing import CliRunner
-
-    from cosmos_toolkit.cli import cli
-
-    monkeypatch.setenv("COSMOS_HOME", str(tmp_path / "home"))
-    monkeypatch.setenv("PATH", str(tmp_path))
-    pidfile = tmp_path / "pid"
-    for name in ["ffmpeg", "ffprobe"]:
-        exe = tmp_path / name
-        exe.write_text(
-            "#!/bin/sh\n"
-            + f'if [ "$1" = "-version" ]; then echo "{name} version 4.4"; exit 0; fi\n'
-            + f'echo $$ > "{pidfile}"\nexec /bin/sleep 60\n'
-        )
-        exe.chmod(0o755)
+def test_local_video_timeout_has_no_remote_outcome(action, tmp_path, expiring_probe):
     flags = {
         "inspect": [],
         "clip": ["--start", "0", "--end", "1", "--output", str(tmp_path / "out.mp4")],
         "chunk": ["--seconds", "1", "--output-dir", str(tmp_path / "parts")],
     }
     result = CliRunner().invoke(
-        cli, ["video", action, "--video", str(VIDEO), *flags[action], "--timeout", "0.5"]
+        cli, ["video", action, "--video", str(VIDEO), *flags[action], "--timeout", "30"]
     )
     assert result.exit_code == 9, result.output
     job = json.loads(result.stdout)["job"]
     assert job["status"] == "failed" and not any(
         o["record_type"] == "dispatch" for o in job["observations"]
     )
-    with pytest.raises(ProcessLookupError):
-        os.kill(int(pidfile.read_text()), 0)
+    (probe,) = expiring_probe
+    assert probe.returncode is not None and probe.returncode < 0
 
 
 def test_frame_io_probe_and_join(system_ffmpeg, invoke, tmp_path):

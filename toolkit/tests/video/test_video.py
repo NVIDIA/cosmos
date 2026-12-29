@@ -243,28 +243,35 @@ def test_video_check_probes_both_programs_without_creating_job(video_chat, monke
     assert not Runtime().jobstore.list()
 
 
-def test_chat_timeout_stops_ffprobe_before_model_dispatch(video_chat, monkeypatch, tmp_path):
-    import os
+def test_chat_timeout_before_probe_start(video_chat, expire_deadline, monkeypatch, tmp_path):
+    from cosmos_video import sampling
 
+    monkeypatch.setattr(sampling, "version_async", expire_deadline)
+    capture = AsyncMock()
+    monkeypatch.setattr(sampling, "capture", capture)
     invoke, post = video_chat
-    monkeypatch.setenv("PATH", str(tmp_path))
-    marker = tmp_path / "pid"
-    for name in ("ffmpeg", "ffprobe"):
-        exe = tmp_path / name
-        exe.write_text(
-            "#!/bin/sh\n"
-            f'if [ "$1" = "-version" ]; then echo "{name} version 4.4"; exit 0; fi\n'
-            f'echo $$ > "{marker}"\nexec /bin/sleep 60\n'
-        )
-        exe.chmod(0o755)
-    (tmp_path / "clip.mp4").touch()
-    result = invoke("--video", str(tmp_path / "clip.mp4"), "--fps", "2", "--timeout", "0.5")
+    clip = tmp_path / "clip.mp4"
+    clip.touch()
+    result = invoke("--video", str(clip), "--fps", "2", "--timeout", "30")
     assert result.exit_code == 9, result.output
     job = json.loads(result.stdout)["job"]
     assert job["status"] == "failed"
     assert not any(o["record_type"] == "dispatch" for o in job["observations"])
-    with pytest.raises(ProcessLookupError):
-        os.kill(int(marker.read_text()), 0)
+    capture.assert_not_awaited()
+    post.assert_not_awaited()
+
+
+def test_chat_timeout_stops_ffprobe_before_model_dispatch(video_chat, expiring_probe, tmp_path):
+    invoke, post = video_chat
+    clip = tmp_path / "clip.mp4"
+    clip.touch()
+    result = invoke("--video", str(clip), "--fps", "2", "--timeout", "30")
+    assert result.exit_code == 9, result.output
+    job = json.loads(result.stdout)["job"]
+    assert job["status"] == "failed"
+    assert not any(o["record_type"] == "dispatch" for o in job["observations"])
+    (probe,) = expiring_probe
+    assert probe.returncode is not None and probe.returncode < 0
     post.assert_not_awaited()
 
 
@@ -429,7 +436,15 @@ def test_chat_preserves_nested_signed_image_in_private_job_history(
 @pytest.mark.parametrize(
     "echo", ["private/key=", "private%2Fkey%3D", "private%2fkey%3d", "private%2Fkey%3D."]
 )
-@pytest.mark.parametrize("target", ["https://gateway.test/v1", "/v1/chat/completions"])
+@pytest.mark.parametrize(
+    "target",
+    [
+        "https://gateway.test/v1?token={}",
+        "/v1/chat/completions?token={}",
+        "`/v1/chat/completions?token={}`",
+        "**/v1/chat/completions?token={}**",
+    ],
+)
 def test_chat_gateway_error_preserves_media_link(
     video_chat, system_ffmpeg, monkeypatch, runtime, echo, target
 ):
@@ -445,7 +460,7 @@ def test_chat_gateway_error_preserves_media_link(
     post.return_value = httpx.Response(
         400,
         request=httpx.Request("POST", endpoint),
-        json={"error": {"message": f"Rejected POST {target}?token={echo} for {image}"}},
+        json={"error": {"message": f"Rejected POST {target.format(echo)} for {image}"}},
     )
     reply = invoke("--messages", json.dumps([{"role": "user", "content": content}]), "--fps", "1")
     assert reply.exit_code == 6, reply.output

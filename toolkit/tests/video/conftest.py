@@ -1,5 +1,6 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: OpenMDW-1.1
+import asyncio
 import shutil
 from pathlib import Path
 
@@ -24,3 +25,24 @@ def processing(video_plugin):
     from cosmos_video import processing
 
     return processing
+
+
+@pytest.fixture
+def expiring_probe(monkeypatch):
+    """Advance the job clock only once FFprobe is running and can be cancelled."""
+    spawn = asyncio.create_subprocess_exec
+    probes = []
+
+    async def launch(program, *args, **kwargs):
+        if args == ("-version",):
+            return await spawn("/bin/echo", program, "version 4.4", **kwargs)
+        assert program == "ffprobe"
+        process = await spawn("/bin/sleep", "10", **kwargs)
+        probes.append(process)
+        loop = asyncio.get_running_loop()
+        clock = loop.time
+        monkeypatch.setattr(loop, "time", lambda: clock() + 3600)
+        return process
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", launch)
+    return probes
