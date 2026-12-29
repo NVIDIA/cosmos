@@ -308,7 +308,7 @@ These commands leave the current branch unchanged.
 
 ```bash
 source toolkit/.venv/bin/activate
-video_rev=427b79eb8a1dbd049ec1bf3f89ebb1be10bd42c8
+video_rev=24fcac4070724ef210bd62aff74ae0ebcffd1da0
 video_src=$(mktemp -d)
 git fetch --no-tags https://github.com/NVIDIA/cosmos.git "$video_rev"
 git archive "$video_rev" toolkit/plugins/video | tar -x -C "$video_src"

@@ -1169,7 +1169,16 @@ def test_job_keeps_signed_image_but_protects_gateway_token(tmp_path, server, mon
     assert "private-image" not in trace and "private-gateway" not in trace
 
 
-@pytest.mark.parametrize("target", ["https://model.test/v1", "/v1/videos"])
+@pytest.mark.parametrize(
+    "target",
+    [
+        "https://model.test/v1?tenant=a&token=private%2fgateway",
+        "/v1/videos?tenant=a&token=private%2fgateway",
+        "`/v1/videos?tenant=a&token=private%2fgateway`",
+        "**/v1/videos?tenant=a&token=private%2fgateway**",
+        "\x1b[31m/v1/videos?tenant=a&token=private%2fgateway\x1b[0m",
+    ],
+)
 def test_gateway_error_does_not_expose_token(monkeypatch, target):
     monkeypatch.setenv("COSMOS_GENERATE_ENDPOINT", ENDPOINT + "?token=private%2Fgateway&v=2")
     media = "https://media.test/clip?token=signed-media"
@@ -1179,10 +1188,7 @@ def test_gateway_error_does_not_expose_token(monkeypatch, target):
         return httpx.Response(
             400,
             request=request,
-            json={
-                "detail": f"Rejected {request.url} for private/gateway "
-                f"at {target}?tenant=a&token=private%2fgateway for {media}"
-            },
+            json={"detail": f"Rejected {request.url} for private/gateway at {target} for {media}"},
         )
 
     monkeypatch.setattr(httpx.AsyncClient, "send", reject)
