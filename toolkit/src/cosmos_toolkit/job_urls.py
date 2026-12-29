@@ -56,10 +56,15 @@ def redact_gateway_echoes(message: str, secrets: set[str]) -> str:
 
     def protect(match: re.Match[str]) -> str:
         field, value = match.groups()
-        values = _credential_forms(value)
-        # An echoed URL at the end of a sentence can include trailing punctuation.
-        if any(v in secrets or v.rstrip(".,;:!?)']") in secrets for v in values):
-            return field + "[REDACTED]"
+        # Markdown and punctuation can follow the token. Match the whole secret
+        # first, since punctuation can also be part of the credential itself.
+        for decoded in _credential_forms(value):
+            for secret in secrets:
+                if not decoded.startswith(secret):
+                    continue
+                suffix = decoded[len(secret) :]
+                if not suffix or not suffix[0].isalnum():
+                    return field + "[REDACTED]"
         return match[0]
 
     return _QUERY_VALUE.sub(protect, message)
