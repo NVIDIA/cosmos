@@ -4,21 +4,31 @@
 
 import asyncio
 from asyncio import sleep
+from collections.abc import Callable
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from sys import float_info
+from typing import Any
 from urllib.parse import quote
 
 import httpx
 
 from .backend_errors import backend_error
-from .contracts import ToolkitError
+from .contracts import Context, ToolkitError
 from .generate_http import check_status, openai_url
 
 # vLLM-Omni can wait for engine abort (2 s by default), then task cleanup
 # (abort + 2 s). Allow for both waits and the HTTP round trip after cancellation.
 _CANCEL_TIMEOUT_SECONDS = 10
+
+
+@dataclass(frozen=True)
+class VideoContext(Context):
+    """Optional access to the provider report for one async video generation."""
+
+    on_completed: Callable[[dict[str, Any]], None] | None = None
 
 
 def job_data(response):
@@ -150,5 +160,8 @@ async def open_video(ctx, client, settings, fields, files):
         "seed": reported("seed", int),
         "resolution": reported("size", str),
     }
+    model = reported("model", str)
+    if isinstance(ctx, VideoContext) and ctx.on_completed is not None:
+        ctx.on_completed(job)
     async with client.stream("GET", url.copy_with(raw_path=path + b"/content" + query)) as content:
-        yield content, job_id, reported("model", str), observed
+        yield content, job_id, model, observed

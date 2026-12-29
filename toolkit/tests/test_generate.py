@@ -261,3 +261,44 @@ def test_generator_rejection_reaches_cli_and_job(invoke, monkeypatch, tmp_path, 
     assert d["job"]["error"]["details"] == details
     key_file.unlink()
     assert invoke("generate", "--check").exit_code == 3
+
+
+def test_predict_retry_after_toolkit_upgrade(invoke, monkeypatch):
+    # The original generate.predict signature in 0f3f45a, before Action support.
+    from cosmos_toolkit import execution
+
+    original = "8ee8cd250db46d4b6821e9f92be341c8f7c606a79b91693226512a98b9221c83"
+    calls = []
+
+    def serve(request):
+        calls.append(request)
+        return httpx.Response(
+            200,
+            content=b"\x00\x00\x00\x18ftypisom" + bytes(20),
+            headers={"content-type": "video/mp4"},
+        )
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(serve), **kw)
+    )
+    args = [
+        "generate",
+        "predict",
+        "--model",
+        "nano",
+        "--endpoint",
+        "https://model.test/v1",
+        "--idempotency-key",
+        "before-upgrade",
+        "--prompt",
+    ]
+    with monkeypatch.context() as old:
+        old.setattr(execution, "action_signature", lambda action: original)
+        first = invoke(*args, "roll")
+    assert first.exit_code == 0, first.output
+    retry = invoke(*args, "roll")
+    assert retry.exit_code == 0, retry.output
+    assert json.loads(retry.stdout)["job"]["job_id"] == json.loads(first.stdout)["job"]["job_id"]
+    assert invoke(*args, "changed").exit_code == 2
+    assert len(calls) == 1

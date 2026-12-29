@@ -39,6 +39,9 @@ class Empty(BaseModel):
 class Context:
     runtime: Runtime
     execution: Execution | None = None
+    # True during the readiness check preceding a probe and during the probe itself.
+    probing: bool = False
+    probe_action: str | None = None
 
     @property
     def job_id(self) -> str | None:
@@ -110,6 +113,16 @@ class Tool:
     # Opt in when every remote submission is explicitly recorded through the context.
     reports_backend_requests: ClassVar[bool] = False
     default_timeout: ClassVar[float] = 600
+
+    def snapshot_settings(
+        self, runtime: Runtime, overrides: dict[str, Any], action: str
+    ) -> dict[str, Any]:
+        """Freeze the settings used by the job, including any inherited client binding."""
+        return runtime.snapshot_settings(self, overrides, action)
+
+    def restore_settings(self, runtime: Runtime, snapshot: dict[str, Any]) -> BaseModel:
+        """Resolve secret references without re-reading the current client binding."""
+        return runtime.restore_settings(self, snapshot)
 
     async def check(self, ctx: Context, settings: Any) -> dict[str, Any]:
         return {"capabilities": {}, "blockers": []}

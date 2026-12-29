@@ -84,8 +84,11 @@ vLLM-Omni 0.31.0, TensorRT-LLM 1.4.0rc4 and the Cosmos3 NIM 2.2.0, except the
 server was checked with two vLLM-Omni servers.
 
 Calls use the configuration with no discovery. `--backend`, `--endpoint` and `--model`
-override it for one call, as `COSMOS_<TOOL>_<FIELD>` does for every call; configure's result
-names any of those set in the environment. No check compares a backend with the routes the
+override it for one call. Environment variables such as `COSMOS_<TOOL>_ENDPOINT` apply
+to every call. For a URL containing a gateway credential, use `config.yaml` or
+`COSMOS_<TOOL>_ENDPOINT`. Both `--check` and job submission reject credentials in
+`--endpoint` before contacting the server. Routing options such as `tenant` and
+`api-version` are allowed. No check compares a backend with the routes the
 server serves. An API key in `config.yaml` goes only to the origin (scheme, host and port) of
 the endpoint `config.yaml` gives the same function, an action's settings over the tool's. A
 call whose `--endpoint` or `COSMOS_<TOOL>_ENDPOINT` names another origin is refused before
@@ -341,6 +344,83 @@ Append the assistant turn and matching tool results to `--messages`; repeat the 
 Only user `image_url.url` and `video_url.url` fields resolve local paths. URI support in history (including HTTP(S), `data:`, `file://`, `s3://`) depends on the backend.
 The `--image` and `--video` flags reject `file://` and `s3://` with exit 2.
 
+## Optional video plugin
+
+Video requires `cosmos-toolkit>=0.1.3,<0.2`. Upgrade the toolkit before installing Video.
+At submission, `video chat` saves the VLM settings and credential reference. Use a new
+idempotency key after changing the model, endpoint or credential reference. The local
+actions `inspect`, `clip` and `chunk` work without a configured VLM.
+
+Keep job history private. Cosmos saves signed media links in the local job record so
+plugins can reuse completed steps when resuming a job. Anyone with a copy of the
+record can use those links until they expire.
+
+For local frame sampling, install system FFmpeg 4.4+ (both `ffmpeg` and `ffprobe` on `PATH`), then run
+`cosmos plugin install --name video` and `cosmos video chat --video clip.mp4 --fps 4 --prompt "What moves?"`.
+For `video chat`, `--fps` controls how often the plugin samples frames locally.
+The plugin forwards `--seed` and `--max-tokens` to the VLM.
+
+The plugin replaces one local video in place, preserving the order of the other message blocks.
+Each JPEG follows a text block `Frame <index> at <seconds> s`. The source frame index starts at zero.
+Seconds are relative to the first video frame and have six decimal places. The reply records both
+values in `effective.sent_frame_indices` and `effective.sent_timestamps`.
+Sampling and chunking reject videos whose frame timestamps move backward.
+
+`cosmos video --probe` encodes and inspects a one-frame MPEG-4 clip without a model call.
+`cosmos video --check` checks FFmpeg and ffprobe, then queries the configured VLM's
+model list. Local actions remain available if the VLM is missing, unreachable or
+rejects the key. Before using `video chat`, check `capabilities.chat`. For a model
+or configuration failure, `capabilities.chat_reason` gives the error `code`, `message`
+and `next_action`. The offline `--probe` skips the VLM check. Use `cosmos video chat --check`
+to check chat readiness. The plugin rejects `cosmos video chat --probe`.
+
+The same optional plugin provides local operations without a model endpoint:
+
+```bash
+cosmos video inspect --video input.mp4
+cosmos video clip --video input.mp4 --start 1.5 --end 4 --output clip.mp4
+cosmos video chunk --video input.mp4 --seconds 2 --output-dir parts
+```
+
+`inspect` reports the first video stream's codec, encoded dimensions, counterclockwise display
+rotation in degrees, average FPS and duration in seconds (null if the video stream has no
+reported duration). At 90° or 270° the displayed width and height are swapped.
+
+`clip` writes only the MPEG-4 video track, from the start time up to, but excluding,
+the end time. Times are measured in seconds from the first video frame.
+Choose a new output filename. An existing output returns `invalid_input` (exit 2).
+Both `clip` and `chunk` require hard links to publish files without replacing an
+existing destination. Output files use the caller’s umask. A clip reports `path`,
+`mime` (`video/mp4`) and `bytes`, even if the name has no extension.
+
+`chunk` returns ordered `paths` and matching `start_timestamps` in seconds from the first
+source video frame. Its `files` list gives `path`, `mime` and `bytes` in the same order.
+Each MP4 contains a single MPEG-4 video track. An interval with no frames produces
+no part. The last partial chunk is included. Choose a new or empty directory. Before
+publishing any files, the plugin checks the part count and each decoded frame count
+against the source. It runs up to
+eight single-threaded frame-count probes concurrently, limited by the CPU count. A mismatch
+returns `invalid_input` (exit 2). An existing empty directory keeps its permissions and ownership.
+If a chunk cannot be published, the plugin leaves earlier parts in place and lists their
+paths in `error.details.published_paths`. Choose a new directory for a retry.
+
+### Frame I/O for other plugins
+
+Resolve the enabled `video` tool through discovery and check `video.frame_io.API_VERSION == 1`.
+The following async operations run locally and create no toolkit jobs.
+
+* `check_inspection()` checks ffprobe. `inspect(path)` returns the stream metadata
+  and `frames`, the decoded frame count. The CLI command `video inspect` skips frame counting.
+* `check_chain(fps)` exercises both codecs. `prepare(folder, fps)` runs this check
+  and creates a sequence in a new folder inside the caller's temporary directory.
+* `sequence.append(path, expected=n, start=i, stop=j)` checks that the MP4 has
+  exactly `n` frames, keeps frames in the zero-based interval `[i, j)` and returns
+  the last retained PNG path. All frames must have the same dimensions.
+* `sequence.encode(target)` writes the retained frames to a new silent MP4.
+  The plugin publishes the file with a hard link after encoding finishes. Cancelling
+  during encoding leaves the destination available for a retry. Keep the temporary
+  directory until encoding finishes.
+
 ## Agent guide
 
 The `guide` plugin replaces the echo demo with an offline guide for agents. Install
@@ -590,6 +670,9 @@ uv run --project toolkit ruff format --check toolkit
 uv run --project toolkit pytest -q toolkit/tests
 (cd toolkit && uv build)
 ```
+
+The standard test command discovers the first-party video plugin from its source tree.
+Install system `ffmpeg` and `ffprobe` 4.4+ on `PATH` to run the media integration tests.
 
 Tests exercise the unified dispatcher, generated flags, JSON input and output,
 settings precedence, broken-plugin recovery, duplicate ownership, compatibility,
